@@ -1,1 +1,23 @@
-<!doctype html><meta charset=utf-8><title>Gesang</title><p>Gesang läuft.</p>\n
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Gesang">
+  <meta name="theme-color" content="#0c0c0d">
+  <title>Gesang</title>
+  <link rel="stylesheet" href="/static/gesang.css">
+</head>
+<body>
+  <header class="kopf">
+    <div class="titel"><b>Gesang</b> <span id="zustand" class="chip">verbindet …</span></div>
+    <nav id="reiter" class="reiter"></nav>
+    <div class="rechts leise" id="info"></div>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+  <main id="inhalt"></main>
+  <script type="module" src="/static/gesang.js"></script>
+</body>
+</html>

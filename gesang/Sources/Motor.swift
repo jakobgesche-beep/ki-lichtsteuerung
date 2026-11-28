@@ -41,6 +41,9 @@ final class Motor {
     var warnungen: [String] = []
     var ohneGeraet = false
     var wachhund: DispatchSourceTimer?
+    let startZeit = Date()
+    /// So oft hat der Wächter den Motor schon neu gestartet (kommt beim Start mit)
+    let waechterNeustarts = Int(ProcessInfo.processInfo.environment["GESANG_NEUSTARTS"] ?? "") ?? 0
 
     init() {
         puffer = (0..<LINIEN).map { _ in
@@ -69,6 +72,7 @@ final class Motor {
     func loslegen(ohneGeraet: Bool = false) {
         self.ohneGeraet = ohneGeraet
         e = Einstellungen.laden(einstellungenOrt())
+        if waechterNeustarts > 0 { warnen("Ton-Motor wurde neu gestartet (\(waechterNeustarts). Mal seit dem Öffnen)") }
         warteschlange.async {
             self.versuchen()
             let t = DispatchSource.makeTimerSource(queue: self.warteschlange)
@@ -319,6 +323,9 @@ final class Motor {
             bannerArt = "rot"
         } else if let teil = liste.first(where: { ($0["zustand"] as? String) == "ausgelassen" }) {
             banner = "\(teil["name"] as? String ?? ""): \((teil["ausgelassen"] as? [String] ?? []).joined(separator: ", ")) ausgelassen (Fehler)"
+            bannerArt = "gelb"
+        } else if waechterNeustarts > 0 && Date().timeIntervalSince(startZeit) < 30 {
+            banner = "Der Ton-Motor war kurz weg und läuft wieder (Neustart). Kurz am Pult hinhören."
             bannerArt = "gelb"
         }
         return [

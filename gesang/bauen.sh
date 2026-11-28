@@ -36,6 +36,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Gesang bearbeitet die Kanäle vom X32 (über USB) und schickt sie zurück. Nichts wird aufgenommen oder gesendet.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Damit du Gesang am Handy oder iPad im selben WLAN bedienen kannst.</string>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 EOF
 codesign --force -s - "$APP"

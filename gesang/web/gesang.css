@@ -1,0 +1,103 @@
+/* Gesang: gleiche Farben und gleiche Art wie die Lichtsteuerung (web/style.css). Sehr dunkel, Fenster mit
+   Titelleisten, gelb heißt ausgewählt. Am Handy werden die Streifen untereinander gestapelt. */
+:root {
+  --grund: #0c0c0d; --fenster: #17181a; --titel: #26282b; --kachel: #222427; --kachel-hover: #2d3034;
+  --linie: #34373b; --text: #e3e3e3; --leise: #8d9196;
+  --auswahl: #f2c200; --programmer: #ff453a; --blau: #3f7fc0; --gruen: #3aa55c; --rot: #c8372d; --gelb: #c9a227;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--grund); margin: 0; }
+body { color: var(--text); font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh;
+       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+button, select, input { font: inherit; color: var(--text); background: var(--kachel); border: 1px solid var(--linie);
+                        border-radius: 4px; padding: 7px 10px; min-height: 36px; }
+button { cursor: pointer; font-weight: 600; }
+button:hover { background: var(--kachel-hover); }
+button.an { background: var(--auswahl); color: #111; border-color: var(--auswahl); }
+button.rot.an, button.rot:active { background: var(--rot); border-color: var(--rot); color: #fff; }
+button.haupt { background: var(--blau); border-color: var(--blau); }
+input[type=number] { width: 84px; }
+input[type=range] { width: 100%; accent-color: var(--auswahl); min-height: 28px; }
+select { max-width: 100%; }
+a { color: #9cc3e6; }
+.leise { color: var(--leise); }
+.klein { font-size: 12px; }
+.zeile { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.kopf { display: flex; align-items: center; gap: 14px; padding: 8px 12px; background: var(--titel);
+        border-bottom: 1px solid var(--linie); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+.kopf .titel b { color: var(--auswahl); font-size: 17px; letter-spacing: .5px; }
+.kopf .rechts { margin-left: auto; font-size: 12px; }
+.chip { display: inline-block; padding: 2px 9px; border-radius: 10px; background: var(--kachel); border: 1px solid var(--linie);
+        font-size: 12px; font-weight: 600; margin-left: 6px; }
+.chip.gruen { background: #1d3a26; border-color: var(--gruen); }
+.chip.gelb { background: #3a3216; border-color: var(--gelb); }
+.chip.rot { background: #4a1714; border-color: var(--rot); }
+.reiter { display: flex; gap: 4px; flex-wrap: wrap; }
+.reiter button { background: transparent; border-color: transparent; color: var(--leise); }
+.reiter button.aktiv { background: var(--kachel); border-color: var(--linie); color: var(--text); }
+
+.banner { margin: 8px 12px 0; padding: 14px 16px; border-radius: 6px; font-size: 18px; font-weight: 800; letter-spacing: .3px; }
+.banner.rot { background: var(--rot); color: #fff; animation: pochen 1.2s ease-in-out infinite; }
+.banner.gelb { background: #5a4b10; color: #fff; border: 1px solid var(--gelb); }
+@keyframes pochen { 50% { filter: brightness(1.35); } }
+
+main { padding: 12px; }
+.fenster { background: var(--fenster); border: 1px solid var(--linie); border-radius: 6px; margin-bottom: 12px; overflow: hidden; }
+.fenster > header { background: var(--titel); padding: 7px 12px; font-weight: 700; font-size: 12px; text-transform: uppercase;
+                    letter-spacing: .6px; display: flex; gap: 10px; align-items: center; }
+.fenster > header .rechts { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.fenster > .inhalt { padding: 10px 12px; }
+
+/* Übersicht: 4 Streifen */
+.streifen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .streifen { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .streifen { grid-template-columns: 1fr; } }
+.streifen .fenster { margin: 0; }
+.streifen .fenster.aus { opacity: .55; }
+.ampel { width: 12px; height: 12px; border-radius: 50%; background: var(--linie); display: inline-block; flex: none; }
+.ampel.ok { background: var(--gruen); box-shadow: 0 0 6px var(--gruen); }
+.ampel.gelb { background: var(--gelb); box-shadow: 0 0 6px var(--gelb); }
+.ampel.rot { background: var(--programmer); box-shadow: 0 0 8px var(--programmer); }
+.pegel { display: grid; grid-template-columns: 70px 1fr 54px; align-items: center; gap: 6px; margin: 4px 0; font-size: 12px; }
+.balken { height: 10px; background: #111; border-radius: 3px; overflow: hidden; border: 1px solid var(--linie); }
+.balken i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2fbf55, #e0a800 78%, #ff453a); }
+.balken.reduktion i { background: var(--auswahl); margin-left: auto; }
+.knoepfe { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.status-text { min-height: 18px; font-size: 12px; margin-top: 6px; }
+.status-text.rot { color: var(--programmer); font-weight: 700; }
+.status-text.gelb { color: var(--auswahl); }
+
+/* Kanal-Detail */
+.detail { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 900px) { .detail { grid-template-columns: 1fr; } }
+canvas.eq { width: 100%; height: 280px; display: block; touch-action: none; background: #0f1011; border-radius: 4px; cursor: crosshair; }
+@media (max-width: 560px) { canvas.eq { height: 220px; } }
+.baender { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+@media (max-width: 900px) { .baender { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 420px) { .baender { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.band { background: var(--kachel); border: 1px solid var(--linie); border-radius: 4px; padding: 6px; font-size: 12px; }
+.band.gewaehlt { border-color: var(--auswahl); }
+.band.aus { opacity: .5; }
+.band b { display: flex; justify-content: space-between; align-items: center; }
+.band label { display: grid; grid-template-columns: 26px 1fr; align-items: center; gap: 4px; margin-top: 4px; }
+.band input[type=number] { width: 100%; padding: 4px; min-height: 30px; }
+.band select { width: 100%; padding: 4px; min-height: 30px; }
+.regler { display: grid; grid-template-columns: 110px 1fr 64px; align-items: center; gap: 8px; margin: 6px 0; }
+.regler output { text-align: right; font-variant-numeric: tabular-nums; }
+.schalter { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.schalter input { width: 20px; height: 20px; accent-color: var(--auswahl); }
+.ton { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.probe audio { width: 100%; margin-top: 6px; }
+.ablage { border: 2px dashed var(--linie); border-radius: 6px; padding: 14px; text-align: center; color: var(--leise); }
+.ablage.drueber { border-color: var(--auswahl); color: var(--text); }
+
+/* Setup */
+.tabelle { width: 100%; border-collapse: collapse; }
+.tabelle td, .tabelle th { border-bottom: 1px solid var(--linie); padding: 6px; text-align: left; }
+.qr { background: #fff; padding: 8px; border-radius: 6px; width: 220px; max-width: 100%; }
+.pin { font-size: 34px; font-weight: 800; letter-spacing: 6px; color: var(--auswahl); }
+
+/* Koppeln am Handy */
+.koppeln { max-width: 420px; margin: 40px auto; display: grid; gap: 14px; }
+.koppeln input { font-size: 24px; text-align: center; letter-spacing: 6px; }

@@ -1,6 +1,213 @@
-// Die App mit Fenster (Wächter). Vorläufig: nur der Motor; das Fenster folgt.
-import Foundation
+// Die App: Fenster mit der Oberfläche (WKWebView auf http://127.0.0.1:8771/) und Wächter für den Ton-Motor.
+//
+// Der Motor läuft als eigener Prozess („Gesang --motor“). Stirbt er, startet der Wächter ihn nach 0,3 s neu
+// (der Ton ist dann etwa eine halbe Sekunde weg, die Oberfläche zeigt es). Stirbt das Fenster, läuft der Motor
+// weiter; beim nächsten Öffnen hängt sich das Fenster an den laufenden Motor.
+// Fenster schließen beendet nichts. Beenden (⌘Q) fragt nach.
+import AppKit
+import WebKit
+
+final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+    var fenster: NSWindow!
+    var web: WKWebView!
+    var motor: Process?
+    var neustarts = 0
+    var beendet = false
+    var pruefUhr: Timer?
+    var fehlPings = 0
+    let adresse = URL(string: "http://127.0.0.1:\(GESANG_PORT)/")!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        menueBauen()
+        let konfiguration = WKWebViewConfiguration()
+        konfiguration.websiteDataStore = .nonPersistent()
+        web = WKWebView(frame: .zero, configuration: konfiguration)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        fenster = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 860),
+                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        fenster.title = "Gesang"
+        fenster.minSize = NSSize(width: 420, height: 400)
+        fenster.contentView = web
+        fenster.isReleasedWhenClosed = false
+        fenster.setFrameAutosaveName("GesangFenster")
+        fenster.center()
+        fenster.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        laedt()
+        motorSicherstellen()
+        // Jede Sekunde: Antwortet der Motor? Sonst (zum Beispiel nach einem Absturz) neu starten.
+        pruefUhr = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.pruefen() }
+    }
+
+    func laedt() {
+        web.loadHTMLString("""
+            <html><body style="background:#0c0c0d;color:#8d9196;font:15px -apple-system;display:grid;place-items:center;height:90vh">
+            <div><b style="color:#f2c200">Gesang</b> startet …</div></body></html>
+            """, baseURL: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self = self else { return }
+            self.web.load(URLRequest(url: self.adresse))
+        }
+    }
+
+    // Lädt die Seite nicht (Motor noch nicht da), in einer Sekunde nochmal
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self = self else { return }
+            self.web.load(URLRequest(url: self.adresse))
+        }
+    }
+
+    // MARK: Motor
+
+    func ping(_ fertig: @escaping (Bool) -> Void) {
+        var anfrage = URLRequest(url: adresse.appendingPathComponent("api/stand"))
+        anfrage.timeoutInterval = 0.8
+        URLSession.shared.dataTask(with: anfrage) { daten, antwort, _ in
+            let gut = (antwort as? HTTPURLResponse)?.statusCode == 200 && daten != nil
+            DispatchQueue.main.async { fertig(gut) }
+        }.resume()
+    }
+
+    func motorSicherstellen() {
+        ping { [weak self] laeuft in
+            guard let self = self, !laeuft, self.motor == nil, !self.beendet else { return }
+            self.motorStarten()
+        }
+    }
+
+    func motorStarten() {
+        guard let programm = Bundle.main.executableURL else { return }
+        let p = Process()
+        p.executableURL = programm
+        p.arguments = ["--motor"]
+        var umgebung = ProcessInfo.processInfo.environment
+        umgebung["GESANG_NEUSTARTS"] = String(neustarts)
+        p.environment = umgebung
+        p.terminationHandler = { [weak self] beendeterProzess in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if self.motor === beendeterProzess { self.motor = nil }
+                if self.beendet { return }
+                if beendeterProzess.terminationStatus == 5 { return }       // es läuft schon einer (Port belegt)
+                self.neustarts += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.motorSicherstellen() }
+            }
+        }
+        do { try p.run(); motor = p } catch { NSLog("Gesang: Motor startet nicht: \(error)") }
+    }
+
+    func pruefen() {
+        guard !beendet else { return }
+        ping { [weak self] gut in
+            guard let self = self else { return }
+            if gut { self.fehlPings = 0; return }
+            self.fehlPings += 1
+            // Kein eigener Motor und 2 s keine Antwort (zum Beispiel ein alter, hängender Motor): neu starten
+            if self.fehlPings >= 2 && self.motor == nil { self.fehlPings = 0; self.neustarts += 1; self.motorStarten() }
+            // Eigener Motor antwortet 3 s nicht: hängt → beenden, der Wächter startet ihn neu
+            if self.fehlPings >= 3, let m = self.motor { self.fehlPings = 0; m.terminate() }
+        }
+    }
+
+    // MARK: Beenden
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let frage = NSAlert()
+        frage.messageText = "Gesang beenden?"
+        frage.informativeText = "Dann hört die Bearbeitung auf: Auf den Rückweg-Kanälen am X32 ist kein Ton mehr. Am Pult vorher auf die Clean-Kanäle wechseln."
+        frage.addButton(withTitle: "Beenden")
+        frage.addButton(withTitle: "Abbrechen")
+        frage.alertStyle = .warning
+        guard frage.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        beendet = true
+        pruefUhr?.invalidate()
+        if let m = motor { m.terminate(); m.waitUntilExit() }
+        else {
+            // ein Motor aus einem früheren Start: höflich bitten
+            var anfrage = URLRequest(url: adresse.appendingPathComponent("api/beenden"))
+            anfrage.httpMethod = "POST"; anfrage.timeoutInterval = 1
+            let fertig = DispatchSemaphore(value: 0)
+            URLSession.shared.dataTask(with: anfrage) { _, _, _ in fertig.signal() }.resume()
+            _ = fertig.wait(timeout: .now() + 1.5)
+        }
+        return .terminateNow
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        fenster.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    // MARK: Dialoge der Seite (alert, confirm, prompt, Datei wählen)
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping () -> Void) {
+        let a = NSAlert(); a.messageText = message; a.runModal(); completionHandler()
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping (Bool) -> Void) {
+        let a = NSAlert(); a.messageText = message; a.addButton(withTitle: "OK"); a.addButton(withTitle: "Abbrechen")
+        completionHandler(a.runModal() == .alertFirstButtonReturn)
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let a = NSAlert(); a.messageText = prompt
+        a.addButton(withTitle: "OK"); a.addButton(withTitle: "Abbrechen")
+        let feld = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        feld.stringValue = defaultText ?? ""
+        a.accessoryView = feld
+        a.window.initialFirstResponder = feld
+        completionHandler(a.runModal() == .alertFirstButtonReturn ? feld.stringValue : nil)
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.begin { antwort in completionHandler(antwort == .OK ? panel.urls : nil) }
+    }
+
+    // MARK: Menü (damit ⌘C/⌘V in Eingabefeldern gehen)
+
+    func menueBauen() {
+        let haupt = NSMenu()
+        let appMenue = NSMenu()
+        appMenue.addItem(withTitle: "Über Gesang", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenue.addItem(.separator())
+        appMenue.addItem(withTitle: "Gesang ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenue.addItem(withTitle: "Gesang beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let appEintrag = NSMenuItem(); appEintrag.submenu = appMenue; haupt.addItem(appEintrag)
+        let bearbeiten = NSMenu(title: "Bearbeiten")
+        bearbeiten.addItem(withTitle: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z")
+        bearbeiten.addItem(withTitle: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "Z")
+        bearbeiten.addItem(.separator())
+        bearbeiten.addItem(withTitle: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        bearbeiten.addItem(withTitle: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        bearbeiten.addItem(withTitle: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        bearbeiten.addItem(withTitle: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let bearbeitenEintrag = NSMenuItem(); bearbeitenEintrag.submenu = bearbeiten; haupt.addItem(bearbeitenEintrag)
+        let fensterMenue = NSMenu(title: "Fenster")
+        fensterMenue.addItem(withTitle: "Neu laden", action: #selector(neuLaden), keyEquivalent: "r")
+        fensterMenue.addItem(withTitle: "Minimieren", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let fensterEintrag = NSMenuItem(); fensterEintrag.submenu = fensterMenue; haupt.addItem(fensterEintrag)
+        NSApp.mainMenu = haupt
+    }
+
+    @objc func neuLaden() { web.load(URLRequest(url: adresse)) }
+}
 
 func appStarten() -> Never {
-    motorStarten(ohneGeraet: false)
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let waechter = Waechter()
+    app.delegate = waechter
+    app.run()
+    exit(0)
 }

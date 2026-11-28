@@ -258,6 +258,10 @@ final class Server {
             return .json(["gekoppelt": m.e.gekoppelt.map { ["name": $0.name, "seit": $0.seit] }, "handy_an": m.e.handy_an])
         case ("POST", "/api/datei"):
             return probeBearbeiten(a)
+        case ("POST", "/api/beenden"):
+            guard a.lokal else { return .fehler("Nur am Mac.", status: 403) }
+            m.warteschlange.asyncAfter(deadline: .now() + 0.2) { m.stoppen(); exit(0) }
+            return .json(["ok": true])
         case ("POST", "/api/test_fehler"):
             guard ProcessInfo.processInfo.environment["GESANG_TEST"] == "1", let i = a.json["linie"] as? Int,
                   let s = a.json["station"] as? String, let st = Station.alle.first(where: { $0.schluessel == s }),
