@@ -3,6 +3,7 @@
 DMX bleibt aus, kein Ton-Eingang, nur 127.0.0.1. Die echten Show-Daten werden nie angefasst.
     .venv/bin/python -m werkzeuge.testserver --port 8399 --ordner /tmp/licht-test [--netz-port 8798]
 Mit --netz-port startet auch der Netz-Server (iPad-Pult, Handy) auf 127.0.0.1.
+Mit --gesang http://127.0.0.1:18772 fragt die Anzeige ein Gesang-Programm auf diesem Port ab (Gesang --motor --ohne-geraet).
 """
 from __future__ import annotations
 
@@ -23,12 +24,16 @@ def main() -> None:
     teile.add_argument("--port", type=int, default=8399)
     teile.add_argument("--ordner", default="")
     teile.add_argument("--netz-port", type=int, default=0)
+    teile.add_argument("--gesang", default="")
     a = teile.parse_args()
     ordner = Path(a.ordner) if a.ordner else Path(tempfile.mkdtemp(prefix="licht-test-"))
     if not (ordner / "fixtures.json").exists():
         daten.einrichten(ordner)
     show = Show(daten.Pfade(ordner, daten.PROJEKT / "catalog"))
     app = erstelle_app(show)
+    if a.gesang:
+        show.gesang.adresse = a.gesang
+        show.gesang.starten()
     if a.netz_port:
         netz = getattr(show, "fernbedienung", None)
         def netz_an():

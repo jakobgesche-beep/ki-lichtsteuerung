@@ -84,6 +84,11 @@ def pruefen(show) -> list:
             handys = fern.handys_aktiv()
             punkt("Handy", "ok", f"Fernbedienung ist an ({handys} Handy{'s' if handys != 1 else ''} verbunden).")
 
+    # Gesang-Programm (nur wenn es benutzt wird)
+    gp_gesang = show.gesang.check_punkt()
+    if gp_gesang:
+        punkt("Gesang", *gp_gesang)
+
     # iPad-Pult (nur wenn eins gekoppelt ist; ohne iPad geht alles am MacBook)
     if fern.kopplung.hat_ipad():
         if not fern.an:

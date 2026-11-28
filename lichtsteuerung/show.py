@@ -36,6 +36,7 @@ from .probe import Proben, show_bauen
 from .rueckblick import Rueckblick
 from .weitere import Mitschnitt
 from .einmessen import Einmessen, FollowSpot
+from .gesang import Gesang
 from .fernbedienung import Fernbedienung
 from .generalprobe import Generalprobe
 from .ki import KiKonto
@@ -138,6 +139,7 @@ class Show:
         self.mitschnitt = Mitschnitt(self)
         self.midi = Midi(self)
         self.fernbedienung = Fernbedienung(self)
+        self.gesang = Gesang()                 # eigenes Programm: hier nur Anzeige (gesang.py)
         self.einmessen = Einmessen(self)
         self.follow_spot = FollowSpot(self)
         self.pult.extra.append(self.zwischenlicht.platz)
@@ -690,6 +692,7 @@ class Show:
             return {"geraete": self.simulator.lies(self.letztes_bild),
                     "dmx_ein": self.ausgabe.eingeschaltet, "dmx": self.ausgabe.status(),
                     "meldungen": sorted(set(self.meldungen)),
+                    "gesang": self.gesang.zustand(),
                     "profil": self.profil["name"], "engine": self.engine.zustand_text,
                     "reagiert": self.profil["beat_reaktion"] > 0,
                     "overrides": vars(self.overrides), "blitzt": self.blitzt,

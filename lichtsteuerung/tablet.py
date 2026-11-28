@@ -107,6 +107,7 @@ def stand(show, mit_buehne: bool) -> dict:
                  "entwurf": _entwurf(show.chat.entwurf), "bereit": show.ki.status().get("bereit", False)},
         "dmx": {"an": show.ausgabe.eingeschaltet, "verbunden": bool(show.ausgabe.status().get("verbunden"))},
         "meld": sorted(set(show.meldungen))[:8] + pult.aktuelle_hinweise(),
+        "gesang": _gesang(show),
     }
     if mit_buehne:
         geraete = show.simulator.lies(show.letztes_bild)
@@ -118,6 +119,21 @@ def stand(show, mit_buehne: bool) -> dict:
                                   "richtung": [_r(r, 2) for r in g["richtung"]] if g.get("richtung") else None}
                                  for g in vorschau] if vorschau else None)
     return ergebnis
+
+
+def _gesang(show) -> Optional[dict]:
+    """Gesang-Programm fürs iPad: nur Anzeige (Ampel, Banner, Pegel pro Kanal)."""
+    g = show.gesang.zustand()
+    if not g["laeuft"] and not g.get("weg"):
+        return None
+    def db(wert, sonst):
+        return round(float(wert)) if isinstance(wert, (int, float)) else sonst
+    return {"laeuft": g["laeuft"], "weg": g.get("weg", False), "banner": g["banner"], "banner_art": g["banner_art"],
+            "zustand": g.get("zustand"), "geraet": g.get("geraet"), "handy_an": g.get("handy_an", False),
+            "linien": [{"name": l.get("name"), "an": bool(l.get("an")), "zustand": l.get("zustand"), "preset": l.get("preset"),
+                        "clean_kanal": l.get("clean_kanal") or "", "ausgelassen": list(l.get("ausgelassen") or []),
+                        "ein": db(l.get("ein_db"), -120), "aus": db(l.get("aus_db"), -120), "komp": db(l.get("komp_db"), 0)}
+                       for l in g["linien"]]}
 
 
 def _entwurf(entwurf: Optional[dict]) -> Optional[dict]:

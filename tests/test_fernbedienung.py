@@ -90,8 +90,12 @@ def test_schutz_gegen_pin_raten(show):
 
 
 def test_echter_server_an_und_aus(show):
+    import socket
+    with socket.socket() as frei:                       # freier Port: eine laufende Lichtsteuerung belegt den normalen
+        frei.bind(("127.0.0.1", 0))
+        port = frei.getsockname()[1]
     fern = show.fernbedienung
-    fern.einschalten()
+    fern.einschalten(port=port)
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{fern.port}/", timeout=5) as antwort:
             assert antwort.status == 200

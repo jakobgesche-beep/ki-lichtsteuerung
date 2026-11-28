@@ -913,6 +913,16 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     # --- Show: Song-Start und Show-Tasten ------------------------------------
 
+    @app.get("/api/gesang")
+    def gesang_stand():
+        """Gesang-Programm: nur Anzeige (eingestellt wird im Gesang-Programm selbst)."""
+        return show.gesang.zustand()
+
+    @app.post("/api/gesang/oeffnen")
+    def gesang_oeffnen():
+        show.gesang.oeffnen()
+        return {"ok": True}
+
     @app.get("/api/check")
     def konzert_check():
         """Konzert-Check: was bereit ist und was noch fehlt."""

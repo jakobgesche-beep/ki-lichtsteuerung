@@ -167,6 +167,7 @@ def main() -> None:
         show.stopp()
         os._exit(code)
     show.update.im_hintergrund_pruefen()
+    show.gesang.starten()                # fragt das Gesang-Programm (falls es läuft) zweimal pro Sekunde, nur zum Anzeigen
     from lichtsteuerung import wachhalten
     wachhalten.einschalten()             # der Laptop schläft nicht ein, solange das Programm läuft
     if daten.ALS_APP:

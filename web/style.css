@@ -449,3 +449,17 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .kanal-pegel { height: 10px; background: #1b1c1f; border-radius: 3px; overflow: hidden; }
 .kanal-pegel i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2fbf55, #e0a800 75%, #ff453a); transition: width 0.12s; }
 .check-fuss { display: flex; gap: 8px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--linie); flex-wrap: wrap; }
+/* Gesang-Programm (nur Anzeige) */
+.gesang-banner { margin: 6px 10px 0; padding: 12px 14px; border-radius: 6px; background: var(--rot); color: #fff;
+                 font-size: 17px; font-weight: 800; letter-spacing: .3px; animation: g-pochen 1.2s ease-in-out infinite; }
+@keyframes g-pochen { 50% { filter: brightness(1.35); } }
+.gesang-banner.gelb { background: #4a3d12; color: #f0d98a; font-size: 14px; font-weight: 700; animation: none; }
+.rot-blink { animation: g-pochen 1s ease-in-out infinite; background: var(--rot) !important; color: #fff !important; }
+.g-linien { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 1100px) { .g-linien { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.g-linien .g-aus { opacity: .5; }
+.g-pegel { display: grid; grid-template-columns: 80px 1fr 50px; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; }
+.g-balken { height: 9px; background: #111; border: 1px solid var(--linie); border-radius: 3px; overflow: hidden; display: block; }
+.g-balken i { display: block; height: 100%; background: linear-gradient(90deg, #2fbf55, #e0a800 78%, #ff453a); }
+.g-balken.g-reduktion i { background: var(--auswahl); margin-left: auto; }
+

@@ -116,6 +116,9 @@ class Aktualisierer:
         """Warum gerade nicht installiert werden darf. Leer heißt: Es geht."""
         if self.show.ausgabe.eingeschaltet:
             return "Zum Aktualisieren erst die DMX-Ausgabe ausschalten."
+        gesang = getattr(self.show, "gesang", None)
+        if gesang is not None and gesang.laeuft:
+            return "Zum Aktualisieren erst das Gesang-Programm beenden (es wird mit aktualisiert)."
         app = app_pfad()
         if app is None:
             return ""

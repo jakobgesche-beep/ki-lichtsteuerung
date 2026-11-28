@@ -20,14 +20,14 @@ button { font: inherit; color: inherit; }
 .lade { display: grid; place-items: center; height: 100%; color: var(--leise); }
 
 /* --- Rahmen --- */
-.rahmen { display: grid; grid-template-rows: calc(48px * var(--masz)) 1fr; height: 100dvh;
+.rahmen { display: grid; grid-template-rows: calc(48px * var(--masz)) 1fr; grid-template-columns: minmax(0, 1fr); height: 100dvh;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .mitte { display: grid; grid-template-columns: 1fr calc(200px * var(--masz)); min-height: 0; }
 .inhalt { min-width: 0; min-height: 0; padding: 6px; overflow: hidden; }
 .master-huelle { border-left: 1px solid var(--linie); background: #0b0c0e; min-height: 0; overflow: hidden; }
 
 /* --- Kopfleiste --- */
-.kopf { display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--titel); border-bottom: 1px solid var(--linie); }
+.kopf { display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--titel); border-bottom: 1px solid var(--linie); min-width: 0; overflow: hidden; }
 .kopf-links { display: flex; align-items: center; gap: 6px; }
 .marke { color: var(--auswahl); letter-spacing: 0.5px; margin-left: 4px; }
 .punkt { width: 12px; height: 12px; border-radius: 50%; background: var(--rot); display: inline-block; box-shadow: 0 0 0 2px #0006; }
@@ -280,3 +280,31 @@ body.getrennt .inhalt .taste, body.getrennt .master .taste, body.getrennt .fader
 .erst-symbol { border: 2px solid var(--auswahl); border-radius: 10px; padding: 12px 16px; }
 .erst-symbol h2 { margin: 0 0 6px; color: var(--auswahl); font-size: 1.1em; }
 .erst-symbol ol { margin: 0 0 6px; padding-left: 22px; } .erst-symbol li { margin: 4px 0; }
+
+/* --- Gesang (nur Anzeige) --- */
+.gesang-banner { position: fixed; left: 8px; right: calc(208px * var(--masz)); top: calc(54px * var(--masz)); z-index: 45; padding: 12px 16px; border-radius: 10px;
+                 background: var(--rot); color: #fff; font-weight: 800; font-size: 1.1em; text-align: center; box-shadow: 0 8px 30px #000;
+                 animation: gPochen 1.2s ease-in-out infinite; pointer-events: none; }
+.gesang-banner[hidden], body.getrennt .gesang-banner { display: none; }
+.gesang-banner.gelb { background: #4a3b05; color: #ffe08a; font-size: 0.95em; animation: none; }
+@keyframes gPochen { 50% { filter: brightness(1.35); } }
+.kopf .chip.rot { animation: gPochen 1s ease-in-out infinite; }
+.gesangseite { display: flex; flex-direction: column; gap: 6px; height: 100%; overflow: auto; }
+.g-text { padding: 10px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.g-linien { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.g-linien .fenster > header { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.g-linien .g-aus { opacity: 0.5; }
+.g-inhalt { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; font-size: 0.9em; }
+.g-pegel { display: grid; grid-template-columns: 82px 1fr 52px; gap: 6px; align-items: center; }
+.g-balken { height: 12px; background: #0a0a0b; border: 1px solid var(--linie); border-radius: 4px; overflow: hidden; display: block; }
+.g-balken i { display: block; height: 100%; background: linear-gradient(90deg, #2fbf55, #e0a800 78%, #ff453a); }
+.g-balken.g-reduktion i { background: var(--auswahl); margin-left: auto; }
+.g-hinweis { background: #4a3b05; color: #ffe08a; border-radius: 6px; padding: 6px 8px; }
+a.taste { display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; color: var(--text); text-decoration: none; }
+.gesang-ampel { border: 1px solid transparent; font: inherit; font-size: 0.85em; font-weight: 700; min-height: 32px; cursor: pointer; }
+.gesang-ampel.offen { border-color: var(--text); }
+/* Kopfleiste: Bedienelemente werden nie gequetscht; wird es eng, gibt zuerst die Musik-Anzeige nach */
+.kopf > * { flex-shrink: 0; }
+.kopf > .kopf-musik { flex-shrink: 1; min-width: 0; overflow: hidden; }
+@media (max-width: 1260px) { .kopf { gap: 8px; } .reiter { margin-left: 4px; } .reiter button { padding-left: 9px; padding-right: 9px; } }
+

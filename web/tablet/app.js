@@ -10,9 +10,10 @@ import { showAnsicht } from "./show.js";
 import { setupAnsicht, groesseAnwenden } from "./setup.js";
 import { chatLeiste } from "./chat.js";
 import { buehne2d } from "./buehne2d.js";
+import { gesangAnsicht, gesangAmpel } from "./gesang.js";
 
 const ANSICHTEN = [["wing", "Wing", wingAnsicht], ["programmieren", "Programmieren", programmierenAnsicht],
-  ["show", "Show", showAnsicht], ["buehne", "Bühne", buehneAnsicht], ["setup", "Setup", setupAnsicht]];
+  ["show", "Show", showAnsicht], ["buehne", "Bühne", buehneAnsicht], ["gesang", "Gesang", gesangAnsicht], ["setup", "Setup", setupAnsicht]];
 
 function buehneAnsicht(wurzel) {
   const b = buehne2d({ beiTipp: (x, y) => befehl("followspot", { x, y }).catch(() => {}) });
@@ -66,7 +67,8 @@ function koppelBildschirm() {
 function kopfleiste(wechseln) {
   const verbindungPunkt = el("span.punkt", { title: "Verbindung zum MacBook" });
   const internetPunkt = el("span.punkt.klein", { title: "Internet (für den KI-Chat)" });
-  const reiter = el("nav.reiter", {}, ANSICHTEN.map(([id, name]) => tippen(el("button", { data: { ansicht: id } }, name), () => wechseln(id))));
+  const reiter = el("nav.reiter", {}, ANSICHTEN.filter(([id]) => id !== "gesang")
+    .map(([id, name]) => tippen(el("button", { data: { ansicht: id } }, name), () => wechseln(id))));
   const modus = el("div.modus", {}, ...[["automatik", "Automatik"], ["selbst", "Selbst"]].map(([id, name]) =>
     tippen(el("button", { data: { modus: id } }, name), () => befehl("automatik", { an: id === "automatik" }).catch(() => {}))));
   const bpm = el("span.bpm", {}, "– BPM");
@@ -75,9 +77,10 @@ function kopfleiste(wechseln) {
   const stufe = el("span.stufe", {}, el("i"), el("i"), el("i"));
   const lage = el("span.lage");
   const dmx = el("span.chip");
+  const gesang = tippen(el("button.chip.gesang-ampel", { hidden: true, title: "Gesang-Programm (antippen = Anzeige)" }), () => wechseln("gesang"));
   const uhr = el("span.uhr");
   const kopf = el("header.kopf", {}, el("div.kopf-links", {}, verbindungPunkt, internetPunkt, el("b.marke", {}, "Lichtpult")), reiter,
-    el("div.kopf-musik", {}, beat, eins, bpm, stufe, lage), modus, dmx, uhr);
+    el("div.kopf-musik", {}, beat, eins, bpm, stufe, lage), modus, gesang, dmx, uhr);
   let letzterBeat = 0, letzteEins = 0;
   setInterval(() => { uhr.textContent = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }); }, 1000);
   abonnieren((s, teile) => {
@@ -97,13 +100,22 @@ function kopfleiste(wechseln) {
       lage.className = `lage ${m.ton === "weg" ? "rot" : m.rede || m.applaus ? "gelb" : m.drop ? "rot" : ""}`;
     }
     if (teile.includes("show")) for (const b of modus.children) b.classList.toggle("an", (b.dataset.modus === "automatik") === Boolean(s.z.show?.automatik));
+    if (teile.includes("gesang")) {
+      // Gesang-Programm (nur Anzeige): Ampel in der Kopfleiste, nur wenn es benutzt wird; antippen öffnet die Ansicht
+      const ampel = gesangAmpel(s.z.gesang);
+      gesang.hidden = !ampel;
+      if (ampel) { gesang.textContent = ampel[0]; gesang.className = `chip gesang-ampel ${ampel[1]}`; }
+    }
     if (teile.includes("dmx")) {
       const d = s.z.dmx || {};
       dmx.textContent = d.an ? (d.verbunden ? "DMX an" : "DMX: Enttec weg!") : "DMX aus";
       dmx.className = `chip ${d.an ? (d.verbunden ? "an" : "rot") : "warn"}`;
     }
   });
-  return { element: kopf, aktiv: (id) => { for (const b of reiter.children) b.classList.toggle("an", b.dataset.ansicht === id); } };
+  return { element: kopf, aktiv: (id) => {
+    for (const b of reiter.children) b.classList.toggle("an", b.dataset.ansicht === id);
+    gesang.classList.toggle("offen", id === "gesang");
+  } };
 }
 
 function start() {
@@ -112,6 +124,7 @@ function start() {
   const master = el("aside.master-huelle");
   const chat = el("aside.chat-huelle");
   const banner = el("div.banner", {}, "Keine Verbindung zum MacBook – das Licht läuft dort weiter. Verbinde neu …");
+  const gesangBanner = el("div.gesang-banner", { hidden: true });
   const quer = el("div.quer-hinweis", {}, "Bitte das iPad quer halten.");
   let aufraeumen = null;
   const kopf = kopfleiste(wechseln);
@@ -124,13 +137,21 @@ function start() {
     aufraeumen = eintrag[2](inhalt);
   }
   const chatSteuerung = chatLeiste(chat);
-  document.body.replaceChildren(el("div.rahmen", {}, kopf.element, el("div.mitte", {}, inhalt, master), banner),
+  document.body.replaceChildren(el("div.rahmen", {}, kopf.element, el("div.mitte", {}, inhalt, master), banner, gesangBanner),
     chat, el("div.toasts", { id: "toasts" }), quer);
   masterSpalte(master, { chatOeffnen: () => chatSteuerung.oeffnen() });
   wechseln(erinnern("ansicht", "wing"));
   abonnieren((s, teile) => {
     if (teile.includes("verbunden")) document.body.classList.toggle("getrennt", !s.verbunden);
     if (teile.includes("meld")) for (const text of s.z.meld || []) meldung(text, "hinweis");
+    if (teile.includes("gesang")) {
+      // Großes Banner, wenn das Gesang-Programm Hilfe am Pult braucht (rot) oder etwas ausgelassen hat (gelb)
+      const g = s.z.gesang;
+      const text = g && ["rot", "gelb"].includes(g.banner_art) ? g.banner : "";
+      if (gesangBanner.textContent !== text) gesangBanner.textContent = text;
+      gesangBanner.hidden = !text;
+      gesangBanner.classList.toggle("gelb", g?.banner_art === "gelb");
+    }
   });
   document.body.classList.add("getrennt");
   verbinden();
