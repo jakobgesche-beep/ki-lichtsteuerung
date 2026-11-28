@@ -27,5 +27,7 @@ app = BUNDLE(sammlung, name="Lichtsteuerung.app", icon=str(WURZEL / "packaging/s
              info_plist={
                  "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
                  "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "12.0",
+                 # Kein App Nap: Liegt das Fenster hinten, darf macOS DMX und Ton-Analyse nicht ausbremsen
+                 "LSAppNapIsDisabled": True,
                  "NSMicrophoneUsageDescription": "Die Lichtsteuerung analysiert den Ton, damit das Licht auf die Musik reagiert. Aufnahmen (Proben, Mitschnitte) bleiben auf diesem Mac, nichts wird gesendet.",
              })

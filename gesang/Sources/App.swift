@@ -15,9 +15,14 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
     var beendet = false
     var pruefUhr: Timer?
     var fehlPings = 0
+    var aktivitaet: NSObjectProtocol?
     let adresse = URL(string: "http://127.0.0.1:\(GESANG_PORT)/")!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Kein App Nap: Liegt das Fenster hinten, muss die Motor-Prüfung trotzdem pünktlich laufen
+        // (sonst könnte sie einen gesunden Motor für hängend halten)
+        aktivitaet = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                                                           reason: "Gesang überwacht den Ton-Motor")
         menueBauen()
         let konfiguration = WKWebViewConfiguration()
         konfiguration.websiteDataStore = .nonPersistent()

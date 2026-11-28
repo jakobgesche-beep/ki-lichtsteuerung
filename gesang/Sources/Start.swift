@@ -4,6 +4,9 @@ import Foundation
 /// Der Ton-Motor mit Web-Server. Kehrt nicht zurück.
 func motorStarten(ohneGeraet: Bool) -> Never {
     signal(SIGPIPE, SIG_IGN)
+    // Während der Motor läuft: kein Leerlauf-Schlaf, kein Ausbremsen im Hintergrund, genaue Zeitgeber
+    motorAktivitaet = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+                                                             reason: "Gesang bearbeitet Ton für das X32")
     let motor = Motor()
     let server = Server(motor: motor)
     motor.loslegen(ohneGeraet: ohneGeraet)
@@ -19,6 +22,7 @@ func motorStarten(ohneGeraet: Bool) -> Never {
 }
 
 var gehalten: (Motor, Server)?
+var motorAktivitaet: NSObjectProtocol?
 var beendenSignal: DispatchSourceSignal?
 
 /// Für den Bau (CI): Kette mit allen Presets, Fallback, Web-Server ohne Ton-Gerät.
