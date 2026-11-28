@@ -92,9 +92,10 @@ function einstellungenBlatt(nr, info) {
   const fest = stand.fest || {};
   const farben = el("div.farb-reihe", {}, (fest.exec_farben || []).map((f) => tippen(el("button.farb-knopf", { stil: { background: f }, "aria-label": f }), () => befehl("exec_farbe", { nr, farbe: f }).catch(() => {}))),
     tippen(el("button.taste.klein", {}, "Standard"), () => befehl("exec_farbe", { nr, farbe: null }).catch(() => {})));
+  const tasten = { ...(info.tasten || {}) };      // eigener Stand: mehrere Änderungen hintereinander gehen nicht verloren
   const wahl = (platz) => {
-    const auswahl = el("select.eingabe", {}, Object.entries(fest.tasten_arten || {}).map(([art, text]) => el("option", { value: art, selected: info.tasten?.[platz] === art }, text)));
-    auswahl.onchange = () => befehl("tasten", { nr, tasten: { ...info.tasten, [platz]: auswahl.value } }).catch(() => {});
+    const auswahl = el("select.eingabe", {}, Object.entries(fest.tasten_arten || {}).map(([art, text]) => el("option", { value: art, selected: tasten[platz] === art }, text)));
+    auswahl.onchange = () => { tasten[platz] = auswahl.value; befehl("tasten", { nr, tasten: { ...tasten } }).catch(() => {}); };
     return el("label.zeile", {}, el("span", {}, platz === "oben" ? "Taste oben" : platz === "mitte" ? "Taste Mitte" : "Taste unten"), auswahl);
   };
   blatt(`Executor ${nr}: ${info.label || info.name || ""}`, el("div", {},
