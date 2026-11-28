@@ -95,6 +95,12 @@ LAGE_NAMEN = {"ruhige_musik": "ruhige Musik", "strophe": "Strophe", "refrain": "
               "drop": "Drop", "ansage": "Ansage", "applaus": "Applaus", "stille": "Stille", "unklar": "unklar"}
 
 
+def _abklang(alter: float, dauer: float) -> float:
+    """Wie viel von einem Puls, Akzent oder Schlag noch leuchtet. Ein Zeitpunkt „in der Zukunft“ (Uhr sprang zurück,
+    zum Beispiel in einem Test) zählt wie gerade eben, statt mit einer riesigen Zahl abzustürzen."""
+    return math.exp(-max(0.0, alter) / dauer)
+
+
 @dataclass(frozen=True)
 class Look:
     name: str
@@ -542,7 +548,7 @@ class Engine:
         look = self.look
         if look.puls == "atmen":
             return grenze * (0.6 + 0.2 * math.sin(2 * math.pi * self.phase / 8))
-        puls = math.exp(-(jetzt - self.letzter_puls) / (PULS_ABKLANG * periode))
+        puls = _abklang(jetzt - self.letzter_puls, (PULS_ABKLANG * periode))
         # Die Lampen wechseln sich auf dem Puls ab, das wirkt auch mit nur zweien lebendig.
         if anzahl > 1 and self.pulse % anzahl != nummer % anzahl:
             puls *= 0.35
@@ -550,7 +556,7 @@ class Engine:
         if look.stufe >= 2 and reaktion >= 0.5:
             # Starke Musik: Das Licht springt auf jedem Treffer (Schlagzeug!) hoch, die Lampen abwechselnd.
             grund = max(grund, TREFFER_BODEN)
-            treffer = math.exp(-(jetzt - self.letzter_treffer) / TREFFER_ABKLANG_S)
+            treffer = _abklang(jetzt - self.letzter_treffer, TREFFER_ABKLANG_S)
             if anzahl > 1 and self.treffer_zahl % anzahl != nummer % anzahl:
                 treffer *= 0.5
             puls = max(puls, treffer)
@@ -558,9 +564,9 @@ class Engine:
         auf_der_eins = self.beats == self.letzte_eins_beat if self.eins_bekannt else self.beats % 4 == 0
         if look.puls == "akzent" and auf_der_eins:
             # Auf der Eins im Takt: alle zusammen voll, und langsamer wieder runter.
-            hell = max(hell, math.exp(-(jetzt - self.letzter_beat) / (AKZENT_ABKLANG * periode)))
+            hell = max(hell, _abklang(jetzt - self.letzter_beat, (AKZENT_ABKLANG * periode)))
         # Beim Wechsel in einen starken Look: kurz doppelt hell.
-        hell = max(hell, math.exp(-(jetzt - self.letzter_akzent) / (AKZENT_ABKLANG * periode)))
+        hell = max(hell, _abklang(jetzt - self.letzter_akzent, (AKZENT_ABKLANG * periode)))
         return grenze * min(1.0, hell)
 
     def drop_laeuft(self) -> bool:
@@ -573,7 +579,7 @@ class Engine:
         tempo = m.tempo_bpm if 40.0 <= m.tempo_bpm <= 240.0 else STANDARD_TEMPO
         periode = 60.0 / tempo
         self.tempo = tempo
-        self.schub = math.exp(-(jetzt - self.letzter_beat) / (PULS_ABKLANG * periode))
+        self.schub = _abklang(jetzt - self.letzter_beat, (PULS_ABKLANG * periode))
         if reaktion >= 0.5:
             if getattr(m, "stopp", False) and (self.look.stufe >= 2 or self.drop_laeuft()):
                 # Gemeinsamer Schlusspunkt oder Break in kräftiger Musik: Licht aus, wie ein Operator auf dem Stopp.
@@ -604,7 +610,7 @@ class Engine:
         # Großer Schlag (Becken) oder neuer starker Look: kurz weiß, dann zurück in die Farbe
         weiss = 0.0
         if self.look.stufe >= 2 and reaktion >= 0.5 and jetzt - self.letzter_akzent < 4 * WEISS_ABKLANG_S:
-            weiss = math.exp(-(jetzt - self.letzter_akzent) / WEISS_ABKLANG_S)
+            weiss = _abklang(jetzt - self.letzter_akzent, WEISS_ABKLANG_S)
 
         def mit_weiss(farbe):
             return tuple(f + (1.0 - f) * weiss for f in farbe) if weiss > 0.01 else farbe
@@ -649,7 +655,7 @@ class Engine:
         s = min(1.0, (m.spannung - AUFBAU_AB) / (1.0 - AUFBAU_AB))
         weiss = (1.0, 1.0, 1.0)
         farbe = tuple(a + (b - a) * s for a, b in zip(palette[self.look_nummer % len(palette)], weiss))
-        puls = math.exp(-(jetzt - self.letzter_beat) / (PULS_ABKLANG * periode))
+        puls = _abklang(jetzt - self.letzter_beat, (PULS_ABKLANG * periode))
         # Der Puls wird mit der Spannung tiefer. Er bleibt im Beat, also unter der Blitz-Grenze.
         hell = grenze * min(1.0, (0.35 + 0.5 * s) + (0.15 + 0.35 * s) * puls)
         masse = self.buehne.daten["buehne"]
@@ -694,7 +700,7 @@ class Engine:
         a = palette[(self.look_nummer + 1) % len(palette)]
         b = palette[(self.look_nummer + 2) % len(palette)]
         wechsel = ((self.beats - self.drop_beat) // 8) % 2
-        schlag = math.exp(-(jetzt - max(self.letzter_beat, self.drop_zeit)) / (0.35 * periode))
+        schlag = _abklang(jetzt - max(self.letzter_beat, self.drop_zeit), (0.35 * periode))
         hell = grenze * (1.0 if seit < DROP_WEISS_S else 0.15 + 0.85 * schlag)
         masse = self.buehne.daten["buehne"]
         ergebnis = {}
