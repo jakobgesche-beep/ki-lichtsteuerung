@@ -9,8 +9,9 @@ export function ipadSeite(wurzel) {
       <div>
         <div class="kasten"><h2>iPad koppeln</h2>
           <p class="leise">MacBook und iPad müssen im selben WLAN sein (am besten der Router der Technik-AG, nicht das Schul-WLAN).
-            „iPad koppeln“ drücken, dann auf dem iPad mit der Kamera den QR-Code scannen (oder die Adresse in Safari eintippen
-            und die PIN eingeben). Die PIN gilt 5 Minuten und für genau ein iPad.</p>
+            „iPad koppeln“ drücken, auf dem iPad mit der Kamera den QR-Code scannen (oder die Adresse in Safari eintippen).
+            Dann in Safari <b>Teilen → „Zum Home-Bildschirm“</b>, das neue Symbol „Lichtpult“ öffnen und <b>dort</b> die PIN
+            eingeben (Safari und das Symbol merken sich die Kopplung getrennt). Die PIN gilt 5 Minuten und für genau ein iPad.</p>
           <p><button id="koppeln" class="haupt">iPad koppeln</button> <button id="zu" hidden>Abbrechen</button></p>
           <div id="fenster"></div>
         </div>
@@ -24,10 +25,10 @@ export function ipadSeite(wurzel) {
       <div>
         <div class="kasten"><h2>Auf dem iPad, einmalig</h2>
           <ol>
-            <li>Nach dem Koppeln in Safari unten auf <b>Teilen</b> → <b>„Zum Home-Bildschirm“</b>. Ab dann das Lichtpult über das Symbol öffnen.</li>
+            <li>Vor dem Koppeln in Safari auf <b>Teilen</b> → <b>„Zum Home-Bildschirm“</b>, im neuen Symbol koppeln. Ab dann das Lichtpult immer über das Symbol öffnen.</li>
             <li>Einstellungen → Anzeige &amp; Helligkeit → <b>Automatische Sperre: Nie</b>.</li>
             <li>Einstellungen → Multitasking &amp; Gesten → <b>Gesten aus</b> (sonst wechseln vier Finger auf vier Fadern die App).</li>
-            <li>Am Abend: Bedienungshilfen → <b>Geführter Zugriff</b> (dreimal Seitentaste), Ladekabel dran.</li>
+            <li>Am Abend: Bedienungshilfen → <b>Geführter Zugriff</b> (dreimal die obere Taste), Ladekabel dran.</li>
           </ol>
           <p class="leise">Fällt das iPad oder das WLAN aus, läuft das Licht am MacBook einfach weiter (Automatik, laufende Fader).
             Gehaltene Tasten (Flash, Weiß voll) lässt das MacBook nach 4 Sekunden ohne Verbindung von selbst los.</p>

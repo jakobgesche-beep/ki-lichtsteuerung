@@ -40,15 +40,26 @@ function koppelBildschirm() {
       start();
     } catch (e) { text.textContent = e.message; }
   });
+  // Safari und das Symbol auf dem Home-Bildschirm speichern getrennt: Eine Kopplung in Safari kennt das Symbol nicht.
+  // Darum im Browser zuerst „Zum Home-Bildschirm“ und erst im Symbol koppeln.
+  const imSymbol = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  const erstSymbol = imSymbol ? null : el("div.erst-symbol", {},
+    el("h2", {}, "Zuerst aufs iPad legen"),
+    el("ol", {},
+      el("li", {}, "In Safari auf Teilen (□↑) → „Zum Home-Bildschirm“ → „Hinzufügen“."),
+      el("li", {}, "Das neue Symbol „Lichtpult“ öffnen und dort die PIN eingeben.")),
+    el("p.leise", {}, "Safari und das Symbol merken sich die Kopplung getrennt. Wer hier in Safari koppelt, muss im Symbol noch einmal koppeln."));
   document.body.replaceChildren(el("main.koppeln", {},
     el("h1", {}, "Lichtpult koppeln"),
-    el("p", {}, "Am MacBook in der Lichtsteuerung: Setup → iPad → „iPad koppeln“. Dort steht die PIN (5 Minuten gültig)."),
+    erstSymbol || "",
+    el("p", {}, imSymbol ? "Am MacBook in der Lichtsteuerung: Setup → iPad → „iPad koppeln“. Dort steht die 6-stellige PIN (5 Minuten gültig)."
+                         : "Nur im Browser benutzen (zum Beispiel am Laptop)? Dann hier koppeln:"),
     el("label", {}, "PIN vom MacBook", pinFeld), el("label", {}, "Name dieses iPads", name), knopf, text,
     el("div.anleitung", {}, el("h2", {}, "Danach einmalig"),
-      el("ol", {}, el("li", {}, "In Safari unten auf Teilen (□↑) → „Zum Home-Bildschirm“. Ab dann das Lichtpult über das neue Symbol öffnen."),
+      el("ol", {},
         el("li", {}, "Einstellungen → Anzeige & Helligkeit → Automatische Sperre → „Nie“."),
         el("li", {}, "Einstellungen → Multitasking & Gesten → Gesten aus (sonst wechseln 4 Finger auf 4 Fadern die App)."),
-        el("li", {}, "Am Abend: Bedienungshilfen → Geführter Zugriff (dreimal Seitentaste), dann bleibt das Pult vorne.")))));
+        el("li", {}, "Am Abend: Bedienungshilfen → Geführter Zugriff (dreimal die obere Taste), dann bleibt das Pult vorne.")))));
   if (pin) setTimeout(() => pinFeld.focus(), 100);
 }
 

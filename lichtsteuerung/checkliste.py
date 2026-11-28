@@ -120,7 +120,7 @@ ohne Internet; das MacBook kann immer alles.</p>
 <p class="hinweis">Gekoppelte iPads: {ipads}. Fällt das iPad aus, läuft das Licht weiter; dann alles am MacBook.</p>
 <ol>
 {_schritt("MacBook und iPad im selben WLAN (Router der Technik-AG, ohne Gast-Netz).")}
-{_schritt("Nur falls noch nicht gekoppelt: Setup → iPad → „iPad koppeln“, QR-Code scannen, auf dem iPad Teilen → „Zum Home-Bildschirm“.")}
+{_schritt("Nur falls noch nicht gekoppelt: Setup → iPad → „iPad koppeln“, QR-Code scannen, in Safari Teilen → „Zum Home-Bildschirm“, das Symbol „Lichtpult“ öffnen und dort die PIN eingeben.", "Erst zum Home-Bildschirm, dann im Symbol koppeln: Safari und das Symbol merken sich die Kopplung getrennt.")}
 {_schritt("iPad-Einstellungen: Automatische Sperre <b>Nie</b>, Multitasking & Gesten: <b>Gesten aus</b>, iPad am Ladekabel.")}
 {_schritt("Lichtpult-Symbol öffnen. Der Konzert-Check zeigt „iPad-Pult verbunden“.")}
 {_schritt("Am Abend: Geführter Zugriff an, dann kann niemand aus Versehen die App verlassen.", "Einmalig: Einstellungen → Bedienungshilfen → Geführter Zugriff einschalten. Starten: im Lichtpult dreimal die Seitentaste (oder Home-Taste) drücken.")}

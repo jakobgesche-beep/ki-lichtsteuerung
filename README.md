@@ -187,9 +187,10 @@ Grand Master, Not-Tasten, Programmieren mit Kugel-Feld und Effekt-Editor, Show-T
 weiter alles (Licht, DMX, Musik); das iPad ist nur der Bildschirm. Fällt es aus, läuft das Licht weiter.
 
 1. MacBook und iPad ins selbe WLAN (am besten der Router der Technik-AG).
-2. Am MacBook: **Setup → iPad → „iPad koppeln“**. QR-Code mit dem iPad scannen (oder die Adresse in Safari
-   öffnen und die PIN eingeben). Die PIN gilt 5 Minuten für genau ein iPad.
-3. Auf dem iPad in Safari: Teilen → **„Zum Home-Bildschirm“**, dann über das Symbol „Lichtpult“ öffnen.
+2. Am MacBook: **Setup → iPad → „iPad koppeln“**. QR-Code mit der Kamera des iPads scannen (oder die Adresse in Safari
+   öffnen). Die PIN gilt 5 Minuten für genau ein iPad.
+3. **Erst** in Safari: Teilen → **„Zum Home-Bildschirm“**, dann das Symbol „Lichtpult“ öffnen und **dort** die PIN eingeben.
+   (Safari und das Symbol merken sich die Kopplung getrennt; wer in Safari koppelt, muss im Symbol noch einmal.)
 4. iPad-Einstellungen: Automatische Sperre **Nie**, Multitasking & Gesten: **Gesten aus**, am Abend **Geführter Zugriff**.
 
 Das iPad bleibt gekoppelt (auch nach einem Neustart). Ist ein iPad gekoppelt, startet der Netz-Server mit dem Programm
