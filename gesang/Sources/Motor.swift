@@ -27,7 +27,7 @@ final class Motor {
     var uebergeben: [Einstellungen] = []               // die letzten Fassungen leben hier weiter (kein Freigeben im Ton-Thread)
 
     // Zustand und Zahlen
-    var zustand = "startet"                             // startet, laeuft, geraet_fehlt, fehler, ohne_geraet
+    var zustand = "startet"                             // startet, laeuft, geraet_fehlt, fehler, ohne_geraet, beendet
     var meldung = ""
     var rueckrufe: UInt64 = 0
     var rueckrufeVorher: UInt64 = 0
@@ -84,6 +84,7 @@ final class Motor {
     }
 
     func versuchen() {
+        if zustand == "beendet" { return }
         if ohneGeraet {
             zustand = "ohne_geraet"; meldung = "Ohne Ton-Gerät (Test)"
             linienAnlegen(rate: 48000)
@@ -165,6 +166,17 @@ final class Motor {
                                         UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "Rückruf")
         try pruefe(AudioUnitInitialize(u), "Starten vorbereiten")
         try pruefe(AudioOutputUnitStart(u), "Starten")
+    }
+
+    /// Absichtlich beenden (⌘Q im Fenster, /api/beenden oder SIGTERM): 1,2 s lang „beendet“ melden. Die Lichtsteuerung
+    /// fragt zweimal pro Sekunde und hält das dann nicht für einen Absturz (kein rotes Banner). Danach Ton aus, Ende.
+    func absichtlichBeenden() {
+        warteschlange.async {
+            guard self.zustand != "beendet" else { return }
+            self.zustand = "beendet"
+            self.meldung = "Gesang wurde beendet."
+            self.warteschlange.asyncAfter(deadline: .now() + 1.2) { self.stoppen(); exit(0) }
+        }
     }
 
     func stoppen() {

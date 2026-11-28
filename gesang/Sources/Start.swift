@@ -9,10 +9,17 @@ func motorStarten(ohneGeraet: Bool) -> Never {
     motor.loslegen(ohneGeraet: ohneGeraet)
     motor.warteschlange.async { server.starten() }
     gehalten = (motor, server)
+    // SIGTERM (zum Beispiel vom Fenster beim Beenden): sauber beenden statt sofort weg
+    signal(SIGTERM, SIG_IGN)
+    let ende = DispatchSource.makeSignalSource(signal: SIGTERM, queue: motor.warteschlange)
+    ende.setEventHandler { motor.absichtlichBeenden() }
+    ende.resume()
+    beendenSignal = ende
     dispatchMain()
 }
 
 var gehalten: (Motor, Server)?
+var beendenSignal: DispatchSourceSignal?
 
 /// Für den Bau (CI): Kette mit allen Presets, Fallback, Web-Server ohne Ton-Gerät.
 func selbsttest() -> Int32 {

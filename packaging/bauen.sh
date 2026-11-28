@@ -8,6 +8,11 @@ PYTHON=${PYTHON:-.venv/bin/python}
 rm -rf build dist
 "$PYTHON" -m PyInstaller --noconfirm --clean --log-level WARN packaging/Lichtsteuerung.spec
 APP=dist/Lichtsteuerung.app
+# Gesang (eigenes Programm für den Kanal-Prozessor) kommt mit in die App und wird mit ihr aktualisiert
+GESANG_ARCH=$ARCH
+[ "$ARCH" = intel ] && GESANG_ARCH=x86_64
+ARCH="$GESANG_ARCH" gesang/bauen.sh
+cp -R gesang/build/Gesang.app "$APP/Contents/Resources/Gesang.app"
 # Ohne Apple-Entwicklerkonto: Ad-hoc-Signatur. Apple-Silicon-Macs verlangen sie.
 codesign --force --deep -s - "$APP"
 codesign --verify --deep "$APP"
@@ -15,6 +20,9 @@ plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist" | grep
 DATEN="$(mktemp -d)"
 if ! LICHT_DATEN="$DATEN" "$APP/Contents/MacOS/Lichtsteuerung" --selbsttest --port 8391; then
   echo "Selbsttest fehlgeschlagen. Logbuch:"; tail -40 "$DATEN/logbuch.txt" 2>/dev/null; exit 1
+fi
+if ! "$APP/Contents/Resources/Gesang.app/Contents/MacOS/Gesang" --selbsttest; then
+  echo "Selbsttest von Gesang fehlgeschlagen."; exit 1
 fi
 ditto -c -k --keepParent "$APP" "dist/Lichtsteuerung-$ARCH.zip"
 mkdir dist/dmg

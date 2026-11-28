@@ -331,3 +331,46 @@ Wunsch der Technik-AG: „alles über die Claude-API“ (Erkennung und Programmi
 - **Grenzen:** Gemessen nur mit künstlicher Musik (echte Probe-Aufnahmen „Hh“/„Boböd“ lagen nicht mehr vor).
   Ohne Soundcheck-Bezug wird der erste Song des Abends nach sich selbst eingeschätzt.
 
+## Gesang: eigener Kanal-Prozessor (ab 2.5.5)
+
+- **Wunsch:** Gesang und Instrumente am MacBook besser bearbeiten als mit dem X32 (dort 4 EQ-Bänder) und besser als
+  fertige Programme. Selbst gebaut, im Stil der Lichtsteuerung. Am Mittwoch (2.12.) wird es ausprobiert; klappt es
+  nicht, bleibt es aus.
+- **Eigenes Programm** (`gesang/`, Swift, ohne Xcode baubar). Aufbau:
+  - Das Fenster (AppKit + WKWebView) startet den Ton-Motor als eigenen Prozess (`Gesang --motor`) und startet ihn
+    neu, wenn er stirbt.
+  - Der Motor: AUHAL mit Ein- und Ausgang auf „X-USB“, 4 Linien, HTTP-Server auf Port 8771 für Fenster, Handy und die
+    Anzeige in der Lichtsteuerung.
+  - Die Lichtsteuerung liest nur `/api/stand` (zweimal pro Sekunde, `lichtsteuerung/gesang.py`). Einstellen kann sie
+    nichts. So bleibt ein Absturz auf einer Seite ohne Folgen für die andere.
+- **Eine Linie:** Eingang → Low-Cut (12/24 dB/Okt.) → 6 Bänder (Glocke, Low-Shelf, High-Shelf; RBJ-Formeln) → High-Cut →
+  Kompressor (weiches Knie) → De-Esser (geteiltes Band) → Tonhöhe → Limiter (Decke −1 dBFS, 1,5 ms Vorausschau).
+- **Wachen:** Nach jeder Station wird geprüft:
+  - kein NaN oder Unendlich,
+  - nicht über +24 dBFS,
+  - kein Gleichanteil,
+  - nicht zu viel Rechenzeit.
+  Schlägt eine Prüfung an, wird nur diese Station ausgelassen. Bei 3 Fehlern in 10 s läuft die Linie CLEAN
+  (Eingang mit Schutz-Limiter). Gerät weg oder keine Rückrufe mehr: Der Motor versucht es alle 2 s neu, alle Anzeigen
+  zeigen das rote Banner „auf die Clean-Kanäle wechseln“. Bei Überlast geht zuerst die Tonhöhe aus, dann der De-Esser.
+- **Gemessen** (Datei-Modus, `tests/test_gesang.py`):
+  - EQ-Bänder ±0,5 dB zur Formel, Steilheit von Low-Cut und High-Cut geprüft.
+  - Limiter nie über der Decke, alle Presets laufen sauber.
+  - Tonhöhe: eine künstliche Stimme, 31 Cent zu hoch, landet innerhalb von 15 Cent auf dem Ton, ohne Knackser.
+    Zusätzliche Verzögerung im Mittel etwa 10 ms, höchstens unter 20 ms.
+  - 10 s Ton mit allem an rechnen in unter 1,5 s.
+- **Verzögerung ohne Tonhöhe:** rechnerisch Puffer 64 (1,3 ms) rein und raus plus 1,5 ms Limiter plus USB, also etwa
+  5–8 ms. Gemessen wird sie erst am X32.
+- **Nicht getestet** bis Mittwoch:
+  - der echte Ton-Weg mit dem X32 (Vollduplex, Kanal-Zuordnung, Knackser bei Puffer 64),
+  - der Mikrofon-Dialog von macOS.
+  Den Klang beurteilt die Technik-AG: zuhause per Datei, am Mittwoch live.
+- **Sicherheit:** Am Mac (127.0.0.1) geht alles. Aus dem WLAN nur, wenn „Handy-Zugriff“ an ist, und nur mit gekoppeltem
+  Gerät (PIN/QR, gespeichert wird nur ein SHA-256 des Schlüssels). Ohne Handy-Zugriff hört Gesang nur auf 127.0.0.1.
+- **Verpackung:** `packaging/bauen.sh` baut Gesang mit (`gesang/bauen.sh`, Intel heißt dort x86_64) und legt
+  `Gesang.app` nach `Lichtsteuerung.app/Contents/Resources/`. Beide Selbsttests müssen grün sein. Windows: kein Gesang,
+  der Reiter sagt „nur auf dem Mac“.
+- **Updates:** gesperrt, solange Gesang läuft (die App wird als Ganzes getauscht, Gesang steckt darin).
+- **X32-Routing:** Ein USB-Rückweg kommt nur über einen 8er-Block auf einen Kanal (Routing → Inputs 25–32 = Card 9–16).
+  Der Hinweis „Kanal 17 = Card 9“ im ersten Entwurf war zu einfach und ist korrigiert.
+

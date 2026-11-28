@@ -221,12 +221,54 @@ Fehlt eine Rolle, arbeitet die Erkennung wie vorher nur mit der Summe. Die Wahl 
 den lauten Stellen ist. Dann weiß es schon beim ersten Song des Abends, was leise und was laut ist. Also beim
 Soundcheck die Band über den gewählten Ton-Eingang mindestens eine Minute laut spielen lassen.
 
+## Gesang: eigener Kanal-Prozessor fürs X32 (ab 2.5.5, nur Mac)
+
+**Gesang** ist ein eigenes kleines Programm. Es holt bis zu 4 Kanäle vom X32 über USB, bearbeitet sie und schickt sie
+über USB zurück ins Pult. Pro Kanal gibt es Low-Cut, 6 EQ-Bänder, High-Cut, Kompressor, De-Esser, Tonhöhen-Korrektur
+und einen Limiter. Dazu kommen fertige Einstellungen für Gesang und Instrumente. Gesang kommt mit der Lichtsteuerung
+(Download und Updates), läuft aber getrennt: Stürzt die Lichtsteuerung ab, läuft Gesang weiter, und umgekehrt.
+
+**Öffnen:** Lichtsteuerung → Reiter **Gesang** → „Gesang-Programm öffnen“. Gesang hat ein eigenes Fenster.
+Beim ersten Start fragt macOS nach dem Mikrofon, das ist der Zugriff auf die USB-Kanäle: erlauben. Sagt macOS,
+Gesang lasse sich nicht öffnen: Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
+
+**Am X32 einrichten** (Beispiel: Kanal 1 ist der Lead-Gesang):
+1. Routing → Card Out 1–8 = „Local 1–8“. Die Mikros 1–8 gehen dann auf USB 1–8 zum Mac.
+2. Routing → Inputs 25–32 = „Card 9–16“. Was Gesang auf USB 9 zurückschickt, kommt auf Kanal 25 an (USB 10 auf 26 …).
+3. Kanal 25 ist jetzt der bearbeitete Gesang: Fader hoch, EQ und Kompressor am X32 dort neutral lassen.
+   Den Original-Kanal 1 stumm direkt daneben legen (gleiche Fader-Ebene). Das ist der **Clean-Kanal** für den Notfall.
+4. Im Gesang-Fenster → Setup → Kanäle: Linie 1 an, Eingang USB 1, Rückweg USB 9, „Clean am Pult“ = „Kanal 1“.
+   In der Übersicht ein Preset wählen, zum Beispiel „Lead-Gesang Frau“.
+
+**Wenn etwas schiefgeht:**
+- Rechnet ein Teil Unsinn (zum Beispiel der Kompressor), lässt Gesang nur diesen Teil weg (gelbe Meldung).
+  „Erneut versuchen“ schaltet ihn wieder ein.
+- Geht eine ganze Linie kaputt, läuft sie **CLEAN** weiter: unbearbeitet, nur mit Schutz-Limiter (rote Meldung).
+- Antwortet Gesang nicht mehr oder fehlt das X32, zeigen das Gesang-Fenster und die Lichtsteuerung (Mac und iPad)
+  ein großes rotes Banner. Dann am Pult die Rückweg-Kanäle stumm und die Clean-Kanäle an.
+- Stürzt der Ton-Teil von Gesang ab, startet er von selbst neu (etwa eine halbe Sekunde ohne Ton).
+
+**Am Handy oder iPad einstellen:** Im Gesang-Fenster → Setup → „Handy koppeln“, den QR-Code mit der Kamera scannen
+(gleiches WLAN). Dann geht zum Beispiel der EQ mit dem Finger. Die Lichtsteuerung zeigt Gesang nur an: oben die
+Ampel „Gesang ✓“, am Mac der Reiter Gesang, am iPad die Ampel antippen. Einstellen geht nur im Gesang-Programm.
+
+**Zuhause ausprobieren:** Eine Aufnahme (zum Beispiel ein Sprachmemo) ins Gesang-Fenster ziehen und vorher/nachher
+anhören.
+
+**Gut zu wissen:**
+- **Verzögerung:** rechnerisch etwa 5–8 ms (das ist wie 2 m weiter weg von der Box). Mit Tonhöhen-Korrektur kommen
+  bis zu 20 ms dazu.
+- **Updates:** Solange Gesang läuft, installiert die Lichtsteuerung kein Update. Gesang wird mit aktualisiert.
+  Nach einem Update fragt macOS vielleicht noch einmal nach dem Mikrofon.
+- **Windows:** Gesang gibt es nur auf dem Mac.
+- **Aus dem Quellcode:** `gesang/bauen.sh` baut `gesang/build/Gesang.app` (braucht nur die Command Line Tools).
+
 ## Neue Version veröffentlichen
 
 1. In `lichtsteuerung/version.py` die Nummer erhöhen, zum Beispiel auf `1.1.0`, und committen.
 2. `git tag v1.1.0` und `git push origin main v1.1.0`.
 
-GitHub testet und baut dann alles selbst (Mac auf macOS, Windows auf einem Windows-Rechner samt stiller Installation und Selbsttest) und legt das Release an. Jede installierte App findet es beim nächsten Start. Nur Windows ausprobieren, ohne Release: den Stand auf den Zweig `win-probe` pushen. Die Website im Ordner `site/` geht bei jedem Push auf `main` von selbst online.
+GitHub testet und baut dann alles selbst (Mac auf macOS, Windows auf einem Windows-Rechner samt stiller Installation und Selbsttest) und legt das Release an. Jede installierte App findet es beim nächsten Start. Nur ausprobieren, ohne Release: den Stand auf den Zweig `win-probe` (nur Windows) oder `mac-probe` (Mac mit Gesang und Windows) pushen. Die Website im Ordner `site/` geht bei jedem Push auf `main` von selbst online.
 
 ## Website auf Cloudflare
 

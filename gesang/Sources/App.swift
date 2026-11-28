@@ -106,8 +106,9 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
             self.fehlPings += 1
             // Kein eigener Motor und 2 s keine Antwort (zum Beispiel ein alter, hängender Motor): neu starten
             if self.fehlPings >= 2 && self.motor == nil { self.fehlPings = 0; self.neustarts += 1; self.motorStarten() }
-            // Eigener Motor antwortet 3 s nicht: hängt → beenden, der Wächter startet ihn neu
-            if self.fehlPings >= 3, let m = self.motor { self.fehlPings = 0; m.terminate() }
+            // Eigener Motor antwortet 3 s nicht: hängt → hart beenden (SIGKILL, ein hängender Motor reagiert auf
+            // SIGTERM nicht), der Wächter startet ihn neu
+            if self.fehlPings >= 3, let m = self.motor { self.fehlPings = 0; kill(m.processIdentifier, SIGKILL) }
         }
     }
 
@@ -123,7 +124,13 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         guard frage.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         beendet = true
         pruefUhr?.invalidate()
-        if let m = motor { m.terminate(); m.waitUntilExit() }
+        if let m = motor {
+            let pid = m.processIdentifier
+            m.terminate()                               // SIGTERM: Der Motor meldet kurz „beendet“ und geht dann
+            // Hängt er, nach 2,5 s hart beenden (sonst bliebe auch das Fenster hängen)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) { if m.isRunning { kill(pid, SIGKILL) } }
+            m.waitUntilExit()
+        }
         else {
             // ein Motor aus einem früheren Start: höflich bitten
             var anfrage = URLRequest(url: adresse.appendingPathComponent("api/beenden"))

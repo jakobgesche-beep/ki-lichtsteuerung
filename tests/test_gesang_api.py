@@ -130,3 +130,46 @@ def test_handy_koppeln_nur_mit_pin(motor):
     assert gespeichert["gekoppelt"][0]["name"] == "Handy Test" and len(gespeichert["gekoppelt"][0]["hash"]) == 64
     assert k["token"] not in json.dumps(gespeichert)                       # nur der Fingerabdruck liegt auf der Platte
     assert "gekoppelt" not in json.dumps(anfrage("/api/einstellungen")[1])  # und geht nie an eine Oberfläche
+
+
+def _eigener_motor(tmp_path, port):
+    umgebung = {**os.environ, "GESANG_PORT": str(port), "GESANG_DATEN": str(tmp_path / "eigen")}
+    p = subprocess.Popen([str(GESANG), "--motor", "--ohne-geraet"], env=umgebung, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    from lichtsteuerung.gesang import Gesang
+    anzeige = Gesang(f"http://127.0.0.1:{port}")
+    for _ in range(100):
+        if anzeige.holen():
+            return p, anzeige
+        time.sleep(0.05)
+    p.kill()
+    raise AssertionError("Motor startet nicht")
+
+
+def test_absichtlich_beendet_gibt_keinen_alarm(motor, tmp_path):
+    """⌘Q im Gesang-Fenster schickt SIGTERM: Der Motor meldet kurz „beendet“, die Lichtsteuerung bleibt ruhig."""
+    p, anzeige = _eigener_motor(tmp_path, PORT + 1)
+    assert anzeige.zustand()["laeuft"]
+    beginn = time.monotonic()
+    p.terminate()
+    gesehen = []
+    while p.poll() is None and time.monotonic() - beginn < 5:
+        stand = anzeige.holen()
+        if stand:
+            gesehen.append(stand["zustand"])
+        time.sleep(0.2)
+    assert p.wait(5) == 0 and "beendet" in gesehen
+    assert 1.0 < time.monotonic() - beginn < 3.0                 # 1,2 s „beendet“ melden, dann aus
+    anzeige.zeit -= 3.0
+    z = anzeige.zustand()
+    assert not z["laeuft"] and not z["weg"] and z["banner"] == ""
+    assert anzeige.check_punkt() is None
+
+
+def test_absturz_gibt_alarm(motor, tmp_path):
+    p, anzeige = _eigener_motor(tmp_path, PORT + 2)
+    p.kill()                                                      # Absturz: kein „beendet“
+    p.wait(5)
+    anzeige.zeit -= 3.0
+    z = anzeige.zustand()
+    assert z["weg"] and z["banner_art"] == "rot"

@@ -80,7 +80,7 @@ function kopfZeigen() {
   }
   if (!stand) return;
   const texte = { laeuft: ["läuft", "gruen"], geraet_fehlt: ["Gerät fehlt", "rot"], fehler: ["Fehler", "rot"],
-                  startet: ["startet …", "gelb"], ohne_geraet: ["ohne Ton-Gerät (Test)", "gelb"] };
+                  startet: ["startet …", "gelb"], ohne_geraet: ["ohne Ton-Gerät (Test)", "gelb"], beendet: ["beendet", "gelb"] };
   const [text, farbe] = texte[stand.zustand] || [stand.zustand, ""];
   z.textContent = text; z.className = `chip ${farbe}`;
   $("#info").textContent = `${stand.geraet} · ${stand.rate ? runden(stand.rate / 1000, 1) + " kHz" : ""} · Puffer ${stand.puffer} · v${stand.version}`;
@@ -527,7 +527,7 @@ function setup(wurzel) {
     el("section.fenster", {}, el("header", {}, "Kanäle (USB-Kanäle vom und zum X32)"), el("div.inhalt", {},
       el("table.tabelle", {}, el("tr", {}, el("th", {}, "an"), el("th", {}, "Name"), el("th", {}, "Eingang"), el("th", {}, "Rückweg"),
         el("th", {}, "+ Kanal danach"), el("th", {}, "Clean am Pult")), ...zeilen),
-      el("p.leise.klein", {}, "Am X32: Routing → Card Out legt die Mikros auf USB (meist Kanal 1–16 = Eingänge 1–16). Den Rückweg als Quelle eines freien X32-Kanals wählen (z. B. Kanal 17 = Card 9). Den Original-Kanal stumm direkt daneben lassen: Das ist der Clean-Kanal für den Notfall."))),
+      el("p.leise.klein", {}, "Am X32: Routing → Card Out 1–8 = „Local 1–8“ legt die Mikros 1–8 auf USB 1–8. Rückweg: Routing → Inputs 25–32 = „Card 9–16“, dann kommt USB 9 auf Kanal 25 an (USB 10 auf 26 …). Den Original-Kanal stumm direkt daneben legen: Das ist der Clean-Kanal für den Notfall."))),
     el("section.fenster", {}, el("header", {}, "Handy / iPad"), el("div.inhalt", {}, kopplung)),
     el("section.fenster", {}, el("header", {}, "Meldungen"), el("div.inhalt", {}, warnungen)));
   return () => {

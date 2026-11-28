@@ -260,7 +260,7 @@ final class Server {
             return probeBearbeiten(a)
         case ("POST", "/api/beenden"):
             guard a.lokal else { return .fehler("Nur am Mac.", status: 403) }
-            m.warteschlange.asyncAfter(deadline: .now() + 0.2) { m.stoppen(); exit(0) }
+            m.absichtlichBeenden()
             return .json(["ok": true])
         case ("POST", "/api/test_fehler"):
             guard ProcessInfo.processInfo.environment["GESANG_TEST"] == "1", let i = a.json["linie"] as? Int,

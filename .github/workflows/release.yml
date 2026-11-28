@@ -1,16 +1,17 @@
 # Tag vX.Y.Z pushen: testet, baut Mac- und Windows-App und legt das Release an.
 # Die App findet das neue Release dann selbst über latest.json.
 # Zweig win-probe pushen: nur Windows bauen und testen, ohne Release.
+# Zweig mac-probe pushen: Mac (mit Gesang) und Windows bauen und testen, ohne Release.
 name: Release
 on:
   push:
     tags: ["v*"]
-    branches: ["win-probe"]
+    branches: ["win-probe", "mac-probe"]
 permissions:
   contents: write
 jobs:
   bauen:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/mac-probe'
     strategy:
       fail-fast: true
       matrix:
@@ -28,6 +29,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Version passt zum Tag
+        if: startsWith(github.ref, 'refs/tags/v')
         run: python -c "import os; from lichtsteuerung.version import VERSION; assert 'v' + VERSION == os.environ['GITHUB_REF_NAME']"
       - run: pip install -r requirements-dev.txt pyinstaller
       - run: python -m pytest -q
