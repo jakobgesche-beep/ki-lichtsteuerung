@@ -98,6 +98,7 @@ function tastenfeld(zeile) {
     ["Highlt", () => befehl("highlight", { an: !stand.z.prog?.highlight }).catch(() => {})],
     ["Blind", () => befehl("blind", { an: !stand.z.prog?.blind }).catch(() => {})],
     ["Fixture", () => dazu("Fixture ")], ["Group", () => dazu("Group ")], ["Sequ", () => dazu("Sequenz ")], ["Exec", () => dazu("Fader ")],
+    ["Goto", () => dazu("Goto ")], ["Cue", () => dazu(" Cue ")], ["Go", () => dazu("Go ")], ["Off", () => dazu("Off ")],
     ["7", () => dazu("7")], ["8", () => dazu("8")], ["9", () => dazu("9")], ["Thru", () => dazu(" Thru ")],
     ["4", () => dazu("4")], ["5", () => dazu("5")], ["6", () => dazu("6")], ["+", () => dazu(" + ")],
     ["1", () => dazu("1")], ["2", () => dazu("2")], ["3", () => dazu("3")], ["At", () => dazu(" At ")],

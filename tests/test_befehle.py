@@ -80,3 +80,23 @@ def test_server(zeile):
         assert client.post("/api/auswahl", json={"gruppe": "Farb-PARs", "art": "dazu"}).json()["auswahl"][-1] == "par-3"
         assert client.post("/api/programmer/werte", json={"werte": {"helligkeit": 0.4}}).status_code == 200
         assert zeile.show.pult.programmer.werte["par-1"]["helligkeit"] == 0.4
+
+
+def test_goto_cue_wie_am_grandma(tmp_path):
+    from lichtsteuerung import daten
+    from lichtsteuerung.befehle import BefehlsFehler, Befehlszeile
+    from lichtsteuerung.show import Show
+    daten.einrichten(tmp_path / "d")
+    show = Show(daten.Pfade(tmp_path / "d", daten.PROJEKT / "catalog"))
+    cues = [{"name": n, "zeit_s": 0, "werte": [{"gruppe": "Spots", "helligkeit": 1.0}]} for n in ("Intro", "Strophe", "Refrain")]
+    show.pult.sequenz_speichern({"name": "Ablauf", "cues": cues})
+    show.pult.zuweisen(2, "sequenz", "Ablauf")
+    show.pult.executor(2).fader = 0.0
+    zeile = Befehlszeile(show)
+    assert "Cue 3 (Refrain)" in zeile.ausfuehren("Goto Exec 2 Cue 3")
+    assert show.pult.executor(2).index == 2 and show.pult.executor(2).fader == 1.0      # Fader auf 0 fährt hoch
+    assert "Cue 1" in zeile.ausfuehren("Gehe zu Cue 1")                                 # zuletzt benutzter Fader
+    assert show.pult.executor(2).index == 0
+    for falsch in ("Goto Cue 9", "Goto", "Goto Fader 2"):
+        with pytest.raises(BefehlsFehler):
+            zeile.ausfuehren(falsch)

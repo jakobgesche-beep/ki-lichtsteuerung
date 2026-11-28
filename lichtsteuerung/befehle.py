@@ -17,6 +17,8 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Zuweisen Tempo auf Fader 10                      Tempo-Fader für alle Effekte
     Fader 3 auf 50           Exec 3 At 50            Fader schieben
     Go Fader 3 / Go- / Aus   Go Exec 3 / Off Exec 3  ohne Nummer: zuletzt benutzter Fader
+    Gehe zu Cue 3            Goto Cue 3              direkt zu Cue 3 (zuletzt benutzter Fader)
+    Gehe zu Fader 2 Cue 4    Goto Exec 2 Cue 4       direkt zu Cue 4 auf Fader 2
     Löschen Fader 3          Delete Exec 3           Fader frei machen (die Sequenz bleibt)
     Löschen Cue 2            Delete Sequence Show    Cue im laufenden Fader / ganze Sequenz
     Label Fader 3 Intro                              Fader beschriften
@@ -37,6 +39,7 @@ WOERTER = {
     "color": "farbe", "colour": "farbe", "farbe": "farbe", "position": "position", "gobo": "gobo",
     "effect": "effekt", "effekt": "effekt", "clear": "leeren", "leeren": "leeren", "store": "speichern",
     "speichern": "speichern", "cue": "cue", "go": "go", "go+": "go", "go-": "zurueck", "blind": "blind",
+    "goto": "goto", "gehe": "goto",
     "off": "aus", "aus": "aus", "full": "voll", "voll": "voll", "+": "plus", "und": "plus",
     "exec": "fader", "executor": "fader", "exekutor": "fader", "fader": "fader",
     "sequence": "sequenz", "sequenz": "sequenz", "seq": "sequenz",
@@ -126,6 +129,22 @@ class Befehlszeile:
                 else:
                     pult.haupt = nummer - 1
                     antworten.append(f"Fader {nummer} gewählt")
+                continue
+            if wort == "goto":
+                i += 1
+                if i < len(teile) and teile[i].lower() == "zu":          # „Gehe zu Cue 3“
+                    i += 1
+                nummer, i = self._optionaler_fader(teile, i)
+                if i >= len(teile) or self._wort(teile[i]) != "cue" or i + 1 >= len(teile):
+                    raise BefehlsFehler("So geht Goto: Goto Cue 3 oder Goto Fader 2 Cue 4")
+                cue = self._zahl(teile[i + 1])
+                i += 2
+                executor = pult.executor(nummer)
+                if not executor.sequenz or not 1 <= cue <= len(executor.sequenz["cues"]):
+                    anzahl = len(executor.sequenz["cues"]) if executor.sequenz else 0
+                    raise BefehlsFehler(f"Fader {nummer} hat {anzahl} Cue{'s' if anzahl != 1 else ''}, Cue {cue} gibt es nicht.")
+                pult.goto(nummer, cue - 1, time.monotonic())
+                antworten.append(f"Fader {nummer}: Cue {cue} ({executor.sequenz['cues'][cue - 1].get('name', '')})")
                 continue
             if wort in ("go", "zurueck", "aus"):
                 nummer, i = self._optionaler_fader(teile, i + 1)
