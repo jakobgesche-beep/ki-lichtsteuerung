@@ -18,6 +18,7 @@ Ausgabe sucht jede Sekunde das Enttec. Ist es wieder da, sendet sie von selbst w
 from __future__ import annotations
 
 import sys
+import logging
 import threading
 import time
 from typing import Optional
@@ -185,6 +186,9 @@ class EnttecOpenDmx:
         try:
             _lade_usb_treiber()
             from pyftdi.usbtools import UsbTools
+            # pyftdi merkt sich die Geräte. Nach Abziehen/Anstecken wäre der Eintrag veraltet („USB Error 19“, so im
+            # Logbuch des Nutzers): Das Enttec käme nie wieder. Deshalb jedes Mal frisch nachsehen.
+            UsbTools.flush_cache()
             return UsbTools.find_all([(FTDI_HERSTELLER, FTDI_PRODUKT)])
         except ImportError:
             return []
@@ -288,6 +292,19 @@ def kein_enttec_text() -> str:
     return "Kein Enttec gefunden. USB-Kabel prüfen und das Enttec neu einstecken."
 
 
+def _blackout_und_schliessen(geraet) -> None:
+    """Lichter nicht auf dem letzten Stand stehen lassen: dreimal alles 0, dann zu."""
+    try:
+        for _ in range(3):
+            geraet.sende(bytes(KANAELE))
+    except Exception:
+        pass
+    try:
+        geraet.schliessen()
+    except Exception:
+        pass
+
+
 class DmxAusgabe:
     def __init__(self, geraet_klasse=None):
         self.wege = [geraet_klasse] if geraet_klasse is not None else standard_wege()
@@ -342,66 +359,86 @@ class DmxAusgabe:
             self.gewuenscht = True
             self.verbindungen += 1
             self.fehler = None
-            self._stopp.clear()
-            self._thread = threading.Thread(target=self._schleife, name="DMX-Ausgabe", daemon=True)
+            # Jeder Sende-Faden hat sein eigenes Stopp-Signal: Ein alter Faden, der noch in einem Schreibvorgang
+            # hängt, läuft nach einem Aus/An nicht weiter (sonst schrieben zwei Fäden ins Enttec → Flackern)
+            stopp = threading.Event()
+            self._stopp = stopp
+            self._thread = threading.Thread(target=self._schleife, args=(stopp,), name="DMX-Ausgabe", daemon=True)
             self._thread.start()
+            logging.info("DMX: eingeschaltet (%s)", self.weg)
 
     def ausschalten(self) -> None:
         with self._sperre:
             self.gewuenscht = False
-            self._stopp.set()
-            if self._thread is not None:
-                self._thread.join(timeout=1.5)
-                self._thread = None
-            if self.geraet is not None:
-                try:
-                    # Lichter nicht auf dem letzten Stand stehen lassen.
-                    for _ in range(3):
-                        self.geraet.sende(bytes(KANAELE))
-                    self.geraet.schliessen()
-                except Exception:
-                    pass
-                self.geraet = None
+            stopp = self._stopp
+            stopp.set()
+            faden, self._thread = self._thread, None
+            if faden is not None and faden is not threading.current_thread():
+                faden.join(timeout=6.0)            # ein Schreibvorgang kann bis 5 s hängen
+            geraet, self.geraet = self.geraet, None
+            if geraet is not None:
+                if faden is not None and faden.is_alive():
+                    stopp.aufraeumen = geraet      # Faden hängt noch: Er schickt Blackout und schließt selbst
+                else:
+                    _blackout_und_schliessen(geraet)
             self.fehler = None
 
-    def _schleife(self) -> None:
+    def _schleife(self, stopp: threading.Event) -> None:
+        try:
+            self._senden(stopp)
+        finally:
+            geraet = getattr(stopp, "aufraeumen", None)
+            if geraet is not None:                # ausschalten() hat nicht auf uns gewartet: selbst aufräumen
+                _blackout_und_schliessen(geraet)
+
+    def _senden(self, stopp: threading.Event) -> None:
         abstand = 1.0 / SENDEN_PRO_SEKUNDE
         naechstes = time.monotonic()
         letzter_versuch = 0.0
-        while not self._stopp.is_set():
-            if self.geraet is None:
+        weg_seit = None
+        while not stopp.is_set():
+            geraet = self.geraet
+            if geraet is None:
                 # Kabel war weg: jede Sekunde neu suchen. Die Show läuft so lange im Simulator weiter.
                 if time.monotonic() - letzter_versuch >= NEU_VERSUCHEN_S:
                     letzter_versuch = time.monotonic()
                     try:
-                        geraet = self._oeffnen()
-                        if self._stopp.is_set():
-                            geraet.schliessen()
+                        neu = self._oeffnen()
+                        if stopp.is_set():
+                            neu.schliessen()
                             return
-                        self.geraet, self.fehler = geraet, None
+                        self.geraet, self.fehler = neu, None
                         self.verbindungen += 1
+                        if weg_seit is not None:
+                            logging.info("DMX: Enttec wieder da (%s) nach %.0f s", self.weg, time.monotonic() - weg_seit)
+                            weg_seit = None
                         naechstes = time.monotonic()
                         continue
                     except Exception:
                         pass
-                self._stopp.wait(0.1)
+                stopp.wait(0.1)
                 continue
             try:
-                self.geraet.sende(self.bild)
+                geraet.sende(self.bild)
                 self.gesendet += 1
             except Exception as fehler:
+                if stopp.is_set():
+                    return                        # wird gerade ausgeschaltet: ausschalten() räumt auf
                 self.fehler = f"DMX-Verbindung unterbrochen ({fehler}). Das Programm sucht das Enttec und sendet von selbst weiter."
+                logging.warning("DMX: Enttec weg (%s), suche es jede Sekunde neu", fehler)
+                weg_seit = time.monotonic()
                 try:
-                    self.geraet.schliessen()
+                    geraet.schliessen()
                 except Exception:
                     pass
-                self.geraet = None
+                if self.geraet is geraet:
+                    self.geraet = None
                 letzter_versuch = time.monotonic()
                 continue
             naechstes += abstand
             warten = naechstes - time.monotonic()
             if warten > 0:
-                self._stopp.wait(warten)
+                stopp.wait(warten)
             else:
                 naechstes = time.monotonic()
 
