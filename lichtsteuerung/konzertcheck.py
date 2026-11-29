@@ -132,12 +132,14 @@ def pruefen(show) -> list:
         punkt("Rechner", "ok", "Der Laptop schläft nicht ein, solange das Programm läuft. Netzteil anstecken, Deckel offen lassen.")
     else:
         punkt("Rechner", "hinweis", "Ruhezustand und Bildschirmschoner selbst ausschalten, Netzteil anstecken.")
-    ordner = Path(show.pfade.wurzel) / sicherung.SICHERUNGEN
-    heute = f"{datetime.date.today():%Y-%m-%d}"
-    if ordner.is_dir() and any(heute in p.name for p in ordner.glob("*.zip")):
-        punkt("Rechner", "ok", "Heute gibt es schon eine Sicherung der Show.")
+    zuletzt = sicherung.von_hand_zuletzt(show.pfade.wurzel)
+    if zuletzt and zuletzt["zeit"].date() == datetime.date.today():
+        punkt("Rechner", "ok", f"Show heute um {zuletzt['zeit']:%H:%M} gesichert ({Path(zuletzt['pfad']).name}). "
+                               "Die Datei auf einen USB-Stick kopieren.")
     else:
-        punkt("Rechner", "hinweis", "Heute noch keine Sicherung. Setup → Sicherung → Show sichern (auf einen USB-Stick).")
+        seit = f" Letzte Sicherung: {zuletzt['zeit']:%d.%m. %H:%M}." if zuletzt else ""
+        punkt("Rechner", "hinweis", "Heute noch keine Sicherung. Setup → Sicherung → Show sichern, die Datei auf "
+                                    f"einen USB-Stick kopieren.{seit}")
     return punkte
 
 

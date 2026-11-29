@@ -118,3 +118,22 @@ def test_konzert_check_sagt_was_fehlt(wurzel):
     assert "Blackout ist an" in texte and "Grand Master steht auf 50 %" in texte
     with TestClient(erstelle_app(show)) as client:
         assert client.get("/api/check").json()["punkte"]
+
+
+def test_konzert_check_zaehlt_nur_sicherungen_von_hand(wurzel, monkeypatch, tmp_path):
+    """Die automatische Sicherung beim Start zählte früher mit – der Check war deshalb immer grün."""
+    from lichtsteuerung import konzertcheck, sicherung
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    monkeypatch.setattr(sicherung, "downloads_ordner", lambda: downloads)
+    show = Show(daten.Pfade(wurzel, daten.PROJEKT / "catalog"))
+    sicherung.automatisch_sichern(wurzel)                       # wie bei jedem Start
+
+    def text():
+        return " ".join(p["text"] for p in konzertcheck.pruefen(show) if p["thema"] == "Rechner")
+
+    assert "Heute noch keine Sicherung" in text()
+    with TestClient(erstelle_app(show)) as client:
+        pfad = client.post("/api/sicherung/export", json={"mit_proben": False}).json()["pfad"]
+    assert pfad.startswith(str(downloads))
+    assert "Show heute um" in text() and "Lichtsteuerung-Show-" in text()

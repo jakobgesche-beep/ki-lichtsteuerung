@@ -149,6 +149,38 @@ def automatisch_sichern(wurzel: Path) -> Optional[Path]:
     return ziel
 
 
+VON_HAND = "daten/letzte_sicherung.json"
+
+
+def von_hand_merken(wurzel: Path, pfad: Path) -> None:
+    """„Show sichern“ wurde gedrückt: merken, wann und wohin (für den Konzert-Check)."""
+    from . import daten
+    daten.schreibe_json(Path(wurzel) / VON_HAND, {"zeit": _jetzt().isoformat(timespec="seconds"), "pfad": str(pfad)})
+
+
+def von_hand_zuletzt(wurzel: Path) -> Optional[dict]:
+    """Die letzte Sicherung von Hand: {"zeit": datetime, "pfad": str} oder None.
+
+    Die automatischen Sicherungen beim Start zählen hier nicht – sie liegen auf demselben Rechner und helfen nicht,
+    wenn er ausfällt. (Früher zählten sie mit, der Check war deshalb immer grün.) Den Downloads-Ordner selbst
+    durchsuchen wir nicht: Der Mac würde sonst mitten in der Show nach der Erlaubnis fragen."""
+    from . import daten
+    try:
+        eintrag = daten.lese_json(Path(wurzel) / VON_HAND)
+        if eintrag:
+            return {"zeit": datetime.datetime.fromisoformat(eintrag["zeit"]), "pfad": str(eintrag.get("pfad", ""))}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    # Ersatzweise: von Hand gesicherte Dateien im eigenen Sicherungs-Ordner (wenn Downloads gesperrt war)
+    try:
+        dateien = sorted((Path(wurzel) / SICHERUNGEN).glob("Lichtsteuerung-Show-*.zip"), key=lambda p: p.stat().st_mtime)
+        if dateien:
+            return {"zeit": datetime.datetime.fromtimestamp(dateien[-1].stat().st_mtime), "pfad": str(dateien[-1])}
+    except OSError:
+        pass
+    return None
+
+
 def downloads_ordner() -> Path:
     """Wohin die Show-Datei geschrieben wird: der Downloads-Ordner (Mac und Windows), sonst der Schreibtisch."""
     for kandidat in (Path.home() / "Downloads", Path.home() / "Desktop", Path.home()):

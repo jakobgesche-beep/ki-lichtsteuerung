@@ -1169,6 +1169,10 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         except PermissionError:
             # Der Mac kann den Zugriff auf "Downloads" verweigern: dann in den Ordner der Sicherungen
             pfad = sicherung.exportieren(show.pfade.wurzel, show.pfade.wurzel / sicherung.SICHERUNGEN / name, mit_proben)
+        try:
+            sicherung.von_hand_merken(show.pfade.wurzel, pfad)
+        except OSError:
+            pass
         return {"pfad": str(pfad), "groesse_mb": round(pfad.stat().st_size / 1024 ** 2, 1)}
 
     @app.post("/api/sicherung/zeigen")
