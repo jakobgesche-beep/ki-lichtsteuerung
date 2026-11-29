@@ -488,7 +488,8 @@ def test_show_modus_sperrt_unterbrechungen_und_handys(motor):
         assert s["show_modus"] is True
         # Am Mac: Klang ja, Ton-Unterbrechung nein
         assert anfrage("/api/setzen", {"linie": 0, "werte": {"komp_an": True}})[0] == 200
-        for werte in ({"eingang": 7}, {"ausgang": 20}, {"an": not e["linien"][0]["an"]}):
+        l0 = e["linien"][0]
+        for werte in ({"eingang": l0["eingang"] % 30 + 1}, {"ausgang": l0["ausgang"] % 30 + 1}, {"an": not l0["an"]}):
             status, a = anfrage("/api/setzen", {"linie": 0, "werte": werte})
             assert status == 409 and "unterbrechen" in a["fehler"], werte
         assert anfrage("/api/setzen", {"global": {"puffer": 128}})[0] == 409
