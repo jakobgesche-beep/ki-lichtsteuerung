@@ -267,6 +267,31 @@ def test_mac_stand_liest_netzteil_und_deckel(monkeypatch):
     assert wachhalten.mac_stand(1000.0, ausfuehren=falsch) == {"netzteil": False, "deckel_zu": True}
 
 
+def test_mac_stand_wartet_nicht_auf_langsame_hilfsprogramme(monkeypatch):
+    """Der Konzert-Check fragt unter der Show-Sperre. pmset/ioreg dürfen dabei nie das Licht anhalten."""
+    import subprocess
+    import sys
+    import time
+    from lichtsteuerung import wachhalten
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setitem(wachhalten._mac_stand, "zeit", -99.0)
+    monkeypatch.setitem(wachhalten._mac_stand, "netzteil", True)
+    monkeypatch.setitem(wachhalten._mac_stand, "deckel_zu", False)
+
+    def langsam(befehl, **_):
+        time.sleep(1.0)
+        if "pmset" in befehl[0]:
+            return subprocess.CompletedProcess(befehl, 0, "Now drawing from 'Battery Power'\n", "")
+        return subprocess.CompletedProcess(befehl, 0, '  "AppleClamshellState" = No\n', "")
+
+    monkeypatch.setattr(subprocess, "run", langsam)
+    beginn = time.monotonic()
+    assert wachhalten.mac_stand() == {"netzteil": True, "deckel_zu": False}     # sofort der letzte Wert
+    assert time.monotonic() - beginn < 0.1
+    time.sleep(2.5)                                                            # im Hintergrund nachgefragt
+    assert wachhalten.mac_stand()["netzteil"] is False
+
+
 def test_konzert_check_warnt_bei_zugeklapptem_deckel_und_akku(tmp_path, monkeypatch):
     from lichtsteuerung import konzertcheck, wachhalten
     monkeypatch.setattr(wachhalten, "mac_stand", lambda *a, **k: {"netzteil": False, "deckel_zu": True})

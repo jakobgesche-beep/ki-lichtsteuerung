@@ -1136,7 +1136,9 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         await verbindung.accept()
         try:
             while True:
-                await verbindung.send_json(show.live_daten())
+                # In einem Hilfs-Faden: live_daten() wartet auf die Show-Sperre. Im Event-Loop würde das Warten sonst
+                # den ganzen Server anhalten (alle Seiten, iPad, Knöpfe), solange jemand anderes die Sperre hält.
+                await verbindung.send_json(await asyncio.to_thread(show.live_daten))
                 await asyncio.sleep(1 / LIVE_BILDER_PRO_SEKUNDE)
         except (WebSocketDisconnect, RuntimeError):
             pass

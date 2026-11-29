@@ -214,3 +214,48 @@ def test_fenster_fragt_vor_dem_schliessen_nur_wenn_dmx_an(tmp_path, monkeypatch)
     time.sleep(0.5)
     assert fenster.confirm_close is True
     show.ausgabe.gewuenscht = False
+
+
+def test_live_ansicht_haelt_den_server_nicht_an(tmp_path):
+    """Hält jemand die Show-Sperre (zum Beispiel ein langer Vorgang), darf die 3D-Vorschau nicht den ganzen Server
+    blockieren: andere Anfragen kommen weiter durch. Mit echtem uvicorn (eine Ereignis-Schleife wie in der App)."""
+    import socket
+    import urllib.request
+
+    import uvicorn
+    from websockets.sync.client import connect
+
+    from lichtsteuerung.server import erstelle_app
+    daten.einrichten(tmp_path / "d")
+    show = Show(daten.Pfade(tmp_path / "d", daten.PROJEKT / "catalog"))
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    server = uvicorn.Server(uvicorn.Config(erstelle_app(show), host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=1)
+            break
+        except OSError:
+            time.sleep(0.05)
+    gehalten = threading.Event()
+
+    def sperre_halten():
+        with show.sperre:
+            gehalten.set()
+            time.sleep(2.0)
+
+    try:
+        with connect(f"ws://127.0.0.1:{port}/api/live", open_timeout=5) as ws:
+            ws.recv(timeout=5)
+            threading.Thread(target=sperre_halten).start()
+            gehalten.wait(2)
+            time.sleep(0.2)                                 # die Vorschau wartet jetzt auf die Sperre
+            beginn = time.monotonic()
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read()
+            dauer = time.monotonic() - beginn
+        assert dauer < 0.8, f"Server stand {dauer:.1f} s"
+    finally:
+        server.should_exit = True
