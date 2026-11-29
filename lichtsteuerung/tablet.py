@@ -132,6 +132,8 @@ def _gesang(show) -> Optional[dict]:
             "zustand": g.get("zustand"), "geraet": g.get("geraet"), "handy_an": g.get("handy_an", False),
             "linien": [{"name": l.get("name"), "an": bool(l.get("an")), "zustand": l.get("zustand"), "preset": l.get("preset"),
                         "clean_kanal": l.get("clean_kanal") or "", "ausgelassen": list(l.get("ausgelassen") or []),
+                        "gruende": dict(l.get("gruende") or {}), "still": bool(l.get("eingang_still")),
+                        "eingang": l.get("eingang"),
                         "ein": db(l.get("ein_db"), -120), "aus": db(l.get("aus_db"), -120), "komp": db(l.get("komp_db"), 0)}
                        for l in g["linien"]]}
 

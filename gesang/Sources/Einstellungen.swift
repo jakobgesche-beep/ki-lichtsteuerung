@@ -29,7 +29,7 @@ struct Band: Codable, Equatable {
         if !["glocke", "tief", "hoch"].contains(art) { art = "glocke" }
         hz = min(max(hz.isFinite ? hz : 1000, 20), 20000)
         db = min(max(db.isFinite ? db : 0, -18), 18)
-        q = min(max(q.isFinite ? q : 1, 0.3), 10)
+        q = min(max(q.isFinite ? q : 1, 0.3), art == "glocke" ? 10 : 1)     // Kuhschwanz: Steilheit höchstens 1
     }
 }
 
@@ -188,11 +188,23 @@ struct Einstellungen: Codable, Equatable {
     }
 }
 
-/// Teil-Änderung in eine kodierbare Struktur einarbeiten (Felder, die fehlen, bleiben).
+/// Art eines JSON-Werts: 1 Ja/Nein, 2 Zahl, 3 Text, 4 Liste, 5 Objekt, 0 sonst (Ja/Nein ist intern auch eine Zahl).
+func jsonArt(_ x: Any) -> Int {
+    if let n = x as? NSNumber { return CFGetTypeID(n) == CFBooleanGetTypeID() ? 1 : 2 }
+    if x is String { return 3 }
+    if x is [Any] { return 4 }
+    if x is [String: Any] { return 5 }
+    return 0
+}
+
+/// Teil-Änderung in eine kodierbare Struktur einarbeiten (Felder, die fehlen, bleiben; Felder mit falschem Typ auch).
 func zusammenfuehren<T: Codable>(_ alt: T, _ aenderung: [String: Any]) -> T? {
     guard let daten = try? JSONEncoder().encode(alt),
           var feld = (try? JSONSerialization.jsonObject(with: daten)) as? [String: Any] else { return nil }
-    for (k, v) in aenderung { feld[k] = v }
+    for (k, v) in aenderung {
+        if let bisher = feld[k], jsonArt(bisher) != jsonArt(v) { continue }    // falscher Typ: alter Wert bleibt
+        feld[k] = v
+    }
     guard JSONSerialization.isValidJSONObject(feld), let neu = try? JSONSerialization.data(withJSONObject: feld) else { return nil }
     return try? JSONDecoder().decode(T.self, from: neu)
 }

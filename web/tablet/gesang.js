@@ -61,7 +61,8 @@ export function gesangAnsicht(wurzel) {
         el("div.g-inhalt", {},
           el("div.leise", {}, [l.preset, l.clean_kanal ? `Clean am Pult: ${l.clean_kanal}` : ""].filter(Boolean).join(" · ")),
           pegelZeile("Eingang", l.ein), pegelZeile("Ausgang", l.aus), pegelZeile("Kompressor", l.komp, true),
-          (l.ausgelassen || []).length ? el("div.g-hinweis", {}, `${l.ausgelassen.join(", ")} ausgelassen (Fehler)`) : null));
+          (l.ausgelassen || []).length ? el("div.g-hinweis", {}, `${l.ausgelassen.map((n) => (l.gruende?.[n] ? `${n} (${l.gruende[n]})` : n)).join(", ")} ausgelassen`) : null,
+          l.an && l.still ? el("div.g-hinweis", {}, `Vom X32 kommt auf USB ${l.eingang} nichts an (ganz still)`) : null));
     }));
   }
 

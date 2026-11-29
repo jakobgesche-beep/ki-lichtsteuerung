@@ -108,6 +108,13 @@ final class Tonhoehe {
         return k < 0 ? 0 : (k + 12) % 12
     }
 
+    /// Während die Tonhöhe aus ist: den Ring trotzdem weiter füllen. Sonst läse sie beim Einschalten ein paar
+    /// Millisekunden alten Ton (das knackte hörbar).
+    func mitschreiben(_ q: UnsafeMutablePointer<Float>, _ n: Int) {
+        for i in 0..<n { ring[(w + i) & maske] = q[i] }
+        w += n
+    }
+
     func leeren() {
         for i in 0..<groesse { ring[i] = 0 }
         grundtonHz = 0; sicherheit = 0; zielTon = -1; korrektur = 0; r = 1; ueberblenden = 0

@@ -173,3 +173,83 @@ def test_absturz_gibt_alarm(motor, tmp_path):
     anzeige.zeit -= 3.0
     z = anzeige.zustand()
     assert z["weg"] and z["banner_art"] == "rot"
+
+
+def _roh(daten, warten=2.0):
+    """Rohe Bytes an den Server (für kaputte Anfragen), Antwort-Anfang zurück."""
+    with socket.create_connection(("127.0.0.1", PORT), timeout=warten) as s:
+        s.sendall(daten)
+        try:
+            return s.recv(64)
+        except socket.timeout:
+            return b""
+
+
+@pytest.mark.parametrize("roh", [
+    b"POST /api/setzen HTTP/1.1\r\nContent-Length: -5\r\n\r\n",               # brachte den Motor früher zum Absturz
+    b"POST /api/setzen HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n",
+    b"GET /api/stand\xff\xfe HTTP/1.1\r\nX: \xc3\x28\r\n\r\n",                 # kein UTF-8 (früher: keine Antwort)
+    b"GET\r\n\r\n",
+    b"\r\n\r\n",
+])
+def test_kaputte_anfragen_400_und_motor_lebt(motor, roh):
+    assert _roh(roh).startswith(b"HTTP/1.1 400")
+    assert anfrage("/api/stand")[0] == 200
+
+
+def test_fremde_webseite_kommt_nicht_durch(motor):
+    """Eine Webseite im Browser des Macs dürfte sonst über 127.0.0.1 alles (zum Beispiel Gesang beenden)."""
+    assert anfrage("/api/stand", kopf={"Host": f"boese.example:{PORT}"})[0] == 403          # DNS-Rebinding
+    assert anfrage("/api/beenden", {}, kopf={"Origin": "http://boese.example"})[0] == 403   # fremde Seite (CSRF)
+    assert anfrage("/api/setzen", {"linie": 0, "werte": {}}, kopf={"Origin": "null"})[0] == 403
+    # die eigene Seite (Fenster am Mac) und Programme ohne Origin (Lichtsteuerung) dürfen
+    assert anfrage("/api/setzen", {"linie": 0, "werte": {}}, kopf={"Origin": f"http://127.0.0.1:{PORT}"})[0] == 200
+    assert anfrage("/api/stand", kopf={"Host": f"localhost:{PORT}"})[0] == 200
+    with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/stand", timeout=5) as a:
+        assert "Access-Control-Allow-Origin" not in a.headers
+
+
+def test_falscher_typ_behaelt_alten_wert(motor):
+    anfrage("/api/setzen", {"linie": 2, "werte": {"an": True, "eingang_db": 4.5}})
+    status, a = anfrage("/api/setzen", {"linie": 2, "werte": {"an": "ja", "eingang_db": "laut"}})
+    l = a["einstellungen"]["linien"][2]
+    assert status == 200 and l["an"] is True and l["eingang_db"] == 4.5
+    anfrage("/api/setzen", {"linie": 2, "werte": {"an": False, "eingang_db": 0}})
+
+
+def test_lange_aufnahme_blockiert_den_motor_nicht(motor, tmp_path):
+    """Früher: 4 min Aufnahme = 2,8 s keine Antwort → Lichtsteuerung zeigte „Gesang weg!“, Wächter hätte neu gestartet."""
+    import threading
+    import numpy as np
+    sf = pytest.importorskip("soundfile")
+    t = np.arange(48000 * 120) / 48000
+    sf.write(tmp_path / "lang.wav", (0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32), 48000, subtype="PCM_16")
+    luecken = []
+    fertig = threading.Event()
+
+    def fragen():
+        while not fertig.is_set():
+            beginn = time.monotonic()
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/stand", timeout=0.4).read()
+            except OSError:
+                luecken.append(time.monotonic() - beginn)
+            time.sleep(0.05)
+
+    faden = threading.Thread(target=fragen)
+    faden.start()
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/datei?linie=0&name=lang.wav",
+                                 data=(tmp_path / "lang.wav").read_bytes(), method="POST", headers={"Content-Type": "audio/wav"})
+    with urllib.request.urlopen(req, timeout=60) as a:
+        j = json.loads(a.read())
+    fertig.set()
+    faden.join()
+    assert j["messung"]["proben"] == 48000 * 120
+    assert not luecken, f"{len(luecken)} Abfragen ohne Antwort"
+
+
+def test_kuhschwanz_steilheit_hoechstens_1(motor):
+    _, a = anfrage("/api/setzen", {"linie": 3, "werte": {"baender": [{"art": "tief", "hz": 100, "db": 12, "q": 5},
+                                                                     {"art": "glocke", "hz": 1000, "db": 3, "q": 5}]}})
+    b = a["einstellungen"]["linien"][3]["baender"]
+    assert b[0]["q"] == 1 and b[1]["q"] == 5

@@ -88,7 +88,7 @@ class Gesang:
         if self.laeuft:
             s = self.stand
             linien = [{k: l.get(k) for k in ("nummer", "name", "an", "zustand", "preset", "ein_db", "aus_db", "komp_db",
-                                             "ausgelassen", "clean_kanal", "eingang", "ausgang")}
+                                             "ausgelassen", "gruende", "eingang_still", "clean_kanal", "eingang", "ausgang")}
                       for l in s.get("linien", [])]
             return {"laeuft": True, "zustand": s.get("zustand"), "meldung": s.get("meldung", ""), "banner": s.get("banner", ""),
                     "banner_art": s.get("banner_art", ""), "geraet": s.get("geraet"), "linien": linien,

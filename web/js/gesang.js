@@ -50,7 +50,8 @@ export function gesangSeite(wurzel) {
           <div class="g-pegel"><span>Eingang</span>${balken(l.ein_db ?? -120)}<span class="leise">${l.ein_db > -119 ? Math.round(l.ein_db) + " dB" : "–"}</span></div>
           <div class="g-pegel"><span>Ausgang</span>${balken(l.aus_db ?? -120)}<span class="leise">${l.aus_db > -119 ? Math.round(l.aus_db) + " dB" : "–"}</span></div>
           <div class="g-pegel"><span>Kompressor</span>${balken(l.komp_db ?? 0, true)}<span class="leise">${Math.round(l.komp_db ?? 0)} dB</span></div>
-          ${(l.ausgelassen || []).length ? `<div class="meldung gelb">${t(l.ausgelassen.join(", "))} ausgelassen</div>` : ""}
+          ${(l.ausgelassen || []).length ? `<div class="meldung gelb">${t(l.ausgelassen.map((n) => (l.gruende?.[n] ? `${n} (${l.gruende[n]})` : n)).join(", "))} ausgelassen</div>` : ""}
+          ${l.an && l.eingang_still ? `<div class="meldung gelb">Vom X32 kommt auf USB ${t(String(l.eingang))} nichts an (ganz still). Am X32: Routing → Card Out prüfen.</div>` : ""}
         </div></section>`;
     }).join("");
     if (html !== vorher) { feld("g-linien").innerHTML = html; vorher = html; }

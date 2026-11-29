@@ -18,6 +18,8 @@
 //
 // Sicherheit: Vom Mac selbst (127.0.0.1) geht alles. Aus dem WLAN nur mit Schlüssel (X-Gesang-Token) eines
 // gekoppelten Geräts; gespeichert ist nur sein SHA-256. Ohne „Handy-Zugriff“ hört der Server nur auf 127.0.0.1.
+// Fremde Webseiten im Browser des Macs kommen nicht durch (Host- und Origin-Prüfung, kein CORS). Kaputte Anfragen
+// bekommen 400, offene Verbindungen ohne Daten werden nach 15 s geschlossen, höchstens 64 gleichzeitig.
 // Die Verbindung ist nicht verschlüsselt: nur im eigenen WLAN benutzen.
 import CoreImage
 import CryptoKit
@@ -36,17 +38,21 @@ struct Anfrage {
     var kopf: [String: String] = [:]
     var inhalt = Data()
     var lokal = false
+    var kaputt = false                   // ließ sich nicht lesen → 400, Verbindung zu
 
     var json: [String: Any] { (try? JSONSerialization.jsonObject(with: inhalt)) as? [String: Any] ?? [:] }
 
-    /// Ganze Anfrage im Puffer? Dann zerlegen.
+    static let hoechstens = 60 << 20     // größte Anfrage (Aufnahme zum Ausprobieren)
+
+    /// Ganze Anfrage im Puffer? Dann zerlegen. nil = noch nicht vollständig. Was sich nicht lesen lässt (kaputter
+    /// Kopf, negative oder riesige Länge), kommt mit `kaputt` zurück – nie ein Absturz, nie endloses Warten.
     static func lesen(_ daten: Data) -> Anfrage? {
         guard let ende = daten.range(of: Data("\r\n\r\n".utf8)) else { return nil }
-        guard let kopfText = String(data: daten[..<ende.lowerBound], encoding: .utf8) else { return nil }
+        var a = Anfrage()
+        guard let kopfText = String(data: daten[..<ende.lowerBound], encoding: .utf8) else { a.kaputt = true; return a }
         var zeilen = kopfText.components(separatedBy: "\r\n")
         let erste = zeilen.removeFirst().split(separator: " ")
-        guard erste.count >= 2 else { return nil }
-        var a = Anfrage()
+        guard erste.count >= 2 else { a.kaputt = true; return a }
         a.methode = String(erste[0])
         let ziel = String(erste[1])
         if let frage = ziel.firstIndex(of: "?") {
@@ -62,7 +68,7 @@ struct Anfrage {
             guard let doppel = z.firstIndex(of: ":") else { continue }
             a.kopf[z[..<doppel].lowercased()] = z[z.index(after: doppel)...].trimmingCharacters(in: .whitespaces)
         }
-        let laenge = Int(a.kopf["content-length"] ?? "0") ?? 0
+        guard let laenge = Int(a.kopf["content-length"] ?? "0"), laenge >= 0, laenge <= hoechstens else { a.kaputt = true; return a }
         let start = ende.upperBound
         guard daten.count - start >= laenge else { return nil }
         a.inhalt = daten.subdata(in: start..<(start + laenge))
@@ -84,7 +90,7 @@ struct Antwort {
     var daten: Data {
         let texte = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 413: "Too Large", 500: "Error"]
         var kopf = "HTTP/1.1 \(status) \(texte[status] ?? "OK")\r\nContent-Type: \(art)\r\nContent-Length: \(inhalt.count)\r\n"
-        kopf += "Cache-Control: no-store\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
+        kopf += "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
         return Data(kopf.utf8) + inhalt
     }
 }
@@ -99,8 +105,12 @@ final class Server {
     var pinBis = Date.distantPast
     var fehlversuche: [String: (Int, Date)] = [:]
     var fehlversucheGesamt = 0
-    // Hochgeladene Proben (zuhause testen)
+    // Hochgeladene Proben (zuhause testen). Bearbeitet wird in einer eigenen Warteschlange: Eine lange Aufnahme
+    // braucht Sekunden, und in der Zeit muss der Motor weiter antworten (sonst hielten Wächter und Lichtsteuerung
+    // ihn für abgestürzt).
     var proben: [String: (vorher: URL, nachher: URL)] = [:]
+    let probenSchlange = DispatchQueue(label: "gesang.proben", qos: .utility)
+    var offeneVerbindungen = 0
 
     init(motor: Motor) {
         self.motor = motor
@@ -148,25 +158,47 @@ final class Server {
     }
 
     private func annehmen(_ v: NWConnection) {
-        v.start(queue: motor.warteschlange)
-        var puffer = Data()
         let lokal: Bool
         if case .hostPort(let host, _) = v.endpoint {
             let h = "\(host)"
             lokal = h == "127.0.0.1" || h == "::1" || h.hasSuffix("127.0.0.1")
         } else { lokal = false }
+        // Zu viele offene Verbindungen aus dem WLAN (zum Beispiel jemand, der sie absichtlich offen hält): ablehnen.
+        // Vom Mac selbst (Fenster, Wächter, Lichtsteuerung) immer annehmen.
+        if !lokal {
+            guard offeneVerbindungen < 64 else { v.cancel(); return }
+            offeneVerbindungen += 1
+            v.stateUpdateHandler = { [weak self] zustand in
+                if case .cancelled = zustand { self?.offeneVerbindungen -= 1 }     // jede Verbindung endet mit cancel()
+            }
+        }
+        v.start(queue: motor.warteschlange)
+        var puffer = Data()
+        // Kommt 15 s lang nichts mehr, Verbindung zu (sonst bliebe sie ewig offen)
+        var wecker: DispatchWorkItem?
+        func weckerStellen() {
+            wecker?.cancel()
+            let w = DispatchWorkItem { v.cancel() }
+            wecker = w
+            motor.warteschlange.asyncAfter(deadline: .now() + 15, execute: w)
+        }
+        weckerStellen()
         let adresse = "\(v.endpoint)"
         func weiter() {
             v.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] daten, _, fertig, fehler in
                 guard let self = self else { v.cancel(); return }
-                if let d = daten { puffer.append(d) }
-                if puffer.count > 60 << 20 { self.senden(v, .fehler("Zu groß.", status: 413)); return }
+                if let d = daten { puffer.append(d); weckerStellen() }
+                if puffer.count > Anfrage.hoechstens + 65536 { wecker?.cancel(); self.senden(v, .fehler("Zu groß.", status: 413)); return }
                 if var anfrage = Anfrage.lesen(puffer) {
+                    wecker?.cancel()
+                    if anfrage.kaputt { self.senden(v, .fehler("Kaputte Anfrage.")); return }
                     anfrage.lokal = lokal
-                    self.senden(v, self.beantworten(anfrage, adresse: adresse))
+                    if let antwort = self.beantworten(anfrage, adresse: adresse, spaeter: { self.senden(v, $0) }) {
+                        self.senden(v, antwort)
+                    }
                     return
                 }
-                if fertig || fehler != nil { v.cancel(); return }
+                if fertig || fehler != nil { wecker?.cancel(); v.cancel(); return }
                 weiter()
             }
         }
@@ -179,7 +211,23 @@ final class Server {
 
     // MARK: Antworten
 
-    func beantworten(_ a: Anfrage, adresse: String) -> Antwort {
+    /// Kommt die Anfrage von einer fremden Webseite im Browser des Macs? (Sie dürfte sonst über 127.0.0.1 alles,
+    /// zum Beispiel Gesang beenden.) Vom Mac selbst nur mit Host 127.0.0.1/localhost; schickt der Browser eine Herkunft
+    /// (Origin), muss sie die eigene Adresse sein.
+    func fremd(_ a: Anfrage) -> Bool {
+        let host = (a.kopf["host"] ?? "").lowercased()
+        if a.lokal {
+            let name = host.hasPrefix("[") ? String(host.dropFirst().prefix(while: { $0 != "]" }))
+                                          : String(host.split(separator: ":").first ?? "")
+            if !["127.0.0.1", "localhost", "::1", ""].contains(name) { return true }
+        }
+        if let herkunft = a.kopf["origin"]?.lowercased(), herkunft != "http://" + host { return true }
+        return false
+    }
+
+    /// Antwort sofort, oder nil: dann kommt sie später über `spaeter` (Aufnahme bearbeiten).
+    func beantworten(_ a: Anfrage, adresse: String, spaeter: @escaping (Antwort) -> Void) -> Antwort? {
+        if fremd(a) { return .fehler("Nicht erlaubt (fremde Seite).", status: 403) }
         if a.pfad == "/" || a.pfad == "/index.html" { return datei("index.html") }
         if a.pfad.hasPrefix("/static/") { return datei(String(a.pfad.dropFirst("/static/".count))) }
         guard a.pfad.hasPrefix("/api/") else { return .fehler("Gibt es nicht.", status: 404) }
@@ -257,10 +305,16 @@ final class Server {
         case ("GET", "/api/koppeln/liste"):
             return .json(["gekoppelt": m.e.gekoppelt.map { ["name": $0.name, "seit": $0.seit] }, "handy_an": m.e.handy_an])
         case ("POST", "/api/datei"):
-            return probeBearbeiten(a)
+            probeBearbeiten(a, fertig: spaeter)
+            return nil
         case ("POST", "/api/beenden"):
             guard a.lokal else { return .fehler("Nur am Mac.", status: 403) }
             m.absichtlichBeenden()
+            return .json(["ok": true])
+        case ("POST", "/api/test_haengen"):          // nur im Test mit Simulation: Ton-Faden hängt (Wachhund prüfen)
+            guard ProcessInfo.processInfo.environment["GESANG_TEST"] == "1", let sim = m.sim else { return .fehler("Nur im Test.", status: 403) }
+            if let s = a.json["sekunden"] as? Double { sim.haengenSekunden = s }
+            if let l = a.json["lesefehler"] as? Bool { sim.lesefehlerSimulieren = l }
             return .json(["ok": true])
         case ("POST", "/api/test_fehler"):
             guard ProcessInfo.processInfo.environment["GESANG_TEST"] == "1", let i = a.json["linie"] as? Int,
@@ -372,29 +426,40 @@ final class Server {
 
     // MARK: Zuhause testen: Aufnahme bearbeiten
 
-    private func probeBearbeiten(_ a: Anfrage) -> Antwort {
-        guard !a.inhalt.isEmpty else { return .fehler("Keine Datei.") }
+    private func probeBearbeiten(_ a: Anfrage, fertig: @escaping (Antwort) -> Void) {
+        guard !a.inhalt.isEmpty else { fertig(.fehler("Keine Datei.")); return }
         let i = Int(a.abfrage["linie"] ?? "0") ?? 0
-        guard (0..<LINIEN).contains(i) else { return .fehler("Linie gibt es nicht.") }
+        guard (0..<LINIEN).contains(i) else { fertig(.fehler("Linie gibt es nicht.")); return }
         let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("gesang-proben")
-        try? FileManager.default.createDirectory(at: ordner, withIntermediateDirectories: true)
-        let id = UUID().uuidString.prefix(8).lowercased()
+        let id = String(UUID().uuidString.prefix(8).lowercased())
         let endung = URL(fileURLWithPath: a.abfrage["name"] ?? "probe.wav").pathExtension.lowercased()
         let vorher = ordner.appendingPathComponent("\(id)-vorher.\(["wav", "m4a", "aif", "aiff", "mp3", "caf"].contains(endung) ? endung : "wav")")
         let nachher = ordner.appendingPathComponent("\(id)-nachher.wav")
-        do {
-            try a.inhalt.write(to: vorher)
-            var linie = motor.e.linien[i]
-            linie.an = true; linie.stumm = false; linie.clean = false; linie.bypass = false
-            let messung = try dateiBearbeiten(ein: vorher, aus: nachher, linie: linie)
-            proben[String(id)] = (vorher, nachher)
-            if proben.count > 10, let alt = proben.keys.first(where: { $0 != String(id) }) {
-                try? FileManager.default.removeItem(at: proben[alt]!.vorher); try? FileManager.default.removeItem(at: proben[alt]!.nachher)
-                proben.removeValue(forKey: alt)
+        var linie = motor.e.linien[i]                       // Fassung von jetzt (gehört dem Steuer-Faden)
+        linie.an = true; linie.stumm = false; linie.clean = false; linie.bypass = false
+        let inhalt = a.inhalt
+        probenSchlange.async { [weak self] in
+            var antwort: Antwort
+            do {
+                try FileManager.default.createDirectory(at: ordner, withIntermediateDirectories: true)
+                try inhalt.write(to: vorher)
+                let messung = try dateiBearbeiten(ein: vorher, aus: nachher, linie: linie)
+                antwort = .json(["id": id, "vorher": "/api/datei/\(id)/vorher", "nachher": "/api/datei/\(id)/nachher", "messung": messung])
+            } catch {
+                try? FileManager.default.removeItem(at: vorher)
+                antwort = .fehler("Die Datei ließ sich nicht lesen (\(error.localizedDescription)). Geht: WAV, M4A (Sprachmemo), AIFF, MP3.")
             }
-            return .json(["id": String(id), "vorher": "/api/datei/\(id)/vorher", "nachher": "/api/datei/\(id)/nachher", "messung": messung])
-        } catch {
-            return .fehler("Die Datei ließ sich nicht lesen (\(error.localizedDescription)). Geht: WAV, M4A (Sprachmemo), AIFF, MP3.")
+            guard let self = self else { return }
+            self.motor.warteschlange.async {
+                if antwort.status == 200 {
+                    self.proben[id] = (vorher, nachher)
+                    if self.proben.count > 10, let alt = self.proben.keys.first(where: { $0 != id }), let p = self.proben[alt] {
+                        try? FileManager.default.removeItem(at: p.vorher); try? FileManager.default.removeItem(at: p.nachher)
+                        self.proben.removeValue(forKey: alt)
+                    }
+                }
+                fertig(antwort)
+            }
         }
     }
 

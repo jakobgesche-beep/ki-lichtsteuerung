@@ -5,6 +5,7 @@
 // weiter; beim nächsten Öffnen hängt sich das Fenster an den laufenden Motor.
 // Fenster schließen beendet nichts. Beenden (⌘Q) fragt nach.
 import AppKit
+import AVFoundation
 import WebKit
 
 final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
@@ -40,6 +41,12 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         fenster.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         laedt()
+        // Gleich beim Öffnen nach dem Ton-Eingang fragen (macOS nennt es „Mikrofon“), solange das Fenster vorne ist –
+        // nicht irgendwann später. Ohne Erlaubnis käme vom X32 nur Stille an (der Motor zeigt das dann groß an).
+        if Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil,
+           AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        }
         motorSicherstellen()
         // Jede Sekunde: Antwortet der Motor? Sonst (zum Beispiel nach einem Absturz) neu starten.
         pruefUhr = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.pruefen() }

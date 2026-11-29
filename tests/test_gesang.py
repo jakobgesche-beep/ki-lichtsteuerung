@@ -33,7 +33,8 @@ def gesang():
     return GESANG
 
 
-def bearbeiten(gesang, tmp_path, ton, *, preset=None, setze=None, fehler=None, protokoll=False, name="ein"):
+def bearbeiten(gesang, tmp_path, ton, *, preset=None, setze=None, fehler=None, protokoll=False, name="ein", puffer=None,
+               extra=()):
     ein, aus = tmp_path / f"{name}.wav", tmp_path / f"{name}-aus.wav"
     sf.write(ein, ton.astype(np.float32), RATE, subtype="FLOAT")
     befehl = [str(gesang), "--datei", str(ein), str(aus)]
@@ -45,6 +46,9 @@ def bearbeiten(gesang, tmp_path, ton, *, preset=None, setze=None, fehler=None, p
         befehl += ["--fehler", fehler]
     if protokoll:
         befehl += ["--protokoll", str(tmp_path / f"{name}.csv")]
+    if puffer:
+        befehl += ["--puffer", str(puffer)]
+    befehl += list(extra)
     r = subprocess.run(befehl, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     messung = json.loads(r.stdout.strip().splitlines()[-1])
@@ -169,6 +173,7 @@ def test_fallback_station_wird_ausgelassen(gesang, tmp_path):
     ton = sinus(300, 1.0, -18)
     aus, m = bearbeiten(gesang, tmp_path, ton, preset="Lead-Gesang Frau", fehler="eq", name="f1")
     assert m["zustand"] == "ausgelassen" and m["ausgelassen"] == ["EQ"] and m["fehler"] == 1
+    assert m["gruende"] == {"EQ": "rechnete Unsinn"}
     assert np.all(np.isfinite(aus)) and rms_db(aus) > -40          # der Kanal läuft weiter, nur ohne EQ
 
 
@@ -178,6 +183,118 @@ def test_fallback_drei_fehler_dann_clean(gesang, tmp_path):
     assert m["zustand"] == "clean_fehler"
     # danach kommt der Eingang unbearbeitet heraus (nur gegen Übersteuern gesichert)
     assert np.allclose(aus[RATE // 2:], ton[RATE // 2:], atol=1e-6)
+
+
+def test_station_die_gleichspannung_erzeugt_wird_ausgelassen(gesang, tmp_path):
+    """Eine Station hängt fest und gibt nur noch +0,3 aus: Das fällt nach 0,3 s auf, sie wird ausgelassen."""
+    ton = sinus(300, 1.5, -18)
+    aus, m = bearbeiten(gesang, tmp_path, ton, preset="Lead-Gesang Frau", extra=["--fehler-gleichspannung", "komp"], name="dc")
+    assert m["zustand"] == "ausgelassen" and m["ausgelassen"] == ["Kompressor"] and m["fehler"] == 1
+    assert m["gruende"] == {"Kompressor": "Gleichspannung"}
+    ende = aus[RATE:]
+    assert abs(float(np.mean(ende))) < 0.01 and rms_db(ende) > -40           # wieder Ton statt Gleichspannung
+
+
+def test_kuhschwanz_mit_hoher_steilheit_rechnet_sauber(gesang, tmp_path):
+    """Früher: Kuhschwanz (Shelf) mit ±12…18 dB und Q ≥ 3 rechnete Unsinn (Wurzel aus negativer Zahl) → EQ ausgelassen."""
+    ton = sinus(300, 1.0, -20)
+    for art, hz in [("tief", 200), ("hoch", 5000)]:
+        for db in [18, -18]:
+            b = [{"art": art, "hz": hz, "db": db, "q": 10}] + FLACH["baender"][1:]
+            aus, m = bearbeiten(gesang, tmp_path, ton, setze={**FLACH, "baender": b}, name="shelf")
+            assert m["zustand"] == "ok" and m["fehler"] == 0 and np.all(np.isfinite(aus)), (art, db, m)
+
+
+def test_viel_verstaerkung_ist_laut_aber_kein_fehler(gesang, tmp_path):
+    """+30 dB Eingang und +18 dB EQ: sehr laut, aber die Kette rechnet richtig – der Limiter fängt es, nichts wird ausgelassen."""
+    ton = sinus(1000, 1.0, -6)
+    b = [{"art": "glocke", "hz": 1000, "db": 18, "q": 1}] + FLACH["baender"][1:]
+    aus, m = bearbeiten(gesang, tmp_path, ton, setze={**FLACH, "baender": b, "eingang_db": 30}, name="laut")
+    assert m["zustand"] == "ok" and m["fehler"] == 0, m
+    assert np.max(np.abs(aus)) <= 0.9
+
+
+def _tiefe_laute_signale():
+    """Echte Signale, die lange auf einer Seite bleiben (früher Fehlalarm: „Eingang ausgelassen“, bei 32er-Puffer CLEAN)."""
+    rng = np.random.default_rng(1)
+
+    def plopps(dauer_ms, amp):                       # „P“ ins Gesangsmikro: einseitiger Druckstoß
+        n = int(RATE * dauer_ms / 1000)
+        stoss = amp * np.sin(np.pi * np.arange(n) / n) ** 2
+        x = np.zeros(int(RATE * 4.5))
+        for k in range(3):
+            x[int(RATE * (0.2 + 1.5 * k)):int(RATE * (0.2 + 1.5 * k)) + n] += stoss
+        return x + 0.002 * rng.standard_normal(len(x))
+
+    t = np.arange(int(RATE * 2.0)) / RATE
+    kick = np.zeros(int(RATE * 2.0))
+    for k in range(4):
+        tt = np.arange(int(RATE * 0.25)) / RATE
+        f = 50 + 100 * np.exp(-tt * 40)
+        kick[k * RATE // 2:k * RATE // 2 + len(tt)] += 0.9 * np.sin(2 * np.pi * np.cumsum(f) / RATE) * np.exp(-tt * 12)
+    rumpeln = np.convolve(rng.standard_normal(int(RATE * 3)), np.ones(2400) / 2400, mode="same")
+    return {
+        "Plopp 60 ms": plopps(60, 0.6), "Plopp 120 ms": plopps(120, 0.9),
+        "Bass 31 Hz (5-Saiter)": 0.7 * np.sin(2 * np.pi * 30.9 * t),
+        "Synth-Rechteck 33 Hz": 0.5 * np.sign(np.sin(2 * np.pi * 32.7 * t)),
+        "Bassdrum": kick, "Wind/Rumpeln": 0.8 * rumpeln / np.max(np.abs(rumpeln)),
+        "Gleichspannung am Eingang": np.full(RATE, 0.1),
+    }
+
+
+@pytest.mark.parametrize("puffer", [32, 64, 128])
+def test_kein_fehlalarm_bei_tiefen_lauten_signalen(gesang, tmp_path, puffer):
+    for name, ton in _tiefe_laute_signale().items():
+        for preset in ["Lead-Gesang Mann", "Bass (DI)", "Bassdrum", "Neutral"]:
+            aus, m = bearbeiten(gesang, tmp_path, ton.astype(np.float32), preset=preset, puffer=puffer, name="tief")
+            assert m["zustand"] == "ok" and m["fehler"] == 0, (name, preset, puffer, m["ausgelassen"])
+            assert np.all(np.isfinite(aus)) and np.max(np.abs(aus)) <= 0.9
+
+
+def _hochpass(x, ab=6000.0):
+    """Nur die Höhen über ~6 kHz (dort hat der Testton nichts – was dort auftaucht, ist ein Knacks)."""
+    spektrum = np.fft.rfft(x)
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    spektrum *= np.clip((f - ab * 0.8) / (ab * 0.2), 0, 1)
+    return np.fft.irfft(spektrum, len(x))
+
+
+@pytest.mark.parametrize("name,vorher,aenderung", [
+    ("Clean an", {"baender": [{"art": "glocke", "hz": 220, "db": 6, "q": 1}]}, {"clean": True}),      # früher −18 dB
+    ("Clean aus", {"clean": True, "baender": [{"art": "glocke", "hz": 220, "db": 6, "q": 1}]}, {"clean": False}),
+    ("Kompressor an", {"komp_schwelle_db": -22, "komp_verhaeltnis": 4, "komp_aufholen_db": 6}, {"komp_an": True}),
+    ("Eingang +6 dB", {}, {"eingang_db": 6}),
+    ("Ausgang −6 dB", {}, {"ausgang_db": -6}),
+    ("High-Cut an", {"highcut_hz": 8000}, {"highcut_an": True}),
+    ("Tonhöhe an", {}, {"tonhoehe_an": True}),
+    ("Tonhöhe aus", {"tonhoehe_an": True}, {"tonhoehe_an": False}),
+    ("Stumm an", {}, {"stumm": True}),
+    ("Effekte aus", {}, {"bypass": True}),
+    ("Preset wechseln", {}, {"preset": "Lead-Gesang Frau"}),
+    ("Preset zurück auf Neutral", {"preset_vorher": "Lead-Gesang Frau"}, {"preset": "Neutral"}),      # früher −31 dB
+    ("EQ-Band aus", {"baender": [{"art": "glocke", "hz": 250, "db": 9, "q": 1}]}, {"baender": [{"art": "glocke", "hz": 250, "db": 9, "q": 1, "an": False}]}),
+    ("EQ großer Sprung auf dem Ton", {}, {"baender": [{"art": "glocke", "hz": 220, "db": 12, "q": 2}]}),
+    ("Low-Cut 80 → 200 Hz", {"lowcut_an": True, "lowcut_hz": 80}, {"lowcut_hz": 200}),
+])
+def test_umschalten_im_laufenden_ton_knackt_nicht(gesang, tmp_path, name, vorher, aenderung):
+    """Live umgestellt (Knopf am Handy): Der Übergang darf keinen hörbaren Knacks machen (Höhen-Spitze < −55 dBFS)."""
+    t = np.arange(int(RATE * 2)) / RATE
+    vib = 2 ** ((10 / 1200) * np.sin(2 * np.pi * 5 * t))
+    phase = 2 * np.pi * np.cumsum(220 * vib) / RATE
+    stimme = sum(np.sin(k * phase) / k for k in range(1, 9))
+    stimme = (stimme / np.max(np.abs(stimme)) * 0.25).astype(np.float32)
+    vorher = dict(vorher)
+    preset_vorher = vorher.pop("preset_vorher", None)
+    basis = {**FLACH, **vorher}
+    basis["baender"] = (vorher.get("baender", []) + FLACH["baender"])[:6]
+    if "baender" in aenderung:
+        aenderung = {**aenderung, "baender": (aenderung["baender"] + FLACH["baender"])[:6]}
+    aus, m = bearbeiten(gesang, tmp_path, stimme, setze=None if preset_vorher else basis, preset=preset_vorher,
+                        extra=["--aenderung", "1.0:" + json.dumps(aenderung)], name="knack")
+    hoehen = np.abs(_hochpass(aus.astype(np.float64)))
+    knacks = 20 * np.log10(hoehen[int(0.995 * RATE):int(1.06 * RATE)].max() + 1e-12)
+    assert knacks < -55, f"{name}: Knacks {knacks:.1f} dBFS"
+    assert m["fehler"] == 0
 
 
 def harmonisch(hz, sekunden, db=-18.0):

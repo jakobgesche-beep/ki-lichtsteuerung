@@ -122,12 +122,12 @@ function ampelArt(z) {
 }
 function zustandText(l) {
   const z = l.zustand;
-  if (z === "ok") return ["", ""];
+  if (z === "ok") return l.eingang_still ? [`Vom X32 kommt auf USB ${l.eingang} nichts an (ganz still)`, "gelb"] : ["", ""];
   if (z === "aus") return ["aus", ""];
   if (z === "bypass") return ["Effekte aus", "gelb"];
   if (z === "stumm") return ["stumm", "gelb"];
   if (z === "clean") return ["CLEAN (von Hand)", "gelb"];
-  if (z === "ausgelassen") return [`${(l.ausgelassen || []).join(", ")} ausgelassen (Fehler)`, "gelb"];
+  if (z === "ausgelassen") return [`${(l.ausgelassen || []).map((n) => (l.gruende?.[n] ? `${n} (${l.gruende[n]})` : n)).join(", ")} ausgelassen`, "gelb"];
   if (z === "clean_fehler") return [`CLEAN wegen Fehler${l.letzter_fehler ? " in " + l.letzter_fehler : ""}`, "rot"];
   if (z === "kanal_fehlt") return ["Kanal gibt es am Gerät nicht", "rot"];
   return [z, ""];
@@ -180,7 +180,8 @@ function koeffizienten(art, hz, db, q) {
     const alpha = sw / (2 * qq);
     n0 = 1 + alpha * A; n1 = -2 * cw; n2 = 1 - alpha * A; d0 = 1 + alpha / A; d1 = -2 * cw; d2 = 1 - alpha / A;
   } else {
-    const alpha = sw / 2 * Math.sqrt((A + 1 / A) * (1 / Math.max(qq, 0.3) - 1) + 2), s = 2 * Math.sqrt(A) * alpha;
+    // Kuhschwanz: q = Steilheit, 0,3…1 wie im Motor (darüber wird die Wurzel negativ)
+    const alpha = sw / 2 * Math.sqrt((A + 1 / A) * (1 / Math.min(Math.max(qq, 0.3), 1) - 1) + 2), s = 2 * Math.sqrt(A) * alpha;
     if (art === "tief") {
       n0 = A * ((A + 1) - (A - 1) * cw + s); n1 = 2 * A * ((A - 1) - (A + 1) * cw); n2 = A * ((A + 1) - (A - 1) * cw - s);
       d0 = (A + 1) + (A - 1) * cw + s; d1 = -2 * ((A - 1) + (A + 1) * cw); d2 = (A + 1) + (A - 1) * cw - s;
@@ -309,7 +310,7 @@ function eqFeld(i, beiWahl) {
     if (typeof gewaehlt !== "number" || gewaehlt < 0) return;
     ev.preventDefault();
     const b = einst.linien[i].baender.map((x) => ({ ...x }));
-    b[gewaehlt].q = runden(Math.max(0.3, Math.min(10, b[gewaehlt].q * (ev.deltaY > 0 ? 0.9 : 1.1))), 2);
+    b[gewaehlt].q = runden(Math.max(0.3, Math.min(b[gewaehlt].art === "glocke" ? 10 : 1, b[gewaehlt].q * (ev.deltaY > 0 ? 0.9 : 1.1))), 2);
     setzen(i, { baender: b }); malen(); beiWahl(gewaehlt);
   }, { passive: false });
   new ResizeObserver(malen).observe(canvas);
@@ -377,7 +378,7 @@ function detail(wurzel, i) {
       return el(`div.band${k === gewaehlt ? ".gewaehlt" : ""}${b.an ? "" : ".aus"}`, { onclick: () => eq.waehlen(k) },
         el("b", { stil: { color: BAND_FARBEN[k] } }, `Band ${k + 1}`, an), art,
         el("label", {}, "Hz", zahlfeld("hz", 20, 20000, 1)), el("label", {}, "dB", zahlfeld("db", -18, 18, 0.5)),
-        el("label", {}, "Q", zahlfeld("q", 0.3, 10, 0.1)));
+        el("label", {}, "Q", zahlfeld("q", 0.3, b.art === "glocke" ? 10 : 1, 0.1)));
     }));
   }
   bandKartenZeigen(-1);
@@ -525,8 +526,11 @@ function setup(wurzel) {
       el("div.zeile", {}, "Gerät", geraetWahl, "Puffer", puffer),
       el("p.leise.klein", {}, "Am Abend: X32 per USB (heißt meist „X-USB“). Kleiner Puffer = wenig Verzögerung; knackt es, 128 nehmen."))),
     el("section.fenster", {}, el("header", {}, "Kanäle (USB-Kanäle vom und zum X32)"), el("div.inhalt", {},
-      el("table.tabelle", {}, el("tr", {}, el("th", {}, "an"), el("th", {}, "Name"), el("th", {}, "Eingang"), el("th", {}, "Rückweg"),
-        el("th", {}, "+ Kanal danach"), el("th", {}, "Clean am Pult")), ...zeilen),
+      // Am Handy ist die Tabelle breiter als der Bildschirm: seitlich wischen (sonst wären „Clean am Pult“ und
+      // „+ Kanal danach“ abgeschnitten und nicht erreichbar)
+      el("div.tabelle-rahmen", {}, el("table.tabelle", {}, el("tr", {}, el("th", {}, "an"), el("th", {}, "Name"), el("th", {}, "Eingang"),
+        el("th", {}, "Rückweg"), el("th", {}, "+ Kanal danach"), el("th", {}, "Clean am Pult")), ...zeilen)),
+      el("p.klein.gelb-text", {}, "Achtung: Kanal an/aus, Eingang, Rückweg, Gerät oder Puffer ändern startet den Ton kurz neu – alle Gesang-Kanäle sind dann einen Moment still. Im Konzert lieber „Stumm“, „Clean“ oder „Effekte aus“ benutzen (die unterbrechen nichts)."),
       el("p.leise.klein", {}, "Am X32: Routing → Card Out 1–8 = „Local 1–8“ legt die Mikros 1–8 auf USB 1–8. Rückweg: Routing → Inputs 25–32 = „Card 9–16“, dann kommt USB 9 auf Kanal 25 an (USB 10 auf 26 …). Den Original-Kanal stumm direkt daneben legen: Das ist der Clean-Kanal für den Notfall."))),
     el("section.fenster", {}, el("header", {}, "Handy / iPad"), el("div.inhalt", {}, kopplung)),
     el("section.fenster", {}, el("header", {}, "Meldungen"), el("div.inhalt", {}, warnungen)));

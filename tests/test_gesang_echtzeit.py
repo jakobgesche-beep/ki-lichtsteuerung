@@ -1,0 +1,199 @@
+"""Gesang in Echtzeit ohne X32: simuliertes Gerät („Gesang --motor --sim“) mit demselben Ton-Faden-Code wie live.
+
+Geprüft wird, was man live nicht sehen kann:
+- Im Ton-Faden wird nie Speicher angefordert oder freigegeben (Zähler tests/gesang_zaehler.c per DYLD_INSERT_LIBRARIES).
+- Jeder Block ist rechtzeitig fertig, auch wenn Einstellungen im Dauerfeuer kommen (Handy, EQ ziehen).
+- Einstellungen kommen wirklich im Ton an.
+- Wachhund, „Eingang lässt sich nicht lesen“ und „Kanal ist still“ springen an und erholen sich.
+"""
+import json
+import os
+import random
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+PROJEKT = Path(__file__).resolve().parent.parent
+GESANG = PROJEKT / "gesang" / "build" / "Gesang"
+CI = bool(os.environ.get("CI"))
+
+pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("swiftc") or not shutil.which("clang"),
+                                reason="Gesang gibt es nur auf dem Mac (braucht swiftc und clang)")
+
+
+@pytest.fixture(scope="module")
+def gesang():
+    quellen = list((PROJEKT / "gesang" / "Sources").glob("*.swift"))
+    if not GESANG.exists() or any(q.stat().st_mtime > GESANG.stat().st_mtime for q in quellen):
+        subprocess.run([str(PROJEKT / "gesang" / "bauen.sh")], check=True, capture_output=True, timeout=600)
+    return GESANG
+
+
+@pytest.fixture(scope="module")
+def zaehler(tmp_path_factory):
+    ziel = tmp_path_factory.mktemp("zaehler") / "zaehler.dylib"
+    subprocess.run(["clang", "-dynamiclib", "-O2", "-o", str(ziel), str(PROJEKT / "tests" / "gesang_zaehler.c")],
+                   check=True, capture_output=True)
+    return ziel
+
+
+class Sim:
+    """Ein Motor mit simuliertem Gerät auf einem freien Port."""
+
+    def __init__(self, gesang, daten, zaehler=None):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.port = s.getsockname()[1]
+        s.close()
+        umgebung = {**os.environ, "GESANG_PORT": str(self.port), "GESANG_DATEN": str(daten), "GESANG_TEST": "1"}
+        if zaehler:
+            umgebung["DYLD_INSERT_LIBRARIES"] = str(zaehler)
+        self.p = subprocess.Popen([str(gesang), "--motor", "--sim"], env=umgebung, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        for _ in range(200):
+            try:
+                if self.stand()["zustand"] == "laeuft":
+                    return
+            except OSError:
+                pass
+            time.sleep(0.05)
+        raise RuntimeError("Simulation startet nicht")
+
+    def stand(self):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/stand", timeout=3) as a:
+            return json.load(a)
+
+    def post(self, pfad, daten):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{pfad}", data=json.dumps(daten).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as a:
+            return json.load(a)
+
+    def linie(self, i, **werte):
+        return self.post("/api/setzen", {"linie": i, "werte": werte})
+
+    def warten_bis(self, bedingung, sekunden):
+        ende = time.monotonic() + sekunden
+        while time.monotonic() < ende:
+            s = self.stand()
+            if bedingung(s):
+                return s
+            time.sleep(0.1)
+        return self.stand()
+
+    def ende(self):
+        self.p.kill()
+        self.p.wait(5)
+
+
+@pytest.fixture
+def sim(gesang, zaehler, tmp_path):
+    s = Sim(gesang, tmp_path, zaehler)
+    yield s
+    s.ende()
+
+
+def test_ton_faden_ohne_speicher_und_rechtzeitig(sim):
+    """4 Linien mit allem (Tonhöhe auf zweien), dabei 6 s lang Einstellungen im Dauerfeuer wie beim EQ-Ziehen."""
+    for i, preset in enumerate(["Lead-Gesang Frau", "Lead-Gesang Mann", "Akustikgitarre", "Bass (DI)"]):
+        sim.post("/api/preset", {"linie": i, "name": preset})
+        sim.linie(i, an=True, eingang=i + 1, ausgang=9 + i, tonhoehe_an=i < 2)
+    time.sleep(0.5)
+    vorher = sim.stand()["sim"]
+    laeuft, fehler = [True], []
+
+    def feuer():
+        rnd = random.Random(3)
+        while laeuft[0]:
+            i = rnd.randrange(4)
+            try:
+                if rnd.random() < 0.8:
+                    baender = [{"art": rnd.choice(["glocke", "tief", "hoch"]), "hz": rnd.uniform(30, 16000),
+                                "db": rnd.uniform(-18, 18), "q": rnd.uniform(0.3, 10)} for _ in range(6)]
+                    sim.linie(i, baender=baender, komp_verhaeltnis=rnd.uniform(1, 20), eingang_db=rnd.uniform(-10, 10))
+                else:
+                    sim.post("/api/preset", {"linie": i, "name": rnd.choice(["Chor / Background", "Snare", "Bläser", "Neutral"])})
+            except OSError as f:
+                fehler.append(f)
+            time.sleep(0.02)
+
+    def fragen():
+        while laeuft[0]:
+            try:
+                sim.stand()
+            except OSError as f:
+                fehler.append(f)
+            time.sleep(0.1)
+
+    faeden = [threading.Thread(target=feuer)] + [threading.Thread(target=fragen) for _ in range(2)]
+    for f in faeden:
+        f.start()
+    time.sleep(6)
+    laeuft[0] = False
+    for f in faeden:
+        f.join()
+    s = sim.stand()
+    nachher = s["sim"]
+    assert not fehler, fehler[:3]
+    assert s["zustand"] == "laeuft" and sim.p.poll() is None
+    assert nachher["allokationen"] == 0, "Speicher im Ton-Faden angefordert/freigegeben"
+    bloecke = nachher["bloecke"] - vorher["bloecke"]
+    assert bloecke > 4000                                         # 6 s bei 64er-Puffer ≈ 4500 Blöcke
+    verpasst = nachher["verpasst"] - vorher["verpasst"]
+    # Auf den geteilten Bau-Rechnern bei GitHub (CI) ist die Zeit unruhig: dort nur grob
+    assert verpasst <= (bloecke // 100 if CI else 0), (verpasst, bloecke)
+    if not CI:
+        assert nachher["langsamster_block"] < 0.8
+    assert all(not l["ausgelassen"] for l in s["linien"]), [l.get("gruende") for l in s["linien"]]
+
+
+def test_einstellungen_kommen_im_ton_an(sim):
+    sim.post("/api/preset", {"linie": 0, "name": "Neutral"})
+    sim.linie(0, an=True, eingang=3, ausgang=9, lowcut_an=False)
+    s = sim.warten_bis(lambda s: s["linien"][0]["aus_db"] > -40, 3)
+    ein, aus = s["linien"][0]["ein_db"], s["linien"][0]["aus_db"]
+    assert abs(ein - aus) < 1.5, (ein, aus)                       # neutral: raus wie rein
+    sim.linie(0, ausgang_db=-12)
+    time.sleep(1.2)
+    s = sim.stand()
+    assert -15 < s["linien"][0]["aus_db"] - s["linien"][0]["ein_db"] < -9, s["linien"][0]
+    sim.linie(0, stumm=True)
+    s = sim.warten_bis(lambda s: s["linien"][0]["aus_db"] < -60, 6)       # Anzeige fällt 20 dB/s
+    assert s["linien"][0]["zustand"] == "stumm" and s["linien"][0]["aus_db"] < -60
+
+
+def test_wachhund_startet_haengenden_ton_neu(sim):
+    sim.linie(0, an=True)
+    sim.post("/api/test_haengen", {"sekunden": 2.5})
+    s = sim.warten_bis(lambda s: s["neustarts"] >= 1, 6)
+    assert s["neustarts"] >= 1 and any("Ton hing" in w for w in s["warnungen"])
+    vorher = s["sim"]["bloecke"]
+    time.sleep(0.5)
+    s = sim.stand()
+    assert s["zustand"] == "laeuft" and s["sim"]["bloecke"] > vorher      # neuer Ton-Faden läuft
+
+
+def test_eingang_nicht_lesbar_rot_und_erholt_sich(sim):
+    sim.linie(0, an=True, clean_kanal="Kanal 1")
+    sim.post("/api/test_haengen", {"lesefehler": True})
+    s = sim.warten_bis(lambda s: s["zustand"] == "fehler", 4)
+    assert s["zustand"] == "fehler" and s["banner_art"] == "rot" and "CLEAN" in s["banner"]
+    assert "lässt sich nicht lesen" in s["meldung"]
+    s = sim.warten_bis(lambda s: s["zustand"] == "laeuft", 5)            # neuer Versuch nach 2 s
+    assert s["zustand"] == "laeuft"
+
+
+def test_stiller_eingang_gibt_hinweis(sim):
+    sim.linie(1, an=True, eingang=20, name="Gesang 2")                   # Kanal 20 ist in der Simulation still
+    s = sim.warten_bis(lambda s: s["linien"][1].get("eingang_still"), 6)
+    assert s["linien"][1]["eingang_still"] is True
+    assert s["banner_art"] == "gelb" and "USB-Kanal 20" in s["banner"] and "Gesang 2" in s["banner"]
+    sim.linie(1, eingang=2)                                              # Kanal mit Ton: Hinweis weg
+    s = sim.warten_bis(lambda s: not s["linien"][1].get("eingang_still"), 3)
+    assert not s["linien"][1]["eingang_still"] and s["banner"] == ""

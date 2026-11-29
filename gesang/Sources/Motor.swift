@@ -5,6 +5,7 @@
 // Ton-Thread: keine Speicher-Anforderung, keine wartende Sperre, keine Ausgaben.
 // Steuer-Thread (eine serielle Warteschlange): Einstellungen, Web-Server, Wachhund.
 import AudioToolbox
+import AVFoundation
 import CoreAudio
 import Foundation
 
@@ -36,10 +37,17 @@ final class Motor {
     var knappVorher: UInt64 = 0
     var lesefehler: UInt64 = 0
     var rechenzeitMax = 0.0
+    var lesefehlerVorher: UInt64 = 0
+    var lesefehlerSeit = 0.0
+    var letzterLesefehler: OSStatus = 0
+    var mikrofon = "unbekannt"                          // Erlaubnis für den Ton-Eingang: erlaubt, verweigert, offen
+    var mikrofonTakt = 0
     var tick = 0.0
     var neustarts = 0
     var warnungen: [String] = []
     var ohneGeraet = false
+    var simulieren = false                              // nur für Tests: Gerät ohne Hardware (Simulation.swift)
+    var sim: Simulation?
     var wachhund: DispatchSourceTimer?
     let startZeit = Date()
     /// So oft hat der Wächter den Motor schon neu gestartet (kommt beim Start mit)
@@ -69,8 +77,9 @@ final class Motor {
     // MARK: Start und Stopp (Steuer-Thread)
 
     /// Startet mit den gespeicherten Einstellungen und hält den Wachhund am Laufen.
-    func loslegen(ohneGeraet: Bool = false) {
+    func loslegen(ohneGeraet: Bool = false, simulieren: Bool = false) {
         self.ohneGeraet = ohneGeraet
+        self.simulieren = simulieren
         e = Einstellungen.laden(einstellungenOrt())
         if waechterNeustarts > 0 { warnen("Ton-Motor wurde neu gestartet (\(waechterNeustarts). Mal seit dem Öffnen)") }
         warteschlange.async {
@@ -90,11 +99,32 @@ final class Motor {
             linienAnlegen(rate: 48000)
             return
         }
+        if simulieren {
+            stoppen()
+            let g = Geraet(id: 0, name: "Simulation", eingaenge: 32, ausgaenge: 32, rate: 48000)
+            geraet = g
+            rate = g.rate
+            linienAnlegen(rate: rate)
+            for i in 0..<LINIEN {
+                let l = e.linien[i]
+                aktiv[i] = l.an && l.eingang <= g.eingaenge && l.ausgang <= g.ausgaenge
+            }
+            let s = Simulation(motor: self, puffer: e.puffer, rate: rate)
+            sim = s
+            s.starten()
+            zustand = "laeuft"; meldung = ""
+            stillSeit = 0
+            rueckrufeVorher = rueckrufe
+            lesefehlerVorher = lesefehler
+            return
+        }
         do {
             try starten()
             zustand = "laeuft"; meldung = ""
             stillSeit = 0
             rueckrufeVorher = rueckrufe
+            lesefehlerVorher = lesefehler
+            lesefehlerSeit = 0
         } catch Fehler.geraetFehlt(let n) {
             stoppen()
             zustand = "geraet_fehlt"; meldung = "Ton-Gerät „\(n)“ fehlt. USB-Kabel vom X32 prüfen."
@@ -106,7 +136,7 @@ final class Motor {
 
     private func linienAnlegen(rate: Double) {
         if linien.isEmpty || linien[0].rate != rate {
-            linien = (0..<LINIEN).map { _ in LinienKette(rate: rate) }
+            linien = (0..<LINIEN).map { LinienKette(rate: rate, nummer: $0) }
         }
         for i in 0..<LINIEN { linien[i].anwenden(e.linien[i]) }
         uebergeben = [e]
@@ -179,7 +209,12 @@ final class Motor {
         }
     }
 
+    /// Läuft gerade ein Ton-Faden (echtes Gerät oder Simulation)? Dann gehören die Ketten ihm.
+    var tonLaeuft: Bool { unit != nil || sim != nil }
+
     func stoppen() {
+        sim?.stoppen()                                  // wartet, bis der Simulations-Faden fertig ist
+        sim = nil
         if let u = unit {
             AudioOutputUnitStop(u)
             AudioUnitUninitialize(u)
@@ -213,12 +248,12 @@ final class Motor {
         uebergeben.append(n)
         if uebergeben.count > 4 { uebergeben.removeFirst() }
         os_unfair_lock_unlock(&sperre)
-        if unit == nil { for i in 0..<LINIEN { linien[i].anwenden(n.linien[i]) } }   // ohne Gerät: direkt
+        if !tonLaeuft { for i in 0..<LINIEN { linien[i].anwenden(n.linien[i]) } }   // ohne Ton-Faden: direkt
     }
 
     func erneutVersuchen(_ linie: Int) {
         guard (0..<LINIEN).contains(linie) else { return }
-        if unit == nil { linien[linie].erneutVersuchen(); return }
+        if !tonLaeuft { linien[linie].erneutVersuchen(); return }
         os_unfair_lock_lock(&sperre)
         nochmal[linie] = true
         os_unfair_lock_unlock(&sperre)
@@ -241,6 +276,35 @@ final class Motor {
                 stillSeit = 0
             }
             rueckrufeVorher = rueckrufe
+            // Der Eingang lässt sich nicht lesen (Core Audio meldet in jedem Block einen Fehler): Dann ist auf den
+            // Rückwegen nur Stille. 1 s lang so → als Fehler zeigen (rotes Banner), alle 2 s neu versuchen.
+            let neueLesefehler = lesefehler &- lesefehlerVorher
+            lesefehlerVorher = lesefehler
+            if neueLesefehler > 10 {
+                lesefehlerSeit += 0.5
+                if lesefehlerSeit >= 1.0 {
+                    lesefehlerSeit = 0
+                    neustarts += 1
+                    warnen("Eingang ließ sich nicht lesen (Core Audio \(letzterLesefehler))")
+                    stoppen()
+                    zustand = "fehler"
+                    meldung = "Der Ton vom X32 lässt sich nicht lesen (Core Audio \(letzterLesefehler)). Neuer Versuch läuft …"
+                    stillSeit = 0
+                    return
+                }
+            } else {
+                lesefehlerSeit = 0
+            }
+            // Abtastrate am Pult umgestellt (44,1 ↔ 48 kHz): mit der neuen neu starten
+            if let g = geraet, unit != nil {
+                let jetzt = abtastrate(g.id)
+                if jetzt > 0 && abs(jetzt - rate) > 1 {
+                    neustarts += 1
+                    warnen("Abtastrate geändert (\(Int(rate)) → \(Int(jetzt)) Hz), neu gestartet")
+                    versuchen()
+                    return
+                }
+            }
             // Überlast: viele knappe Blöcke → zuerst die Tonhöhe aus
             let neuKnapp = knapp &- knappVorher
             knappVorher = knapp
@@ -260,6 +324,23 @@ final class Motor {
         default:
             break
         }
+        // Darf Gesang den Ton-Eingang benutzen? (macOS fragt beim ersten Start; ohne Erlaubnis kommt nur Stille an.)
+        // Alle 2 s nachsehen; wird es gerade erlaubt, den Ton neu starten.
+        mikrofonTakt += 1
+        if !ohneGeraet && !simulieren && mikrofonTakt % 4 == 1 {
+            let neu: String
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized: neu = "erlaubt"
+            case .denied, .restricted: neu = "verweigert"
+            case .notDetermined: neu = "offen"
+            @unknown default: neu = "unbekannt"
+            }
+            if neu == "erlaubt" && mikrofon != "erlaubt" && mikrofon != "unbekannt" && zustand == "laeuft" {
+                warnen("Ton-Eingang erlaubt, Ton neu gestartet")
+                versuchen()
+            }
+            mikrofon = neu
+        }
     }
 
     func warnen(_ text: String) {
@@ -270,12 +351,8 @@ final class Motor {
 
     // MARK: Ton-Thread
 
-    @inline(__always) func block(_ flags: UnsafeMutablePointer<AudioUnitRenderActionFlags>, _ zeit: UnsafePointer<AudioTimeStamp>,
-                                 _ anzahl: UInt32, _ ausgabe: UnsafeMutablePointer<AudioBufferList>?) -> OSStatus {
-        let beginn = mach_absolute_time()
-        rueckrufe &+= 1
-        guard let u = unit, let aus = ausgabe, linien.count == LINIEN else { return noErr }
-        let n = min(Int(anzahl), maxProben)
+    /// Neue Einstellungen und „Erneut versuchen“ übernehmen – nur wenn die Sperre gerade frei ist (nie warten).
+    @inline(__always) func uebernehmen() {
         if os_unfair_lock_trylock(&sperre) {
             if let neu = wartend {
                 for i in 0..<LINIEN { linien[i].anwenden(neu.linien[i]) }   // die alte Fassung lebt in `uebergeben`
@@ -284,6 +361,15 @@ final class Motor {
             for i in 0..<LINIEN where nochmal[i] { linien[i].erneutVersuchen(); nochmal[i] = false }
             os_unfair_lock_unlock(&sperre)
         }
+    }
+
+    @inline(__always) func block(_ flags: UnsafeMutablePointer<AudioUnitRenderActionFlags>, _ zeit: UnsafePointer<AudioTimeStamp>,
+                                 _ anzahl: UInt32, _ ausgabe: UnsafeMutablePointer<AudioBufferList>?) -> OSStatus {
+        let beginn = mach_absolute_time()
+        rueckrufe &+= 1
+        guard let u = unit, let aus = ausgabe, linien.count == LINIEN else { return noErr }
+        let n = min(Int(anzahl), maxProben)
+        uebernehmen()
         for i in 0..<LINIEN {
             eingabe[i].mNumberChannels = 1
             eingabe[i].mDataByteSize = UInt32(n * 4)
@@ -293,23 +379,46 @@ final class Motor {
         let liste = UnsafeMutableAudioBufferListPointer(aus)
         if status != noErr {
             lesefehler &+= 1
-            for b in liste { if let d = b.mData { memset(d, 0, Int(b.mDataByteSize)) } }
+            letzterLesefehler = status
+            for k in 0..<liste.count { if let d = liste[k].mData { memset(d, 0, Int(liste[k].mDataByteSize)) } }
             return noErr
         }
+        bearbeiten(n, liste, beginn)
+        return noErr
+    }
+
+    /// Die Eingänge in `puffer` bearbeiten und in die Ausgänge schreiben (live und in der Simulation gleich).
+    @inline(__always) func bearbeiten(_ n: Int, _ liste: UnsafeMutableAudioBufferListPointer, _ beginn: UInt64) {
         for i in 0..<LINIEN {
             if aktiv[i] { linien[i].verarbeite(puffer[i], anzahl: n) } else { memset(puffer[i], 0, n * 4) }
         }
-        for (i, b) in liste.enumerated() where i < LINIEN {
-            guard let d = b.mData else { continue }
-            d.assumingMemoryBound(to: Float.self).update(from: puffer[i], count: min(n, Int(b.mDataByteSize) / 4))
+        // Zählschleife statt enumerated(): Die braucht beim ersten Mal eine Typ-Beschreibung von Swift (Speicher im Ton-Faden)
+        for i in 0..<min(LINIEN, liste.count) {
+            guard let d = liste[i].mData else { continue }
+            d.assumingMemoryBound(to: Float.self).update(from: puffer[i], count: min(n, Int(liste[i].mDataByteSize) / 4))
         }
         let anteil = Double(mach_absolute_time() - beginn) * tick / (Double(n) / rate)
         rechenzeitMax = max(anteil, rechenzeitMax * 0.999)
         if anteil > 0.7 { knapp &+= 1 }
-        return noErr
     }
 
     // MARK: Anzeige (Steuer-Thread)
+
+    /// Zwei eingeschaltete Linien auf demselben Rückweg (USB-Kanal zum X32)? Dann kommt nur die letzte am Pult an.
+    func doppelterRueckweg() -> String? {
+        var belegt: [Int: Int] = [:]                            // USB-Kanal → Linie
+        for i in 0..<LINIEN where e.linien[i].an {
+            let l = e.linien[i]
+            for k in (l.ausgang_stereo ? [l.ausgang, l.ausgang + 1] : [l.ausgang]) {
+                if let andere = belegt[k] {
+                    return "\(e.linien[andere].name) und \(l.name) haben denselben Rückweg (USB \(k)): Am Pult kommt nur "
+                        + "\(l.name) an. Setup → Rückweg ändern."
+                }
+                belegt[k] = i
+            }
+        }
+        return nil
+    }
 
     func stand() -> [String: Any] {
         var liste: [[String: Any]] = []
@@ -317,6 +426,8 @@ final class Motor {
             let l = e.linien[i]
             var d = linien.count == LINIEN ? linien[i].stand(l) : ["zustand": "aus"]
             if !aktiv[i] && l.an && zustand == "laeuft" { d["zustand"] = "kanal_fehlt" }
+            // 3 s lang exakt 0 am Eingang: Vom X32 kommt auf diesem USB-Kanal nichts an (nicht geroutet, kein Zugriff)
+            d["eingang_still"] = zustand == "laeuft" && aktiv[i] && linien.count == LINIEN && linien[i].nullProben > Int(3 * rate)
             d["nummer"] = i + 1; d["name"] = l.name; d["an"] = l.an; d["preset"] = l.preset
             d["eingang"] = l.eingang; d["ausgang"] = l.ausgang; d["clean_kanal"] = l.clean_kanal
             liste.append(d)
@@ -328,24 +439,42 @@ final class Motor {
             let clean = aktiveNamen.map { e.linien[$0].clean_kanal.isEmpty ? e.linien[$0].name : "\(e.linien[$0].name) → \(e.linien[$0].clean_kanal)" }
             banner = "GESANG AUS – AM PULT AUF DIE CLEAN-KANÄLE WECHSELN (\(clean.joined(separator: ", ")))"
             bannerArt = "rot"
+        } else if mikrofon == "verweigert" && !aktiveNamen.isEmpty {
+            banner = "GESANG DARF DEN TON VOM X32 NICHT LESEN – Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → „Gesang“ einschalten. Bis dahin am Pult die Clean-Kanäle nehmen."
+            bannerArt = "rot"
         } else if let kaputt = liste.first(where: { ($0["zustand"] as? String) == "clean_fehler" }) {
             let name = kaputt["name"] as? String ?? ""
             let ck = kaputt["clean_kanal"] as? String ?? ""
             banner = "\(name.uppercased()) LÄUFT CLEAN (UNBEARBEITET) wegen eines Fehlers" + (ck.isEmpty ? "" : " – oder am Pult auf \(ck) wechseln")
             bannerArt = "rot"
         } else if let teil = liste.first(where: { ($0["zustand"] as? String) == "ausgelassen" }) {
-            banner = "\(teil["name"] as? String ?? ""): \((teil["ausgelassen"] as? [String] ?? []).joined(separator: ", ")) ausgelassen (Fehler)"
+            let gruende = teil["gruende"] as? [String: String] ?? [:]
+            let namen = (teil["ausgelassen"] as? [String] ?? []).map { station -> String in
+                if let g = gruende[station] { return "\(station) (\(g))" }
+                return station
+            }
+            banner = "\(teil["name"] as? String ?? ""): \(namen.joined(separator: ", ")) ausgelassen – Ton läuft ohne diese Station weiter"
             bannerArt = "gelb"
         } else if waechterNeustarts > 0 && Date().timeIntervalSince(startZeit) < 30 {
             banner = "Der Ton-Motor war kurz weg und läuft wieder (Neustart). Kurz am Pult hinhören."
+            bannerArt = "gelb"
+        } else if mikrofon == "offen" && !aktiveNamen.isEmpty && zustand == "laeuft" {
+            banner = "macOS fragt, ob Gesang den Ton vom X32 lesen darf: im Fenster „Gesang möchte auf das Mikrofon zugreifen“ auf „Erlauben“ klicken."
+            bannerArt = "gelb"
+        } else if let doppelt = doppelterRueckweg() {
+            banner = doppelt
+            bannerArt = "gelb"
+        } else if let still = liste.first(where: { ($0["eingang_still"] as? Bool) == true }) {
+            banner = "\(still["name"] as? String ?? ""): Vom X32 kommt auf USB-Kanal \(still["eingang"] as? Int ?? 0) nichts an (ganz still). "
+                + "Am X32 prüfen: Routing → Card Out (Local 1–8 auf USB 1–8)."
             bannerArt = "gelb"
         }
         return [
             "version": GESANG_VERSION, "zustand": zustand, "meldung": meldung, "geraet": geraet?.name ?? e.geraet,
             "rate": rate, "puffer": e.puffer, "linien": liste, "banner": banner, "banner_art": bannerArt,
             "rechenzeit": (rechenzeitMax * 1000).rounded() / 1000, "lesefehler": lesefehler, "neustarts": neustarts,
-            "warnungen": warnungen, "handy_an": e.handy_an, "gekoppelt": e.gekoppelt.count,
-        ]
+            "warnungen": warnungen, "handy_an": e.handy_an, "gekoppelt": e.gekoppelt.count, "mikrofon": mikrofon,
+        ].merging(sim?.stand() ?? [:]) { a, _ in a }
     }
 }
 

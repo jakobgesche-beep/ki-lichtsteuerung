@@ -2,14 +2,20 @@
 import Foundation
 
 /// Der Ton-Motor mit Web-Server. Kehrt nicht zurück.
-func motorStarten(ohneGeraet: Bool) -> Never {
+func motorStarten(ohneGeraet: Bool, simulieren: Bool = false) -> Never {
     signal(SIGPIPE, SIG_IGN)
+    // Mehr offene Dateien/Verbindungen erlauben (Standard bei Apps: 256)
+    var grenze = rlimit()
+    if getrlimit(RLIMIT_NOFILE, &grenze) == 0 {
+        grenze.rlim_cur = min(grenze.rlim_max, 4096)
+        setrlimit(RLIMIT_NOFILE, &grenze)
+    }
     // Während der Motor läuft: kein Leerlauf-Schlaf, kein Ausbremsen im Hintergrund, genaue Zeitgeber
     motorAktivitaet = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
                                                              reason: "Gesang bearbeitet Ton für das X32")
     let motor = Motor()
     let server = Server(motor: motor)
-    motor.loslegen(ohneGeraet: ohneGeraet)
+    motor.loslegen(ohneGeraet: ohneGeraet, simulieren: simulieren)
     motor.warteschlange.async { server.starten() }
     gehalten = (motor, server)
     // SIGTERM (zum Beispiel vom Fenster beim Beenden): sauber beenden statt sofort weg

@@ -8,8 +8,8 @@ import AVFoundation
 import Foundation
 
 /// Bearbeitet eine Datei mit den Einstellungen einer Linie. Gibt Messwerte zurück.
-func dateiBearbeiten(ein: URL, aus: URL, linie: Linie, puffer: Int = 64, testFehler: Int = 0,
-                     protokoll: URL? = nil) throws -> [String: Any] {
+func dateiBearbeiten(ein: URL, aus: URL, linie: Linie, puffer: Int = 64, testFehler: Int = 0, testGleichspannung: Int = 0,
+                     protokoll: URL? = nil, aenderungen: [(sekunde: Double, werte: [String: Any])] = []) throws -> [String: Any] {
     let datei = try AVAudioFile(forReading: ein)
     let rate = datei.processingFormat.sampleRate
     // Stückweise bis zum Ende lesen: `length` und ein einziges read() liefern bei manchen WAV-Dateien zu wenig
@@ -36,11 +36,18 @@ func dateiBearbeiten(ein: URL, aus: URL, linie: Linie, puffer: Int = 64, testFeh
     l.an = true
     kette.anwenden(l)
     kette.testFehler = testFehler
+    kette.testGleichspannung = testGleichspannung
     var text = "zeit_s;grundton_hz;sicherheit;zielton;korrektur_halbtoene;verzoegerung\n"
     var start = 0, maxVerzoegerung = 0
+    var offen = aenderungen.sorted { $0.sekunde < $1.sekunde }      // Test: Einstellung mitten im Ton ändern (wie live)
     var kompMin = 0.0, deesserMin = 0.0, limiterMin = 0.0
     while start < n {
         let anzahl = min(puffer, n - start)
+        while let a = offen.first, Double(start) >= a.sekunde * rate {
+            offen.removeFirst()
+            if let name = a.werte["preset"] as? String, let mitPreset = presetAnwenden(name, auf: l) { l = mitPreset; l.an = true }
+            if let neu = zusammenfuehren(l, a.werte.filter { $0.key != "preset" }) { l = neu; kette.anwenden(l) }
+        }
         kette.verarbeite(mono + start, anzahl: anzahl)
         maxVerzoegerung = max(maxVerzoegerung, kette.verzoegerung)
         kompMin = min(kompMin, kette.komp.reduktion); deesserMin = min(deesserMin, kette.deesser.reduktion)
@@ -80,7 +87,9 @@ func dateiModus(_ argumente: [String]) -> Int32 {
     var linie = Linie()
     var puffer = 64
     var testFehler = 0
+    var testGleichspannung = 0
     var protokoll: URL?
+    var aenderungen: [(sekunde: Double, werte: [String: Any])] = []
     var i = 2
     while i < argumente.count {
         let wert = i + 1 < argumente.count ? argumente[i + 1] : ""
@@ -101,6 +110,17 @@ func dateiModus(_ argumente: [String]) -> Int32 {
                 if let s = Station.alle.first(where: { $0.schluessel == name }) { testFehler |= 1 << s.rawValue }
             }
             i += 2
+        case "--fehler-gleichspannung":                    // Station hängt fest (gibt +0,3 aus)
+            for name in wert.split(separator: ",") {
+                if let s = Station.alle.first(where: { $0.schluessel == name }) { testGleichspannung |= 1 << s.rawValue }
+            }
+            i += 2
+        case "--aenderung":                                // SEKUNDE:JSON, z. B. 0.5:{"komp_an":true}
+            if let doppel = wert.firstIndex(of: ":"), let t = Double(wert[..<doppel]),
+               let j = try? JSONSerialization.jsonObject(with: Data(wert[wert.index(after: doppel)...].utf8)) as? [String: Any] {
+                aenderungen.append((t, j))
+            }
+            i += 2
         case "--protokoll":
             protokoll = URL(fileURLWithPath: wert); i += 2
         case "--puffer":
@@ -111,7 +131,8 @@ func dateiModus(_ argumente: [String]) -> Int32 {
     }
     do {
         let messung = try dateiBearbeiten(ein: URL(fileURLWithPath: argumente[0]), aus: URL(fileURLWithPath: argumente[1]),
-                                          linie: linie, puffer: puffer, testFehler: testFehler, protokoll: protokoll)
+                                          linie: linie, puffer: puffer, testFehler: testFehler,
+                                          testGleichspannung: testGleichspannung, protokoll: protokoll, aenderungen: aenderungen)
         let json = try JSONSerialization.data(withJSONObject: messung, options: [.sortedKeys])
         print(String(data: json, encoding: .utf8)!)
         return 0
