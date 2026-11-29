@@ -230,3 +230,41 @@ def test_windows_skript_wartet_bis_die_app_zu_ist_und_installiert(tmp_path, monk
     del app                                       # Griff schließen, sonst zählt Windows den Prozess noch
     skript.wait(timeout=90)
     assert "/VERYSILENT" in marke.read_text()
+
+
+def test_kein_download_waehrend_dmx_an(show, webserver, ohne_certifi):
+    """Ein großer Download teilt sich mitten in der Show das WLAN mit dem iPad-Pult – also erst, wenn DMX aus ist."""
+    ordner, url = webserver
+    veroeffentlichen(ordner, "99.0.0")
+    a = Aktualisierer(show, url)
+    show.ausgabe.an = True
+    a.pruefen()
+    assert a.zustand == "ruht" and a.zip is None and "99.0.0" in a.text and "DMX" in a.text
+    assert not (show.pfade.wurzel / "update").exists() or list((show.pfade.wurzel / "update").glob("*")) == []
+    show.ausgabe.an = False
+    a.pruefen()
+    assert a.zustand == "bereit" and a.zip.read_bytes() == b"neue app"
+
+
+def test_dmx_an_mitten_im_download_bricht_ab_ohne_halbe_datei(show, webserver, ohne_certifi):
+    ordner, url = webserver
+    veroeffentlichen(ordner, "99.0.0", inhalt=b"x" * (3 * 1024 * 1024))
+    a = Aktualisierer(show, url)
+    echt = a._oeffnen
+
+    def oeffnen(name):
+        antwort = echt(name)
+        if name.endswith(".zip"):
+            lesen = antwort.read
+
+            def stueckweise(n=-1):
+                show.ausgabe.an = True                       # nach dem ersten Stück wird DMX eingeschaltet
+                return lesen(n)
+            antwort.read = stueckweise
+        return antwort
+
+    a._oeffnen = oeffnen
+    a.pruefen()
+    show.ausgabe.an = False
+    assert a.zustand == "ruht" and a.zip is None and "DMX" in a.text
+    assert list((show.pfade.wurzel / "update").glob("*")) == []

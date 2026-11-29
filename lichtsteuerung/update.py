@@ -98,6 +98,10 @@ def tls_kontext() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=certifi.where())
 
 
+class DmxAn(Exception):
+    """Während der Show (DMX an) wird nichts geladen."""
+
+
 class Aktualisierer:
     def __init__(self, show, basis_url: str = BASIS_URL):
         self.show = show
@@ -170,9 +174,18 @@ class Aktualisierer:
                 return
             eintrag = manifest["dateien"][paket()]
             self.neu = manifest["version"]
+            if self.show.ausgabe.eingeschaltet:
+                # Kein großer Download mitten in der Show: Er teilt sich das WLAN mit dem iPad-Pult.
+                # Die nächste Suche (spätestens in 30 Minuten oder per Knopf) lädt, wenn DMX aus ist.
+                self.zustand = "ruht"
+                self.text = f"Version {self.neu} ist da. Geladen wird, wenn DMX aus ist."
+                return
             self.zustand = "laedt"
             self.zip = self._laden(eintrag["name"], eintrag["sha256"])
             self.zustand = "bereit"
+        except DmxAn as grund:
+            self.zustand = "ruht"
+            self.text = str(grund)
         except Exception as fehler:
             logging.info("Update nicht möglich: %s", fehler)
             self.zustand = "ruht"
@@ -183,17 +196,27 @@ class Aktualisierer:
         ordner.mkdir(parents=True, exist_ok=True)
         ziel = ordner / Path(name).name
         summe = hashlib.sha256()
+        try:
+            self._schreiben(name, ziel, summe)
+        except BaseException:
+            ziel.unlink(missing_ok=True)                 # keine halbe Datei liegen lassen
+            raise
+        if summe.hexdigest() != pruefsumme:
+            ziel.unlink()
+            raise ValueError("Die Prüfsumme stimmt nicht.")
+        return ziel
+
+    def _schreiben(self, name: str, ziel: Path, summe) -> None:
         with self._oeffnen(Path(name).name) as antwort, open(ziel, "wb") as datei:
             while True:
+                if self.show.ausgabe.eingeschaltet:
+                    raise DmxAn(f"Version {self.neu} ist da. Download angehalten, weil DMX an ist – geladen wird, "
+                                "wenn DMX aus ist.")
                 stueck = antwort.read(1024 * 1024)
                 if not stueck:
                     break
                 summe.update(stueck)
                 datei.write(stueck)
-        if summe.hexdigest() != pruefsumme:
-            ziel.unlink()
-            raise ValueError("Die Prüfsumme stimmt nicht.")
-        return ziel
 
     def installieren(self) -> None:
         """Nur auf Klick. Das Skript übernimmt, sobald die App beendet ist."""
