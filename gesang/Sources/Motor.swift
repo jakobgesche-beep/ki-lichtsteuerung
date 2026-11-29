@@ -46,6 +46,7 @@ final class Motor {
     var knappVorher: UInt64 = 0
     var lesefehler: UInt64 = 0
     var rechenzeitMax = 0.0
+    var anlauf = 0                                      // so viele Blöcke nach einem Start zählen nicht (kalter Anfang)
     var lesefehlerVorher: UInt64 = 0
     var lesefehlerSeit = 0.0
     var letzterLesefehler: OSStatus = 0
@@ -115,6 +116,7 @@ final class Motor {
             rate = g.rate
             linienAnlegen(rate: rate)
             _ = planen(g)
+            anlauf = Int(0.5 * rate) / max(1, e.puffer); rechenzeitMax = 0
             let s = Simulation(motor: self, puffer: e.puffer, rate: rate)
             sim = s
             s.starten()
@@ -218,6 +220,7 @@ final class Motor {
         var rueckruf = AURenderCallbackStruct(inputProc: motorRueckruf, inputProcRefCon: Unmanaged.passUnretained(self).toOpaque())
         try pruefe(AudioUnitSetProperty(u, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &rueckruf,
                                         UInt32(MemoryLayout<AURenderCallbackStruct>.size)), "Rückruf")
+        anlauf = Int(0.5 * rate) / max(1, e.puffer); rechenzeitMax = 0
         try pruefe(AudioUnitInitialize(u), "Starten vorbereiten")
         try pruefe(AudioOutputUnitStart(u), "Starten")
     }
@@ -442,6 +445,7 @@ final class Motor {
             d.assumingMemoryBound(to: Float.self).update(from: puffer[i], count: min(n, Int(liste[i].mDataByteSize) / 4))
         }
         let anteil = Double(mach_absolute_time() - beginn) * tick / (Double(n) / rate)
+        if anlauf > 0 { anlauf -= 1; return }          // die ersten Blöcke nach dem Start sind oft langsam (Speicher kalt)
         rechenzeitMax = max(anteil, rechenzeitMax * 0.999)
         if anteil > 0.7 { knapp &+= 1 }
     }
