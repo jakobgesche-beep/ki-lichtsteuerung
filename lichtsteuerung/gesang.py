@@ -24,6 +24,8 @@ from . import daten
 
 ADRESSE = "http://127.0.0.1:8771"
 ABSTAND_S = 0.5
+ANTWORT_S = 1.0      # so lange darf eine Antwort dauern (bei viel Last auf dem Mac)
+WEG_NACH_S = 3.0     # so lange ohne Antwort = „Gesang weg“ (2 s gaben unter Volllast schon Fehlalarme)
 
 
 def app_pfad() -> Optional[Path]:
@@ -64,7 +66,7 @@ class Gesang:
 
     def holen(self) -> Optional[dict]:
         try:
-            with urllib.request.urlopen(self.adresse + "/api/stand", timeout=0.4) as antwort:
+            with urllib.request.urlopen(self.adresse + "/api/stand", timeout=ANTWORT_S) as antwort:
                 stand = json.load(antwort)
             # „beendet“ = absichtlich zugemacht (⌘Q): danach kein Alarm, wenn es nicht mehr antwortet
             self.stand, self.zeit, self.gesehen = stand, time.monotonic(), stand.get("zustand") != "beendet"
@@ -74,7 +76,7 @@ class Gesang:
 
     @property
     def laeuft(self) -> bool:
-        return (self.stand is not None and time.monotonic() - self.zeit < 2.0
+        return (self.stand is not None and time.monotonic() - self.zeit < WEG_NACH_S
                 and self.stand.get("zustand") != "beendet")
 
     def verfuegbar(self) -> bool:

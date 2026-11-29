@@ -75,7 +75,7 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
 
     func ping(_ fertig: @escaping (Bool) -> Void) {
         var anfrage = URLRequest(url: adresse.appendingPathComponent("api/stand"))
-        anfrage.timeoutInterval = 0.8
+        anfrage.timeoutInterval = 1.5
         URLSession.shared.dataTask(with: anfrage) { daten, antwort, _ in
             let gut = (antwort as? HTTPURLResponse)?.statusCode == 200 && daten != nil
             DispatchQueue.main.async { fertig(gut) }
@@ -118,9 +118,11 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
             self.fehlPings += 1
             // Kein eigener Motor und 2 s keine Antwort (zum Beispiel ein alter, hängender Motor): neu starten
             if self.fehlPings >= 2 && self.motor == nil { self.fehlPings = 0; self.neustarts += 1; self.motorStarten() }
-            // Eigener Motor antwortet 3 s nicht: hängt → hart beenden (SIGKILL, ein hängender Motor reagiert auf
-            // SIGTERM nicht), der Wächter startet ihn neu
-            if self.fehlPings >= 3, let m = self.motor { self.fehlPings = 0; kill(m.processIdentifier, SIGKILL) }
+            // Eigener Motor antwortet 5-mal nicht (~5 s): hängt → hart beenden (SIGKILL, ein hängender Motor reagiert
+            // auf SIGTERM nicht), der Wächter startet ihn neu. Nicht schneller: Bei viel Last auf dem Mac kann eine
+            // Antwort länger dauern, und ein Neustart wäre dann selbst eine Ton-Lücke. (Ein abgestürzter Motor wird
+            // sofort neu gestartet – das meldet terminationHandler.)
+            if self.fehlPings >= 5, let m = self.motor { self.fehlPings = 0; kill(m.processIdentifier, SIGKILL) }
         }
     }
 

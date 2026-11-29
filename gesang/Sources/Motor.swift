@@ -10,7 +10,13 @@ import CoreAudio
 import Foundation
 
 final class Motor {
-    let warteschlange = DispatchQueue(label: "gesang.steuerung")
+    /// Steuer-Faden: Web-Server, Wachhund, Einstellungen. Hoher Vorrang, damit Wächter und Lichtsteuerung auch dann
+    /// rechtzeitig Antwort bekommen, wenn der Mac viel zu tun hat (sonst „Gesang weg!“, obwohl der Ton läuft).
+    let warteschlange = DispatchQueue(label: "gesang.steuerung", qos: .userInteractive)
+    /// Einstellungen auf die Festplatte schreiben – nie im Steuer-Faden: Arbeitet die Festplatte schwer (Aufnahme,
+    /// Time Machine), dauerte ein Schreiben gemessen bis 3 s, und so lange bekamen Wächter und Lichtsteuerung keine Antwort.
+    let speicherSchlange = DispatchQueue(label: "gesang.speichern", qos: .utility)
+    var speichernGeplant = false
     var unit: AudioUnit?
     var geraet: Geraet?
     var rate = 48000.0
@@ -223,7 +229,11 @@ final class Motor {
             guard self.zustand != "beendet" else { return }
             self.zustand = "beendet"
             self.meldung = "Gesang wurde beendet."
-            self.warteschlange.asyncAfter(deadline: .now() + 1.2) { self.stoppen(); exit(0) }
+            self.warteschlange.asyncAfter(deadline: .now() + 1.2) {
+                let fassung = self.e
+                self.speicherSchlange.sync { fassung.speichern(einstellungenOrt()) }   // nichts Ungespeichertes verlieren
+                self.stoppen(); exit(0)
+            }
         }
     }
 
@@ -259,7 +269,7 @@ final class Motor {
                 || (n.linien[i].an && !e.linien[i].an && !geplant[i])
         }
         e = n
-        if speichern { e.speichern(einstellungenOrt()) }
+        if speichern { spaeterSpeichern() }
         if wegNeu && !ohneGeraet {
             versuchen()
             return
@@ -270,6 +280,17 @@ final class Motor {
         if uebergeben.count > 4 { uebergeben.removeFirst() }
         os_unfair_lock_unlock(&sperre)
         if !tonLaeuft { for i in 0..<LINIEN { linien[i].anwenden(n.linien[i]) } }   // ohne Ton-Faden: direkt
+    }
+
+    /// Die neueste Fassung nach 0,5 s im Hintergrund schreiben (EQ ziehen = ein Schreiben statt vieler).
+    func spaeterSpeichern() {
+        guard !speichernGeplant else { return }
+        speichernGeplant = true
+        warteschlange.asyncAfter(deadline: .now() + 0.5) {
+            self.speichernGeplant = false
+            let fassung = self.e
+            self.speicherSchlange.async { fassung.speichern(einstellungenOrt()) }
+        }
     }
 
     func erneutVersuchen(_ linie: Int) {

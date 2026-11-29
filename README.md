@@ -241,8 +241,11 @@ Gesang lasse sich nicht öffnen: Systemeinstellungen → Datenschutz & Sicherhei
    In der Übersicht ein Preset wählen, zum Beispiel „Lead-Gesang Frau“.
 
 **Wenn etwas schiefgeht:**
-- Rechnet ein Teil Unsinn (zum Beispiel der Kompressor), lässt Gesang nur diesen Teil weg (gelbe Meldung).
+- Rechnet ein Teil Unsinn (zum Beispiel der Kompressor), lässt Gesang nur diesen Teil weg (gelbe Meldung mit Grund).
   „Erneut versuchen“ schaltet ihn wieder ein.
+- Kommt auf einem Kanal vom X32 gar nichts an (ganz still), steht dort „Am X32 Routing → Card Out prüfen“.
+  Übersteuert ein Eingang schon am X32, steht dort „Gain zurückdrehen“.
+- Fehlt die Mikrofon-Erlaubnis, zeigt Gesang ein rotes Banner mit dem Weg in die Systemeinstellungen.
 - Geht eine ganze Linie kaputt, läuft sie **CLEAN** weiter: unbearbeitet, nur mit Schutz-Limiter (rote Meldung).
 - Antwortet Gesang nicht mehr oder fehlt das X32, zeigen das Gesang-Fenster und die Lichtsteuerung (Mac und iPad)
   ein großes rotes Banner. Dann am Pult die Rückweg-Kanäle stumm und die Clean-Kanäle an.
@@ -255,9 +258,16 @@ Ampel „Gesang ✓“, am Mac der Reiter Gesang, am iPad die Ampel antippen. Ei
 **Zuhause ausprobieren:** Eine Aufnahme (zum Beispiel ein Sprachmemo) ins Gesang-Fenster ziehen und vorher/nachher
 anhören.
 
+**Vor dem Konzert:** Gesang-Fenster → Setup → „Check vor dem Konzert“. Dort steht mit Häkchen, ob das Gerät läuft,
+die Erlaubnis da ist, auf jeder Linie Ton ankommt und der Clean-Kanal eingetragen ist. Der Konzert-Check der
+Lichtsteuerung zeigt dieselben Probleme.
+
 **Gut zu wissen:**
-- **Verzögerung:** rechnerisch etwa 5–8 ms (das ist wie 2 m weiter weg von der Box). Mit Tonhöhen-Korrektur kommen
-  bis zu 20 ms dazu.
+- **Verzögerung:** Gesang selbst 4,2 ms bei Puffer 64 (gemessen mit einem virtuellen 16-Kanal-Gerät), dazu der Weg
+  über USB zum X32 und zurück – zusammen etwa wie 2 m weiter weg von der Box. Mit Tonhöhen-Korrektur kommen bis zu
+  20 ms dazu.
+- **Was den Ton kurz unterbricht:** Eingang, Rückweg, Gerät oder Puffer ändern (alle Gesang-Kanäle einen Moment
+  still). Kanal an/aus, Stumm, Clean, Effekte aus, EQ und Presets unterbrechen nichts und knacken nicht.
 - **Updates:** Solange Gesang läuft, installiert die Lichtsteuerung kein Update. Gesang wird mit aktualisiert.
   Nach einem Update fragt macOS vielleicht noch einmal nach dem Mikrofon.
 - **Windows:** Gesang gibt es nur auf dem Mac.

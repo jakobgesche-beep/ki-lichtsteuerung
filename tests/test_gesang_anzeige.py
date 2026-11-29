@@ -84,7 +84,7 @@ def test_gesang_weg_gibt_rotes_banner(gesang_server):
     adresse, _ = gesang_server
     g = Gesang(adresse)
     g.holen()
-    g.zeit -= 3.0                                     # seit 3 Sekunden keine Antwort mehr
+    g.zeit -= 4.0                                     # seit 4 Sekunden keine Antwort mehr
     z = g.zustand()
     assert not z["laeuft"] and z["weg"] and z["banner_art"] == "rot" and "CLEAN-KANÄLE" in z["banner"]
     assert g.check_punkt()[0] == "problem"
@@ -156,7 +156,7 @@ def test_mac_seite_ipad_konzertcheck_und_update_sperre(show, gesang_server):
     punkte = [p for p in konzertcheck.pruefen(show) if p["thema"] == "Gesang"]
     assert punkte and punkte[0]["stufe"] == "ok"
 
-    show.gesang.zeit -= 3.0                           # Gesang antwortet nicht mehr
+    show.gesang.zeit -= 4.0                           # Gesang antwortet nicht mehr
     ipad = tablet._gesang(show)
     assert ipad["weg"] and ipad["banner_art"] == "rot"
 

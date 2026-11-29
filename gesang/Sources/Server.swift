@@ -446,7 +446,7 @@ final class Server {
                 let messung = try dateiBearbeiten(ein: vorher, aus: nachher, linie: linie)
                 antwort = .json(["id": id, "vorher": "/api/datei/\(id)/vorher", "nachher": "/api/datei/\(id)/nachher", "messung": messung])
             } catch {
-                try? FileManager.default.removeItem(at: vorher)
+                try? FileManager.default.removeItem(at: vorher); try? FileManager.default.removeItem(at: nachher)
                 antwort = .fehler("Die Datei ließ sich nicht lesen (\(error.localizedDescription)). Geht: WAV, M4A (Sprachmemo), AIFF, MP3.")
             }
             guard let self = self else { return }

@@ -31,6 +31,20 @@ def anfrage(pfad, daten=None, kopf=None, host="127.0.0.1"):
         return f.code, json.loads(f.read() or b"{}")
 
 
+def gespeichert(ordner, bedingung=lambda e: True, sekunden=3.0):
+    """Gesang schreibt die Einstellungen gebündelt nach ~0,5 s im Hintergrund – so lange warten."""
+    ende = time.monotonic() + sekunden
+    while True:
+        try:
+            e = json.loads((ordner / "einstellungen.json").read_text())
+            if bedingung(e) or time.monotonic() > ende:
+                return e
+        except (OSError, ValueError):
+            if time.monotonic() > ende:
+                raise
+        time.sleep(0.1)
+
+
 @pytest.fixture(scope="module")
 def motor(tmp_path_factory):
     quellen = list((PROJEKT / "gesang" / "Sources").glob("*.swift"))
@@ -62,8 +76,8 @@ def test_setzen_und_gespeichert(motor):
     assert status == 200
     l = a["einstellungen"]["linien"][0]
     assert l["name"] == "Lead" and l["eingang"] == 7 and l["komp_schwelle_db"] == -60       # begrenzt, nie kaputt
-    gespeichert = json.loads((motor / "einstellungen.json").read_text())
-    assert gespeichert["linien"][0]["clean_kanal"] == "Kanal 7"
+    e = gespeichert(motor, lambda e: e["linien"][0]["clean_kanal"] == "Kanal 7")
+    assert e["linien"][0]["clean_kanal"] == "Kanal 7"
     assert anfrage("/api/setzen", {"quatsch": 1})[0] == 400
 
 
@@ -126,9 +140,9 @@ def test_handy_koppeln_nur_mit_pin(motor):
     assert anfrage("/api/koppeln", {"pin": fenster["pin"]}, host=ip)[0] == 403
     # Handy darf keine Kopplungen verwalten und „Handy-Zugriff“ nicht ändern
     assert anfrage("/api/koppeln/entfernen", {"alle": True}, host=ip, kopf={"X-Gesang-Token": k["token"]})[0] == 403
-    gespeichert = json.loads((motor / "einstellungen.json").read_text())
-    assert gespeichert["gekoppelt"][0]["name"] == "Handy Test" and len(gespeichert["gekoppelt"][0]["hash"]) == 64
-    assert k["token"] not in json.dumps(gespeichert)                       # nur der Fingerabdruck liegt auf der Platte
+    e = gespeichert(motor, lambda e: e.get("gekoppelt"))
+    assert e["gekoppelt"][0]["name"] == "Handy Test" and len(e["gekoppelt"][0]["hash"]) == 64
+    assert k["token"] not in json.dumps(e)                                 # nur der Fingerabdruck liegt auf der Platte
     assert "gekoppelt" not in json.dumps(anfrage("/api/einstellungen")[1])  # und geht nie an eine Oberfläche
 
 
