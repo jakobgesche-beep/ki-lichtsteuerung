@@ -90,6 +90,51 @@ def vergleich(kabel, gesang, versatz, stueck=120):
     return db(k.reshape(-1, stueck)[sauber].ravel()), db(g.reshape(-1, stueck)[sauber].ravel()), nur_gesang
 
 
+class Motor:
+    def __init__(self, gesang, geraet):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.port = s.getsockname()[1]
+        s.close()
+        self.daten = Path(tempfile.mkdtemp(prefix="gesang-echt-"))
+        linien = [{"name": n, "an": True, "eingang": e, "ausgang": a, "clean_kanal": f"Kanal {e}"}
+                  for n, e, a in [("Neutral", 1, 9), ("Lead", 2, 10), ("Leiser", 3, 11), ("Impuls", 4, 12)]]
+        (self.daten / "einstellungen.json").write_text(json.dumps({"geraet": geraet, "puffer": 64, "linien": linien}))
+        umgebung = {**os.environ, "GESANG_PORT": str(self.port), "GESANG_DATEN": str(self.daten)}
+        self.log = open(self.daten / "motor.log", "w")
+        self.p = subprocess.Popen([str(gesang), "--motor"], env=umgebung, stdout=self.log, stderr=subprocess.STDOUT)
+
+    def stand(self):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/stand", timeout=3) as a:
+            return json.load(a)
+
+    def post(self, pfad, daten):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{pfad}", data=json.dumps(daten).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as a:
+            return json.load(a)
+
+    def warten(self, bedingung, sekunden):
+        ende = time.monotonic() + sekunden
+        s = None
+        while time.monotonic() < ende:
+            try:
+                s = self.stand()
+                if bedingung(s):
+                    return s
+            except OSError:
+                pass
+            time.sleep(0.2)
+        return s
+
+    def ende(self):
+        self.p.terminate()
+        try:
+            self.p.wait(5)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+
+
 def messsignal(rate, sekunden=3.0):
     """16 Kanäle: 1 = 1 kHz −20 dBFS, 2 = Stimme 220 Hz, 3 = Rauschen −24 dBFS, 4 = Impulse alle 0,5 s, Rest still."""
     n = int(rate * sekunden)
