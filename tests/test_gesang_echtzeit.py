@@ -231,3 +231,54 @@ def test_einschalten_auf_belegtem_rueckweg_startet_neu_mit_hinweis(sim):
     sim.linie(1, an=True)                                       # jetzt doch an: Neustart, Hinweis doppelter Rückweg
     s = sim.warten_bis(lambda s: "denselben Rückweg" in s["banner"], 3)
     assert "denselben Rückweg (USB 9)" in s["banner"] and s["zustand"] == "laeuft"
+
+
+def test_sicherheitsmodus_alles_clean_bis_normal_weiter(gesang, tmp_path):
+    """Nach mehreren Abstürzen startet der Wächter den Motor mit GESANG_SICHER=1: alle Kanäle CLEAN, Einstellungen
+    bleiben gespeichert; „Normal weiterarbeiten“ schaltet zurück, ohne Neustart."""
+    (tmp_path / "einstellungen.json").write_text(json.dumps(
+        {"linien": [{"an": True, "name": "Lead", "eingang": 1, "ausgang": 9, "preset": "Lead-Gesang Frau", "komp_an": True}]}))
+    alt = os.environ.get("GESANG_SICHER")
+    os.environ["GESANG_SICHER"] = "1"
+    try:
+        s = Sim(gesang, tmp_path)
+    finally:
+        if alt is None:
+            os.environ.pop("GESANG_SICHER", None)
+        else:
+            os.environ["GESANG_SICHER"] = alt
+    try:
+        st = s.warten_bis(lambda st: st["linien"][0]["zustand"] == "clean", 3)
+        assert st["sicher"] is True and st["linien"][0]["zustand"] == "clean"
+        assert st["banner_art"] == "gelb" and "SICHERHEITSMODUS" in st["banner"]
+        starts = st["ton_starts"]
+        s.post("/api/sicher_aus", {})
+        st = s.warten_bis(lambda st: st["linien"][0]["zustand"] == "ok", 3)
+        assert st["sicher"] is False and st["linien"][0]["zustand"] == "ok" and st["ton_starts"] == starts
+        gespeichert = json.loads((tmp_path / "einstellungen.json").read_text())
+        assert gespeichert["linien"][0].get("clean", False) is False   # die gespeicherten Einstellungen blieben unberührt
+    finally:
+        s.ende()
+
+
+def test_protokoll_ueber_neustarts(gesang, tmp_path):
+    """Starts, Zustand, ausgelassene Stationen und das Ende stehen in protokoll.txt – auch nach einem Absturz."""
+    s = Sim(gesang, tmp_path)
+    try:
+        s.linie(0, an=True)
+        s.post("/api/preset", {"linie": 0, "name": "Lead-Gesang Frau"})
+        s.post("/api/test_fehler", {"linie": 0, "station": "komp"})
+        time.sleep(1.2)
+    finally:
+        s.ende()                                                     # SIGKILL wie ein Absturz
+    s = Sim(gesang, tmp_path)
+    try:
+        time.sleep(0.8)
+        with urllib.request.urlopen(f"http://127.0.0.1:{s.port}/api/protokoll", timeout=3) as a:
+            zeilen = json.load(a)["zeilen"]
+        text = "\n".join(zeilen)
+        assert text.count("[Motor] Start v") == 2 and "mit Simulation" in text
+        assert "Zustand: laeuft" in text
+        assert "Station ausgelassen – Kompressor (rechnete Unsinn)" in text
+    finally:
+        s.ende()

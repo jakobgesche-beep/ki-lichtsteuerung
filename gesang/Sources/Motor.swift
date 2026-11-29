@@ -54,8 +54,8 @@ final class Motor {
     var mikrofonTakt = 0
     var tick = 0.0
     var neustarts = 0
-    var tonStarts = 0
-    var geraetWarDa = false                             // lief der Ton seit dem Start schon einmal? (sonst: X32 nie angesteckt)                                   // wie oft der Ton-Weg gestartet wurde (auch wegen Einstellungen)
+    var tonStarts = 0                                   // wie oft der Ton-Weg gestartet wurde (auch wegen Einstellungen)
+    var geraetWarDa = false                             // lief der Ton seit dem Start schon einmal? (sonst: X32 nie angesteckt)
     var warnungen: [String] = []
     var ohneGeraet = false
     var simulieren = false                              // nur für Tests: Gerät ohne Hardware (Simulation.swift)
@@ -64,6 +64,22 @@ final class Motor {
     let startZeit = Date()
     /// So oft hat der Wächter den Motor schon neu gestartet (kommt beim Start mit)
     let waechterNeustarts = Int(ProcessInfo.processInfo.environment["GESANG_NEUSTARTS"] ?? "") ?? 0
+    /// Sicherheitsmodus: Der Wächter hat den Motor 3× in einer Minute abstürzen sehen. Dann laufen alle Linien CLEAN
+    /// (unbearbeitet), bis jemand „Normal weiterarbeiten“ drückt. Die Einstellungen bleiben unverändert gespeichert.
+    var sicher = ProcessInfo.processInfo.environment["GESANG_SICHER"] == "1"
+    // Für das Protokoll: was zuletzt gemeldet wurde (nur Änderungen kommen hinein)
+    var protokollZustand = ""
+    var protokollMikrofon = ""
+    var protokollFehler = [Int](repeating: 0, count: LINIEN)
+    var protokollClean = [Bool](repeating: false, count: LINIEN)
+
+    /// Die Fassung der Einstellungen, mit der der Ton wirklich rechnet (im Sicherheitsmodus alles CLEAN).
+    func tonFassung(_ x: Einstellungen) -> Einstellungen {
+        guard sicher else { return x }
+        var y = x
+        for i in 0..<LINIEN { y.linien[i].clean = true }
+        return y
+    }
 
     init() {
         puffer = (0..<LINIEN).map { _ in
@@ -96,6 +112,10 @@ final class Motor {
         // Die 4 Ketten gibt es immer – auch wenn das X32 (noch) fehlt. Sonst stürzte jede Einstellung ohne X32 ab
         // (gefunden 29.11. beim Nutzer zuhause: 25 Abstürze, keine Einstellung wurde gespeichert).
         linienAnlegen(rate: 48000)
+        protokollieren("Start v\(GESANG_VERSION)" + (waechterNeustarts > 0 ? " (Neustart Nr. \(waechterNeustarts) seit dem Öffnen)" : "")
+                       + (sicher ? " im SICHERHEITSMODUS (alle Kanäle CLEAN)" : "") + (ohneGeraet ? " ohne Gerät" : "")
+                       + (simulieren ? " mit Simulation" : ""))
+        if sicher { warnen("Sicherheitsmodus: Der Ton-Motor ist mehrmals abgestürzt. Alle Kanäle laufen unbearbeitet (CLEAN).") }
         if waechterNeustarts > 0 { warnen("Ton-Motor wurde neu gestartet (\(waechterNeustarts). Mal seit dem Öffnen)") }
         warteschlange.async {
             self.versuchen()
@@ -153,8 +173,9 @@ final class Motor {
         if linien.isEmpty || linien[0].rate != rate {
             linien = (0..<LINIEN).map { LinienKette(rate: rate, nummer: $0) }
         }
-        for i in 0..<LINIEN { linien[i].anwenden(e.linien[i]) }
-        uebergeben = [e]
+        let t = tonFassung(e)
+        for i in 0..<LINIEN { linien[i].anwenden(t.linien[i]) }
+        uebergeben = [t]
     }
 
     /// Kanal-Zuordnung für den Start: setzt `geplant` und gibt die Ausgangs-Karte zurück (Gerätekanal → Linie).
@@ -242,6 +263,8 @@ final class Motor {
             self.warteschlange.asyncAfter(deadline: .now() + 1.2) {
                 let fassung = self.e
                 self.speicherSchlange.sync { fassung.speichern(einstellungenOrt()) }   // nichts Ungespeichertes verlieren
+                protokollieren("Beendet (absichtlich)")
+                protokollFertig()
                 self.stoppen(); exit(0)
             }
         }
@@ -285,11 +308,12 @@ final class Motor {
             return
         }
         os_unfair_lock_lock(&sperre)
-        wartend = n
-        uebergeben.append(n)
+        let t = tonFassung(n)
+        wartend = t
+        uebergeben.append(t)
         if uebergeben.count > 4 { uebergeben.removeFirst() }
         os_unfair_lock_unlock(&sperre)
-        if !tonLaeuft && linien.count == LINIEN { for i in 0..<LINIEN { linien[i].anwenden(n.linien[i]) } }   // ohne Ton-Faden: direkt
+        if !tonLaeuft && linien.count == LINIEN { for i in 0..<LINIEN { linien[i].anwenden(t.linien[i]) } }   // ohne Ton-Faden: direkt
     }
 
     /// Die neueste Fassung nach 0,5 s im Hintergrund schreiben (EQ ziehen = ein Schreiben statt vieler).
@@ -303,6 +327,14 @@ final class Motor {
         }
     }
 
+    /// „Normal weiterarbeiten“: Sicherheitsmodus aus, die gespeicherten Einstellungen gelten wieder (ohne Neustart).
+    func sicherheitsmodusBeenden() {
+        guard sicher else { return }
+        sicher = false
+        protokollieren("Sicherheitsmodus von Hand beendet")
+        setzen(e, speichern: false)
+    }
+
     func erneutVersuchen(_ linie: Int) {
         guard (0..<LINIEN).contains(linie) else { return }
         if !tonLaeuft { if linien.count == LINIEN { linien[linie].erneutVersuchen() }; return }
@@ -313,7 +345,33 @@ final class Motor {
 
     // MARK: Wachhund (Steuer-Thread, alle 0,5 s)
 
+    /// Was sich seit dem letzten Mal geändert hat, ins Protokoll (Zustand, Erlaubnis, ausgelassene Stationen, CLEAN).
+    func protokollNachfuehren() {
+        let z = zustand + (meldung.isEmpty ? "" : " – \(meldung)")
+        if z != protokollZustand { protokollieren("Zustand: \(z)"); protokollZustand = z }
+        if mikrofon != protokollMikrofon && mikrofon != "unbekannt" {
+            protokollieren("Mikrofon-Erlaubnis: \(mikrofon)"); protokollMikrofon = mikrofon
+        }
+        guard linien.count == LINIEN else { return }
+        for i in 0..<LINIEN {
+            let k = linien[i]
+            if k.fehlerGesamt > protokollFehler[i] {
+                var weg: [String] = []
+                for s in Station.alle where k.ausgelassen[s.rawValue] {
+                    weg.append("\(s.name) (\(LinienKette.gruende[min(Int(k.grund[s.rawValue]), LinienKette.gruende.count - 1)]))")
+                }
+                protokollieren("\(e.linien[i].name): Station ausgelassen – \(weg.joined(separator: ", "))")
+                protokollFehler[i] = k.fehlerGesamt
+            }
+            if k.cleanWegenFehler != protokollClean[i] {
+                protokollieren("\(e.linien[i].name): " + (k.cleanWegenFehler ? "läuft CLEAN wegen Fehlern" : "wieder bearbeitet"))
+                protokollClean[i] = k.cleanWegenFehler
+            }
+        }
+    }
+
     func wachen() {
+        defer { protokollNachfuehren() }
         switch zustand {
         case "laeuft":
             if rueckrufe == rueckrufeVorher {
@@ -396,6 +454,7 @@ final class Motor {
     }
 
     func warnen(_ text: String) {
+        protokollieren(text)
         let zeit = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         warnungen.append("\(zeit) \(text)")
         if warnungen.count > 20 { warnungen.removeFirst() }
@@ -478,7 +537,7 @@ final class Motor {
     func stand() -> [String: Any] {
         var liste: [[String: Any]] = []
         for i in 0..<LINIEN {
-            let l = e.linien[i]
+            let l = tonFassung(e).linien[i]
             var d = linien.count == LINIEN ? linien[i].stand(l) : ["zustand": "aus"]
             if !geplant[i] && l.an && zustand == "laeuft" { d["zustand"] = "kanal_fehlt" }
             // 3 s lang exakt 0 am Eingang: Vom X32 kommt auf diesem USB-Kanal nichts an (nicht geroutet, kein Zugriff)
@@ -502,6 +561,10 @@ final class Motor {
         } else if mikrofon == "verweigert" && !aktiveNamen.isEmpty {
             banner = "GESANG DARF DEN TON VOM X32 NICHT LESEN – Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → „Gesang“ einschalten. Bis dahin am Pult die Clean-Kanäle nehmen."
             bannerArt = "rot"
+        } else if sicher {
+            banner = "SICHERHEITSMODUS: Der Ton-Motor ist mehrmals abgestürzt. Alle Kanäle laufen unbearbeitet (CLEAN) – "
+                + "der Ton kommt an. Setup → „Normal weiterarbeiten“, wenn alles ruhig ist."
+            bannerArt = "gelb"
         } else if let kaputt = liste.first(where: { ($0["zustand"] as? String) == "clean_fehler" }) {
             let name = kaputt["name"] as? String ?? ""
             let ck = kaputt["clean_kanal"] as? String ?? ""
@@ -533,7 +596,7 @@ final class Motor {
             "version": GESANG_VERSION, "zustand": zustand, "meldung": meldung, "geraet": geraet?.name ?? e.geraet,
             "rate": rate, "puffer": e.puffer, "linien": liste, "banner": banner, "banner_art": bannerArt,
             "rechenzeit": (rechenzeitMax * 1000).rounded() / 1000, "lesefehler": lesefehler, "neustarts": neustarts,
-            "ton_starts": tonStarts,
+            "ton_starts": tonStarts, "sicher": sicher,
             "warnungen": warnungen, "handy_an": e.handy_an, "gekoppelt": e.gekoppelt.count, "mikrofon": mikrofon,
         ].merging(sim?.stand() ?? [:]) { a, _ in a }
     }

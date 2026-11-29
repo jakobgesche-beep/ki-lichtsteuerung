@@ -16,6 +16,7 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
     var beendet = false
     var pruefUhr: Timer?
     var fehlPings = 0
+    var absturzZeiten: [Date] = []                      // wann der Motor zuletzt unerwartet beendet wurde
     var aktivitaet: NSObjectProtocol?
     let adresse = URL(string: "http://127.0.0.1:\(GESANG_PORT)/")!
 
@@ -82,29 +83,40 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
         }.resume()
     }
 
-    func motorSicherstellen() {
+    func motorSicherstellen(sicher: Bool = false) {
         ping { [weak self] laeuft in
             guard let self = self, !laeuft, self.motor == nil, !self.beendet else { return }
-            self.motorStarten()
+            self.motorStarten(sicher: sicher)
         }
     }
 
-    func motorStarten() {
+    func motorStarten(sicher: Bool = false) {
         guard let programm = Bundle.main.executableURL else { return }
         let p = Process()
         p.executableURL = programm
         p.arguments = ["--motor"]
         var umgebung = ProcessInfo.processInfo.environment
         umgebung["GESANG_NEUSTARTS"] = String(neustarts)
+        if sicher { umgebung["GESANG_SICHER"] = "1" } else { umgebung.removeValue(forKey: "GESANG_SICHER") }
         p.environment = umgebung
         p.terminationHandler = { [weak self] beendeterProzess in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 if self.motor === beendeterProzess { self.motor = nil }
+                let code = beendeterProzess.terminationStatus
+                let signal = beendeterProzess.terminationReason == .uncaughtSignal
+                protokollieren("Ton-Motor beendet (" + (signal ? "Signal \(code)" : "Code \(code)") + ")", wer: "Wächter")
                 if self.beendet { return }
-                if beendeterProzess.terminationStatus == 5 { return }       // es läuft schon einer (Port belegt)
+                if !signal && code == 5 { return }                     // es läuft schon einer (Port belegt)
+                // Absturz-Schutz: 3 unerwartete Enden in 60 s → Sicherheitsmodus (alle Kanäle CLEAN); ab 5 mit
+                // Pause, damit ein Fehler, der sofort wieder kommt, nicht den Mac auslastet
+                if signal || code != 0 { self.absturzZeiten.append(Date()) }
+                self.absturzZeiten = self.absturzZeiten.filter { Date().timeIntervalSince($0) < 60 }
+                let sicher = self.absturzZeiten.count >= 3
+                let pause = self.absturzZeiten.count >= 5 ? 5.0 : 0.3
+                if sicher { protokollieren("\(self.absturzZeiten.count) Abstürze in 60 s: Start im Sicherheitsmodus", wer: "Wächter") }
                 self.neustarts += 1
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.motorSicherstellen() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + pause) { self.motorSicherstellen(sicher: sicher) }
             }
         }
         do { try p.run(); motor = p } catch { NSLog("Gesang: Motor startet nicht: \(error)") }
@@ -122,7 +134,11 @@ final class Waechter: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKU
             // auf SIGTERM nicht), der Wächter startet ihn neu. Nicht schneller: Bei viel Last auf dem Mac kann eine
             // Antwort länger dauern, und ein Neustart wäre dann selbst eine Ton-Lücke. (Ein abgestürzter Motor wird
             // sofort neu gestartet – das meldet terminationHandler.)
-            if self.fehlPings >= 5, let m = self.motor { self.fehlPings = 0; kill(m.processIdentifier, SIGKILL) }
+            if self.fehlPings >= 5, let m = self.motor {
+                self.fehlPings = 0
+                protokollieren("Ton-Motor antwortet seit 5 s nicht: hart beendet, startet neu", wer: "Wächter")
+                kill(m.processIdentifier, SIGKILL)
+            }
         }
     }
 

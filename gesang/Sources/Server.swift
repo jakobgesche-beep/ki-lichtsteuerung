@@ -308,6 +308,11 @@ final class Server {
         case ("POST", "/api/datei"):
             probeBearbeiten(a, fertig: spaeter)
             return nil
+        case ("POST", "/api/sicher_aus"):
+            m.sicherheitsmodusBeenden()
+            return .json(m.stand())
+        case ("GET", "/api/protokoll"):
+            return .json(["zeilen": protokollLesen(zeilen: Int(a.abfrage["zeilen"] ?? "") ?? 200)])
         case ("POST", "/api/beenden"):
             guard a.lokal else { return .fehler("Nur am Mac.", status: 403) }
             m.absichtlichBeenden()

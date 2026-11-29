@@ -62,6 +62,7 @@ function einstUebernehmen(neu, gerade) {
   Object.assign(einst, { geraet: neu.geraet, puffer: neu.puffer, handy_an: neu.handy_an });
 }
 function meldenFehler(f) { const z = $("#zustand"); if (z) { z.textContent = f.message; z.className = "chip rot"; } }
+function meldenOk(text) { const z = $("#zustand"); if (z) { z.textContent = text; z.className = "chip gruen"; } }
 
 // --- Kopf, Banner, Reiter --------------------------------------------------------------------------------
 function reiterBauen() {
@@ -583,7 +584,18 @@ function setup(wurzel) {
   }
   kopplungZeigen();
 
-  const warnungen = el("ul.leise.klein");
+  const warnungen = el("ul.leise.klein.protokoll");
+  // Sicherheitsmodus (nach mehreren Abstürzen): alles läuft CLEAN, bis man hier normal weiterarbeitet
+  const sicherFeld = el("section.fenster", { hidden: true }, el("header", {}, "Sicherheitsmodus"), el("div.inhalt", {},
+    el("p", {}, "Der Ton-Motor ist mehrmals kurz hintereinander abgestürzt. Damit der Ton sicher ankommt, laufen alle Kanäle unbearbeitet (CLEAN). Deine Einstellungen sind gespeichert."),
+    el("button.haupt", { onclick: () => api("/api/sicher_aus", {}).then(() => meldenOk("Normal weiter – die Einstellungen gelten wieder.")).catch(meldenFehler) }, "Normal weiterarbeiten")));
+  let protokollZeit = 0;
+  async function protokollLaden() {
+    try {
+      const p = await api("/api/protokoll?zeilen=60");
+      warnungen.replaceChildren(...(p.zeilen.length ? p.zeilen.slice().reverse().map((t) => el("li", {}, t)) : [el("li", {}, "keine")]));
+    } catch {}
+  }
   // Check vor dem Konzert: alles, was Gesang selbst prüfen kann, als Liste mit Häkchen (nur Anzeige)
   const check = el("ul.check");
   let checkVorher = "";
@@ -631,14 +643,12 @@ function setup(wurzel) {
       el("p.klein.gelb-text", {}, "Achtung: Eingang, Rückweg, Gerät oder Puffer ändern startet den Ton kurz neu – alle Gesang-Kanäle sind dann einen Moment still. Kanal an/aus, „Stumm“, „Clean“, „Effekte aus“, EQ und Presets unterbrechen nichts."),
       el("p.leise.klein", {}, "Am X32: Routing → Card Out 1–8 = „Local 1–8“ legt die Mikros 1–8 auf USB 1–8. Rückweg: Routing → Inputs 25–32 = „Card 9–16“, dann kommt USB 9 auf Kanal 25 an (USB 10 auf 26 …). Den Original-Kanal stumm direkt daneben legen: Das ist der Clean-Kanal für den Notfall."))),
     el("section.fenster", {}, el("header", {}, "Handy / iPad"), el("div.inhalt", {}, kopplung)),
-    el("section.fenster", {}, el("header", {}, "Meldungen"), el("div.inhalt", {}, warnungen)));
+    el("section.fenster", {}, el("header", {}, "Meldungen (Protokoll, auch frühere Starts)"), el("div.inhalt", {}, warnungen)));
+  wurzel.prepend(sicherFeld);
   return () => {
     checkZeigen();
-    const w = stand?.warnungen || [];
-    if (warnungen.dataset.n !== String(w.length)) {
-      warnungen.dataset.n = String(w.length);
-      warnungen.replaceChildren(...(w.length ? w.slice().reverse().map((t) => el("li", {}, t)) : [el("li", {}, "keine")]));
-    }
+    sicherFeld.hidden = !stand?.sicher;
+    if (Date.now() - protokollZeit > 3000) { protokollZeit = Date.now(); protokollLaden(); }
   };
 }
 
