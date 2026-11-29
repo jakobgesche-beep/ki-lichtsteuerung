@@ -43,6 +43,14 @@ final class Motor {
     var rueckrufeVorher: UInt64 = 0
     var stillSeit = 0.0
     var knapp: UInt64 = 0
+    // Ton-Aussetzer, wie Core Audio sie meldet (kAudioDeviceProcessorOverload: ein Ton-Block kam zu spät). Nur gezählt
+    // und angezeigt – damit man am Pult eine Zahl hat statt nur Hinhören. Läuft in der Steuer-Warteschlange.
+    var aussetzer = 0
+    var aussetzerZeiten: [Date] = []
+    var aussetzerGemeldet = 0
+    var aussetzerMeldungZeit = Date.distantPast
+    var aussetzerHorcher: AudioObjectPropertyListenerBlock?
+    var aussetzerGeraet = AudioDeviceID(0)
     var knappVorher: UInt64 = 0
     var lesefehler: UInt64 = 0
     var rechenzeitMax = 0.0
@@ -251,6 +259,16 @@ final class Motor {
         anlauf = Int(0.5 * rate) / max(1, e.puffer); rechenzeitMax = 0
         try pruefe(AudioUnitInitialize(u), "Starten vorbereiten")
         try pruefe(AudioOutputUnitStart(u), "Starten")
+        var ueber = AudioObjectPropertyAddress(mSelector: kAudioDeviceProcessorOverload, mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        let horcher: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self = self else { return }
+            self.aussetzer += 1
+            self.aussetzerZeiten.append(Date())
+        }
+        if AudioObjectAddPropertyListenerBlock(g.id, &ueber, warteschlange, horcher) == noErr {
+            aussetzerHorcher = horcher; aussetzerGeraet = g.id
+        }
     }
 
     /// Absichtlich beenden (⌘Q im Fenster, /api/beenden oder SIGTERM): 1,2 s lang „beendet“ melden. Die Lichtsteuerung
@@ -276,6 +294,12 @@ final class Motor {
     func stoppen() {
         sim?.stoppen()                                  // wartet, bis der Simulations-Faden fertig ist
         sim = nil
+        if let h = aussetzerHorcher {
+            var ueber = AudioObjectPropertyAddress(mSelector: kAudioDeviceProcessorOverload, mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+            AudioObjectRemovePropertyListenerBlock(aussetzerGeraet, &ueber, warteschlange, h)
+            aussetzerHorcher = nil
+        }
         if let u = unit {
             AudioOutputUnitStop(u)
             AudioUnitUninitialize(u)
@@ -372,6 +396,13 @@ final class Motor {
 
     func wachen() {
         defer { protokollNachfuehren() }
+        if let alt = aussetzerZeiten.first, Date().timeIntervalSince(alt) > 600 {
+            aussetzerZeiten.removeAll { Date().timeIntervalSince($0) > 600 }
+        }
+        if aussetzer > aussetzerGemeldet && Date().timeIntervalSince(aussetzerMeldungZeit) > 10 {
+            protokollieren("Ton-Aussetzer: Core Audio meldet \(aussetzer - aussetzerGemeldet)× Überlast (seit Start \(aussetzer))")
+            aussetzerGemeldet = aussetzer; aussetzerMeldungZeit = Date()
+        }
         switch zustand {
         case "laeuft":
             if rueckrufe == rueckrufeVorher {
@@ -596,6 +627,7 @@ final class Motor {
             "version": GESANG_VERSION, "zustand": zustand, "meldung": meldung, "geraet": geraet?.name ?? e.geraet,
             "rate": rate, "puffer": e.puffer, "linien": liste, "banner": banner, "banner_art": bannerArt,
             "rechenzeit": (rechenzeitMax * 1000).rounded() / 1000, "lesefehler": lesefehler, "neustarts": neustarts,
+            "aussetzer": aussetzer, "aussetzer_10min": aussetzerZeiten.count,
             "ton_starts": tonStarts, "sicher": sicher,
             "warnungen": warnungen, "handy_an": e.handy_an, "gekoppelt": e.gekoppelt.count, "mikrofon": mikrofon,
         ].merging(sim?.stand() ?? [:]) { a, _ in a }

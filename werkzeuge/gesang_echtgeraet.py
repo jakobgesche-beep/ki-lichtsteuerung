@@ -348,6 +348,7 @@ print(json.dumps({{"bloecke": bloecke[0], "spitze": spitze[0]}}))
         nachmessen(mitlesen_messen, "Lichtsteuerung liest mit")
         ergebnis = messung_2b["ergebnis"]
         nachher = motor.stand()
+        print(f"  (Core Audio meldet Gesang-Überlast: {nachher.get('aussetzer')} seit Start, davor {vorher.get('aussetzer')})", flush=True)
         pruefe(abs(nachher["rate"] - 48000) < 1 and nachher["neustarts"] == vorher["neustarts"]
                and nachher["lesefehler"] == vorher["lesefehler"],
                f"Gesang unbeeindruckt: {nachher['rate']:.0f} Hz, Neustarts {nachher['neustarts'] - vorher['neustarts']}, "

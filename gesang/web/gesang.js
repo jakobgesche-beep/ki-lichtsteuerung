@@ -669,6 +669,11 @@ function setup(wurzel) {
     const punkte = [];
     const punkt = (art, text) => punkte.push([art, text]);
     if (stand.zustand === "laeuft") punkt("ok", `Ton-Gerät „${stand.geraet}“ läuft (${runden(stand.rate / 1000, 1)} kHz, Puffer ${einst.puffer})`);
+    if (stand.zustand === "laeuft") {
+      const n = stand.aussetzer_10min ?? 0;
+      punkt(n ? "warn" : "ok", n ? `Ton-Aussetzer: ${n} in den letzten 10 Minuten (Core Audio meldet Überlast). Andere Programme schließen; knackt es hörbar, Puffer 128.`
+                                  : "Keine Ton-Aussetzer in den letzten 10 Minuten");
+    }
     else punkt("rot", `Ton-Gerät: ${stand.meldung || stand.zustand}`);
     if (stand.mikrofon === "erlaubt") punkt("ok", "Gesang darf den Ton vom X32 lesen");
     else if (stand.mikrofon === "verweigert") punkt("rot", "Erlaubnis fehlt: Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → „Gesang“ einschalten");
