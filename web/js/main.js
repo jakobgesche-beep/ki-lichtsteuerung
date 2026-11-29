@@ -96,7 +96,9 @@ function gesangChip(g) {
   if (!g || (!g.laeuft && !g.weg)) return "";
   if (!g.laeuft) return `<span class="chip warn rot-blink">Gesang weg!</span>`;
   const linien = (g.linien || []).filter((l) => l.an);
-  const schlecht = linien.some((l) => ["clean_fehler", "kanal_fehlt"].includes(l.zustand)) || ["geraet_fehlt", "fehler"].includes(g.zustand);
+  // Stiller Kanal (vom X32 kommt nichts) ist so schlimm wie CLEAN wegen Fehler: Auf dem Rückweg ist nichts zu hören
+  const schlecht = linien.some((l) => ["clean_fehler", "kanal_fehlt"].includes(l.zustand) || l.eingang_still)
+    || ["geraet_fehlt", "fehler"].includes(g.zustand);
   const halb = linien.some((l) => ["ausgelassen", "clean", "bypass", "stumm"].includes(l.zustand));
   return `<span class="chip ${schlecht ? "warn" : halb ? "" : "an"}" title="Gesang-Programm">Gesang ${schlecht ? "!" : halb ? "~" : "✓"}</span>`;
 }

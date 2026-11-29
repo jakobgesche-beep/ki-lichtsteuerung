@@ -16,7 +16,8 @@ export function gesangAmpel(g) {
   if (!g) return null;
   if (!g.laeuft) return ["Gesang weg!", "rot"];
   const an = (g.linien || []).filter((l) => l.an);
-  if (["geraet_fehlt", "fehler"].includes(g.zustand) || an.some((l) => ["clean_fehler", "kanal_fehlt"].includes(l.zustand))) return ["Gesang !", "rot"];
+  // Stiller Kanal (vom X32 kommt nichts) ist so schlimm wie CLEAN wegen Fehler: Auf dem Rückweg ist nichts zu hören
+  if (["geraet_fehlt", "fehler"].includes(g.zustand) || an.some((l) => ["clean_fehler", "kanal_fehlt"].includes(l.zustand) || l.still)) return ["Gesang !", "rot"];
   if (an.some((l) => ["ausgelassen", "clean", "bypass", "stumm"].includes(l.zustand))) return ["Gesang ~", "warn"];
   return ["Gesang ✓", "an"];
 }
