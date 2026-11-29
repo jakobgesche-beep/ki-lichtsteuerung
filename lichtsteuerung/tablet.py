@@ -10,6 +10,9 @@ Ablauf einer Verbindung:
        {"typ": "antwort", "seq": 17, "ok": true} (oder "fehler"). Was erlaubt ist, steht in aktionen.py.
     5. Jede Sekunde {"typ": "ping"}. Kommt 4 s lang nichts, lässt das MacBook alle Tasten los, die dieses iPad
        festhielt (Flash, Weiß voll …). Das Licht selbst läuft immer weiter, auch ohne iPad.
+    6. Halbtote WLAN-Verbindung (das iPad nimmt nichts mehr an, die Verbindung ist aber nicht zu): Jede Sendung hat
+       ein Zeitlimit. Hängt sie, gilt die Verbindung als tot und fliegt aus dem Takt – die anderen iPads merken
+       nichts davon. Das iPad selbst merkt es daran, dass 2,5 s lang nichts kommt, und verbindet sich neu.
 
 Fader-Bewegungen werden zusammengefasst: Kommt ein neuer Wert, bevor der alte verarbeitet ist, zählt nur der neue.
 Befehle laufen der Reihe nach in einem eigenen Faden, damit die Verbindung nie auf die Show-Sperre wartet.
@@ -17,6 +20,7 @@ Befehle laufen der Reihe nach in einem eigenen Faden, damit die Verbindung nie a
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import socket
 import threading
@@ -35,6 +39,7 @@ VOLL_ALLE_S = 5.0
 FEST_PRUEFEN_S = 2.0
 HALLO_S = 3.0
 STILL_S = 4.0             # so lange keine Nachricht: Tasten des iPads loslassen
+SENDEN_S = 0.5            # so lange darf eine Sendung hängen (plus Zeit für große Nachrichten), sonst: Verbindung tot
 INTERNET_S = 30.0
 MAX_CHAT = 30             # so viele Chat-Zeilen gehen ans iPad
 
@@ -169,10 +174,22 @@ class Verbindung:
         self.warteschlange: asyncio.Queue = asyncio.Queue()
         self.fader_neu: dict = {}         # Fader-Nummer -> (Wert, seq): nur der neueste zählt
         self.sperre = asyncio.Lock()      # nie zwei Nachrichten gleichzeitig senden
+        self.tot = False                  # eine Sendung hing: nichts mehr schicken, Verbindung wird beendet
 
     async def senden(self, nachricht: dict) -> None:
-        async with self.sperre:
-            await self.ws.send_json(nachricht)
+        if self.tot:
+            raise ConnectionError("Verbindung zum iPad hängt")
+        text = json.dumps(nachricht, separators=(",", ":"), ensure_ascii=False)
+
+        async def los():
+            async with self.sperre:
+                await self.ws.send_text(text)
+
+        try:
+            await asyncio.wait_for(los(), SENDEN_S + len(text) / 100_000)
+        except asyncio.TimeoutError:
+            self.tot = True
+            raise ConnectionError("Verbindung zum iPad hängt (WLAN halb weg?)") from None
 
     async def zustand_senden(self, teil_stand: dict, voll: bool) -> None:
         teile = {}
@@ -236,6 +253,8 @@ class Hub:
                 await self._empfangen(verbindung)
             finally:
                 arbeiter.cancel()
+        except ConnectionError:
+            pass                                         # Sendung hing schon beim Verbinden: das iPad versucht es neu
         finally:
             self.verbindungen.discard(verbindung)
             await asyncio.to_thread(aktionen.loslassen, self.show, verbindung.sitzung)
@@ -252,6 +271,8 @@ class Hub:
             try:
                 nachricht = await asyncio.wait_for(verbindung.ws.receive_json(), STILL_S)
             except asyncio.TimeoutError:
+                if verbindung.tot:
+                    return                               # Sendung hing: Verbindung beenden (das iPad verbindet neu)
                 if not verbindung.losgelassen:          # iPad schläft oder WLAN weg: Tasten los, Verbindung offen
                     verbindung.losgelassen = True
                     await asyncio.to_thread(aktionen.loslassen, self.show, verbindung.sitzung)
@@ -264,7 +285,10 @@ class Hub:
                 continue
             typ = nachricht.get("typ")
             if typ == "ping":
-                await verbindung.senden({"typ": "pong", "t": nachricht.get("t")})
+                try:
+                    await verbindung.senden({"typ": "pong", "t": nachricht.get("t")})
+                except Exception:
+                    return
             elif typ == "befehl":
                 if nachricht.get("was") == "fader":
                     neu = (nachricht, nachricht.get("seq"))
@@ -332,6 +356,18 @@ class Hub:
             verbindung.fest_kennung = self._fest_kennung
             await verbindung.senden({"typ": "fest", "internet": self.internet, **self._fest})
 
+    async def _an_einen(self, verbindung: Verbindung, teil: dict) -> None:
+        try:
+            await self._fest_senden(verbindung)
+            voll = time.monotonic() - verbindung.voll_zeit > VOLL_ALLE_S
+            await verbindung.zustand_senden(teil, voll)
+        except Exception:
+            if verbindung in self.verbindungen:
+                self.verbindungen.discard(verbindung)
+                if verbindung.tot:
+                    logging.warning("iPad-Pult: „%s“ nimmt nichts mehr an (WLAN?) – Verbindung beendet",
+                                    verbindung.sitzung.name)
+
     def _stand_bauen(self, mit_buehne: bool) -> Optional[dict]:
         if not self.show.sperre.acquire(timeout=0.03):
             return None                                  # Show rechnet gerade lange: diesen Takt auslassen
@@ -360,13 +396,8 @@ class Hub:
                     threading.Thread(target=self._internet_pruefen, name="Internet?", daemon=True).start()
                 teil = await asyncio.to_thread(self._stand_bauen, nummer % BUEHNE_JEDER == 0)
                 if teil is not None:
-                    for verbindung in list(self.verbindungen):
-                        try:
-                            await self._fest_senden(verbindung)
-                            voll = time.monotonic() - verbindung.voll_zeit > VOLL_ALLE_S
-                            await verbindung.zustand_senden(teil, voll)
-                        except Exception:
-                            self.verbindungen.discard(verbindung)
+                    # Alle gleichzeitig: Ein hängendes iPad hält die anderen nicht auf
+                    await asyncio.gather(*(self._an_einen(v, teil) for v in list(self.verbindungen)))
             except Exception:
                 logging.exception("iPad-Takt")
             nummer += 1

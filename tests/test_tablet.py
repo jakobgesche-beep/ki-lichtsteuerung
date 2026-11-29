@@ -238,3 +238,72 @@ def test_adressen_auch_bei_haengender_namensaufloesung_schnell(monkeypatch):
     assert time.monotonic() - start < 1.0
     fernbedienung._namen["faden"].join(5.0)          # kommt die Antwort später, ist sie beim nächsten Mal da
     assert "192.168.50.7" in fernbedienung.lan_adressen()
+
+
+# --- Halbtote WLAN-Verbindung ------------------------------------------------------------------------
+
+class _HaengendesWs:
+    """Wie ein iPad, dessen WLAN halb weg ist: Die Verbindung ist offen, aber nichts geht mehr durch."""
+
+    def __init__(self, haengt: bool):
+        self.haengt = haengt
+        self.texte = []
+
+    async def send_text(self, text):
+        import asyncio
+        if self.haengt:
+            await asyncio.sleep(3600)
+        self.texte.append(text)
+
+    async def send_json(self, nachricht):
+        import json
+        await self.send_text(json.dumps(nachricht))
+
+    async def receive_json(self):
+        import asyncio
+        await asyncio.sleep(3600)
+
+
+def test_haengendes_ipad_haelt_die_anderen_nicht_auf(show, monkeypatch):
+    """Früher wartete der Takt ewig auf ein hängendes iPad – alle anderen bekamen nichts mehr."""
+    import asyncio
+    import json
+    from lichtsteuerung import aktionen, tablet
+    monkeypatch.setattr(tablet, "VOLL_ALLE_S", 0.1)            # damit laufend etwas an jedes iPad geht
+
+    async def ablauf():
+        hub = tablet.Hub(show, show.fernbedienung.kopplung)
+        tot = tablet.Verbindung(_HaengendesWs(True), aktionen.Sitzung(show, "hängt"))
+        gut = tablet.Verbindung(_HaengendesWs(False), aktionen.Sitzung(show, "gut"))
+        hub.verbindungen.update([tot, gut])
+        takt = asyncio.ensure_future(hub._takten())
+        await asyncio.sleep(2.0)
+        hub.verbindungen.clear()
+        takt.cancel()
+        return tot, gut
+
+    tot, gut = asyncio.run(ablauf())
+    assert tot.tot                                             # als tot erkannt …
+    volle = [t for t in gut.ws.texte if json.loads(t).get("voll")]
+    assert len(volle) >= 8, len(volle)                         # … und das andere iPad bekam weiter seinen Stand
+
+
+def test_haengende_verbindung_wird_beendet(show, monkeypatch):
+    import asyncio
+    from lichtsteuerung import aktionen, tablet
+    monkeypatch.setattr(tablet, "STILL_S", 0.2)
+
+    async def ablauf():
+        hub = tablet.Hub(show, show.fernbedienung.kopplung)
+        v = tablet.Verbindung(_HaengendesWs(True), aktionen.Sitzung(show, "hängt"))
+        beginn = time.monotonic()
+        try:
+            await asyncio.wait_for(v.senden({"typ": "pong"}), 3.0)   # früher: wartete ewig
+        except (ConnectionError, asyncio.TimeoutError):
+            pass
+        gedauert = time.monotonic() - beginn
+        await asyncio.wait_for(hub._empfangen(v), 2.0)          # endet von selbst (früher: nie)
+        return v, gedauert
+
+    v, gedauert = asyncio.run(ablauf())
+    assert v.tot and gedauert < 1.0
