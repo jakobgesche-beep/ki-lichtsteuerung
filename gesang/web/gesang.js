@@ -569,7 +569,7 @@ function setup(wurzel) {
       // „+ Kanal danach“ abgeschnitten und nicht erreichbar)
       el("div.tabelle-rahmen", {}, el("table.tabelle", {}, el("tr", {}, el("th", {}, "an"), el("th", {}, "Name"), el("th", {}, "Eingang"),
         el("th", {}, "Rückweg"), el("th", {}, "+ Kanal danach"), el("th", {}, "Clean am Pult")), ...zeilen)),
-      el("p.klein.gelb-text", {}, "Achtung: Kanal an/aus, Eingang, Rückweg, Gerät oder Puffer ändern startet den Ton kurz neu – alle Gesang-Kanäle sind dann einen Moment still. Im Konzert lieber „Stumm“, „Clean“ oder „Effekte aus“ benutzen (die unterbrechen nichts)."),
+      el("p.klein.gelb-text", {}, "Achtung: Eingang, Rückweg, Gerät oder Puffer ändern startet den Ton kurz neu – alle Gesang-Kanäle sind dann einen Moment still. Kanal an/aus, „Stumm“, „Clean“, „Effekte aus“, EQ und Presets unterbrechen nichts."),
       el("p.leise.klein", {}, "Am X32: Routing → Card Out 1–8 = „Local 1–8“ legt die Mikros 1–8 auf USB 1–8. Rückweg: Routing → Inputs 25–32 = „Card 9–16“, dann kommt USB 9 auf Kanal 25 an (USB 10 auf 26 …). Den Original-Kanal stumm direkt daneben legen: Das ist der Clean-Kanal für den Notfall."))),
     el("section.fenster", {}, el("header", {}, "Handy / iPad"), el("div.inhalt", {}, kopplung)),
     el("section.fenster", {}, el("header", {}, "Meldungen"), el("div.inhalt", {}, warnungen)));

@@ -48,6 +48,17 @@ def db(x):
     return 20 * np.log10(np.sqrt(np.mean(np.square(x.astype(np.float64)))) + 1e-12)
 
 
+def pegel(x, fenster=2400):
+    """Pegel als Median über 50-ms-Abschnitte: Kurze Aussetzer des Messwegs (Bau-Rechner) zählen nicht mit."""
+    teile = [db(x[k:k + fenster]) for k in range(0, len(x) - fenster, fenster)]
+    return float(np.median(teile)) if teile else db(x)
+
+
+def aussetzer(x, fenster=240):
+    """Wie viele 5-ms-Abschnitte sind still, obwohl Ton da sein müsste?"""
+    return sum(1 for k in range(0, len(x) - fenster, fenster) if np.abs(x[k:k + fenster]).max() < 0.01)
+
+
 class Motor:
     def __init__(self, gesang, geraet):
         s = socket.socket()
@@ -154,15 +165,18 @@ def ton_pruefen(geraet, rate, motor, ausfuehrlich=True):
         return None
     aus, ein = paar
     rest = slice(int(rate * 0.5), len(aus) - int(rate * 0.3))
-    kabel1, kabel3 = db(ein[rest, 0]), db(ein[rest, 2])
-    pruefe(abs(kabel1 - db(aus[rest, 0])) < 0.5, f"Kabel allein Kanal 1 → 1: {kabel1:.1f} dBFS (gespielt {db(aus[rest, 0]):.1f})")
-    pruefe(abs(db(ein[rest, 8]) - kabel1) < 0.3, f"Gesang Neutral 1 → 9: {db(ein[rest, 8]):.1f} dBFS (wie das Kabel: {kabel1:.1f})")
+    kabel1, kabel3 = pegel(ein[rest, 0]), pegel(ein[rest, 2])
+    luecken = aussetzer(ein[rest, 0])
+    if luecken:
+        print(f"  (Messweg hatte {luecken} kurze Aussetzer à 5 ms – zählen beim Pegel nicht mit)", flush=True)
+    pruefe(abs(kabel1 - pegel(aus[rest, 0])) < 0.3, f"Kabel allein Kanal 1 → 1: {kabel1:.1f} dBFS (gespielt {pegel(aus[rest, 0]):.1f})")
+    pruefe(abs(pegel(ein[rest, 8]) - kabel1) < 0.2, f"Gesang Neutral 1 → 9: {pegel(ein[rest, 8]):.2f} dBFS (wie das Kabel: {kabel1:.2f})")
     spektrum = np.abs(np.fft.rfft(ein[rest, 8] * np.hanning(rest.stop - rest.start)))
     spitze = np.fft.rfftfreq(rest.stop - rest.start, 1 / rate)[np.argmax(spektrum)]
     pruefe(abs(spitze - 1000) < 5, f"auf Kanal 9 kommt der 1-kHz-Ton an ({spitze:.0f} Hz)")
     pruefe(-30 < db(ein[rest, 9]) < -6, f"Gesang Lead-Gesang Frau 2 → 10: {db(ein[rest, 9]):.1f} dBFS (rein {db(ein[rest, 1]):.1f})")
     pruefe(np.max(np.abs(ein[:, 9])) < 0.9, f"Lead nie über der Limiter-Decke ({np.max(np.abs(ein[:, 9])):.2f})")
-    pruefe(abs(db(ein[rest, 10]) - (kabel3 - 6)) < 0.3, f"Gesang Ausgang −6 dB 3 → 11: {db(ein[rest, 10]):.1f} dBFS (Kabel {kabel3:.1f} − 6)")
+    pruefe(abs(pegel(ein[rest, 10]) - (kabel3 - 6)) < 0.3, f"Gesang Ausgang −6 dB 3 → 11: {pegel(ein[rest, 10]):.1f} dBFS (Kabel {kabel3:.1f} − 6)")
     still = [k + 1 for k in list(range(4, 8)) + list(range(12, 16)) if db(ein[:, k]) > -90]
     pruefe(not still, f"alle anderen Kanäle still (laut: {still or 'keiner'})")
     mit = verzoegerung(aus[:, 3], ein[:, 11], rate)
@@ -232,6 +246,25 @@ def main():
                f"Linie 4 aus und wieder an: Kanal 9 (Linie 1) ohne Lücke ({luecke} ms still), kein Neustart")
         impulse_12 = np.abs(ein[int(48000 * 2.5):, 11]).max()
         pruefe(impulse_12 > 0.1, f"Linie 4 nach dem Einschalten wieder da (Impulse auf Kanal 12: {impulse_12:.2f})")
+        # Am Konzert liest die Lichtsteuerung gleichzeitig vom selben Gerät (mit 44,1 kHz, so öffnet quellen.py den Eingang):
+        # Das darf Gesang nicht stören (Abtastrate des Geräts bleibt, kein Neustart, keine Lesefehler)
+        print("2b. Lichtsteuerung liest gleichzeitig vom Gerät (wie am Donnerstag)")
+        vorher = motor.stand()
+        angekommen = []
+        with sd.InputStream(device=a.geraet, channels=16, samplerate=44100, blocksize=0, dtype="float32", latency="low",
+                            callback=lambda daten, n, t, st: angekommen.append(float(np.abs(daten[:, 0]).max()))):
+            paar = spielen_und_aufnehmen(a.geraet, 48000)
+        nachher = motor.stand()
+        pruefe(abs(nachher["rate"] - 48000) < 1 and nachher["neustarts"] == vorher["neustarts"]
+               and nachher["lesefehler"] == vorher["lesefehler"],
+               f"Gesang unbeeindruckt: {nachher['rate']:.0f} Hz, Neustarts {nachher['neustarts'] - vorher['neustarts']}, "
+               f"Lesefehler {nachher['lesefehler'] - vorher['lesefehler']}")
+        pruefe(len(angekommen) > 10 and max(angekommen) > 0.05,
+               f"Lichtsteuerung bekommt Ton ({len(angekommen)} Blöcke, Spitze {max(angekommen or [0]):.2f})")
+        if paar is not None:
+            aus2, ein2 = paar
+            rest = slice(int(48000 * 0.5), len(aus2) - int(48000 * 0.3))
+            pruefe(abs(pegel(ein2[rest, 8]) - pegel(ein2[rest, 0])) < 0.2, f"Gesang-Ton dabei unverändert ({pegel(ein2[rest, 8]):.1f} dBFS)")
         # Ein Block Einstellungen während der Ton läuft (wie am Handy): darf nichts kaputt machen
         for k in range(20):
             motor.post("/api/setzen", {"linie": 1, "werte": {"eingang_db": (k % 5) - 2}})

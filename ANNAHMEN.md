@@ -347,12 +347,22 @@ Wunsch der Technik-AG: „alles über die Claude-API“ (Erkennung und Programmi
   Kompressor (weiches Knie) → De-Esser (geteiltes Band) → Tonhöhe → Limiter (Decke −1 dBFS, 1,5 ms Vorausschau).
 - **Wachen:** Nach jeder Station wird geprüft:
   - kein NaN oder Unendlich,
-  - nicht über +24 dBFS,
-  - kein Gleichanteil,
+  - nicht über +60 dBFS (eine Station, die davonläuft; nur laut fängt der Limiter),
+  - keine Gleichspannung, die die Station selbst erzeugt (0,3 s lang),
   - nicht zu viel Rechenzeit.
-  Schlägt eine Prüfung an, wird nur diese Station ausgelassen. Bei 3 Fehlern in 10 s läuft die Linie CLEAN
+  Eingang und Ausgang (reine Verstärkung) werden nicht geprüft. Schlägt eine Prüfung an, wird nur diese Station
+  ausgelassen, mit Grund („rechnete Unsinn“, „Gleichspannung“ …). Bei 3 Fehlern in 10 s läuft die Linie CLEAN
   (Eingang mit Schutz-Limiter). Gerät weg oder keine Rückrufe mehr: Der Motor versucht es alle 2 s neu, alle Anzeigen
   zeigen das rote Banner „auf die Clean-Kanäle wechseln“. Bei Überlast geht zuerst die Tonhöhe aus, dann der De-Esser.
+  Dazu (ab 2.5.6): Eingang nicht lesbar (rot, neuer Versuch), Abtastrate am Pult geändert (Neustart mit der neuen),
+  Mikrofon-Erlaubnis fehlt (rot, mit Weg in den Systemeinstellungen), Kanal exakt still (Hinweis „Card Out prüfen“),
+  zwei Linien auf demselben Rückweg (Hinweis), Eingang übersteuert (Hinweis an der Linie).
+- **Umschalten ohne Knacksen (ab 2.5.6):** Verstärkungen gleiten (5 ms), Stationen blenden 10 ms ein und aus, „Clean“
+  blendet über, neue Filter-Einstellungen (EQ, Low-Cut, High-Cut, Presets) blenden 20 ms von den alten Filtern (die so
+  lange mitrechnen) zu den neuen. Gemessen als Höhen-Spitze beim Umschalten im laufenden Ton: vorher bis −18 dBFS
+  (Clean an), jetzt überall unter −68 dBFS. Der Notfall-CLEAN bei Fehlern schaltet absichtlich hart (einfach und sicher).
+- **Was den Ton kurz unterbricht:** Eingang, Rückweg, Gerät oder Puffer ändern (Neustart, alle Rückwege kurz still).
+  Linie an/aus geht ohne Neustart (seit 2.5.6; vorher ~0,7 s Stille auf allen Rückwegen, auf dem Bau-Rechner gemessen).
 - **Gemessen** (Datei-Modus, `tests/test_gesang.py`):
   - EQ-Bänder ±0,5 dB zur Formel, Steilheit von Low-Cut und High-Cut geprüft.
   - Limiter nie über der Decke, alle Presets laufen sauber.
@@ -361,12 +371,31 @@ Wunsch der Technik-AG: „alles über die Claude-API“ (Erkennung und Programmi
   - 10 s Ton mit allem an rechnen in unter 1,5 s.
 - **Verzögerung ohne Tonhöhe:** rechnerisch Puffer 64 (1,3 ms) rein und raus plus 1,5 ms Limiter plus USB, also etwa
   5–8 ms. Gemessen wird sie erst am X32.
+- **Prüfstand ohne X32 (29.11.):**
+  - `Gesang --motor --sim`: simuliertes Gerät (32 Kanäle) mit demselben Ton-Faden-Code wie live. Mit dem Zähler
+    `tests/gesang_zaehler.c` (DYLD_INSERT_LIBRARIES): im Ton-Faden 0 Speicher-Anforderungen, auch bei Einstellungen im
+    Dauerfeuer (90 s, ~3000 Änderungen). Langsamster Block bei Puffer 64: 40 % der Zeit, bei 32: 66 % (MacBook Air).
+  - Fehlalarm-Suche mit Plopp-Lauten, Bass (31/41 Hz), Bassdrum, Wind, Synth-Rechteck, Gleichspannung am Eingang: vorher
+    112 Fehlalarme (Gleichspannungs-Prüfung zählte Blöcke statt Zeit), jetzt 0.
+  - Web-Server mit kaputten Anfragen: Eine negative Länge brachte den Motor zum Absturz (behoben); 300 offene
+    Verbindungen, 50 gleichzeitige Abfragen ok; eine lange Aufnahme blockierte den Motor (Lichtsteuerung zeigte
+    „Gesang weg“) – jetzt im Hintergrund.
+  - Kuhschwanz-EQ mit großer Verstärkung und Q ≥ 3 rechnete NaN → Steilheit jetzt 0,3–1.
+  - Echtes Gerät: Job `gesang-geraet` (Zweig mac-probe) mit „BlackHole 16ch“ (virtuelles Kabel), siehe
+    `werkzeuge/gesang_echtgeraet.py`. Ergebnis 29.11.: Ton kommt auf den richtigen Kanälen an (1→9, 2→10,
+    3→11, 4→12, alle anderen still), „Neutral“ = Kabel, −6 dB stimmt, Verzögerung durch Gesang 4,2 ms bei Puffer 64
+    (gemessen, ohne die Wege zum Pult), Linie an/aus ohne Lücke für die anderen, Core Audio neu → fängt sich nach ~2 s,
+    Abtastrate 48 → 44,1 kHz → läuft mit der neuen, Gerät weg → rotes Banner, wieder da → läuft, 0 Lesefehler.
 - **Nicht getestet** bis Mittwoch:
-  - der echte Ton-Weg mit dem X32 (Vollduplex, Kanal-Zuordnung, Knackser bei Puffer 64),
-  - der Mikrofon-Dialog von macOS.
+  - der echte Ton-Weg mit dem X32 (USB-Karte; der gleiche Weg mit einem virtuellen 16-Kanal-Gerät ist getestet),
+  - der Mikrofon-Dialog von macOS (das Fenster fragt jetzt gleich beim Öffnen; ohne Erlaubnis kommt Stille und ein
+    rotes Banner mit Anleitung).
   Den Klang beurteilt die Technik-AG: zuhause per Datei, am Mittwoch live.
 - **Sicherheit:** Am Mac (127.0.0.1) geht alles. Aus dem WLAN nur, wenn „Handy-Zugriff“ an ist, und nur mit gekoppeltem
   Gerät (PIN/QR, gespeichert wird nur ein SHA-256 des Schlüssels). Ohne Handy-Zugriff hört Gesang nur auf 127.0.0.1.
+  Fremde Webseiten im Browser des Macs kommen nicht durch (kein CORS, Host- und Origin-Prüfung; vor 2.5.6 hätte eine
+  Webseite über 127.0.0.1 Gesang steuern oder beenden können). Kaputte Anfragen: 400; offene Verbindungen ohne Daten
+  werden nach 15 s geschlossen; aus dem WLAN höchstens 64 gleichzeitig.
 - **Verpackung:** `packaging/bauen.sh` baut Gesang mit (`gesang/bauen.sh`, Intel heißt dort x86_64) und legt
   `Gesang.app` nach `Lichtsteuerung.app/Contents/Resources/`. Beide Selbsttests müssen grün sein. Windows: kein Gesang,
   der Reiter sagt „nur auf dem Mac“.
