@@ -436,3 +436,44 @@ def test_leise_stereo_aufnahme_wird_angeglichen_und_vorher_hoert_dieselbe_fassun
     assert aus["messung"]["komp_min_db"] > -1.5                            # so leise greift der Kompressor kaum
     status, wieder = anfrage(f"/api/datei/{hoch['id']}/neu?linie=2", {})   # ohne Angabe: bleibt, wie zuletzt
     assert status == 200 and wieder["aufnahme"]["angleichen"] is False
+
+
+def test_rueckgaengig_nur_klang_pro_kanal(motor):
+    """Rückgängig nimmt Klang-Änderungen zurück (EQ ziehen = ein Schritt), lässt Stumm/An/Kanal-Zuordnung in Ruhe."""
+    anfrage("/api/preset", {"linie": 1, "name": "Neutral"})
+    time.sleep(1.6)
+    start = anfrage("/api/stand")[1]["rueckgaengig"][1]
+
+    def band4(db):
+        b = anfrage("/api/einstellungen")[1]["linien"][1]["baender"]
+        b[3] = {**b[3], "db": db}
+        return anfrage("/api/setzen", {"linie": 1, "werte": {"baender": b}})
+
+    for db in (1, 2, 3, 4, 5, 6):                                   # EQ-Punkt ziehen: ein Schritt
+        band4(db)
+        time.sleep(0.1)
+    time.sleep(1.6)
+    band4(12)                                                       # später: neuer Schritt
+    anfrage("/api/setzen", {"linie": 1, "werte": {"stumm": True}})  # Schalter: kein Klang-Schritt
+    anfrage("/api/setzen", {"linie": 2, "werte": {"eingang_db": 4}})   # anderer Kanal: eigener Verlauf
+    assert anfrage("/api/stand")[1]["rueckgaengig"][1] == start + 2
+
+    status, a = anfrage("/api/rueckgaengig", {"linie": 1})
+    l = a["einstellungen"]["linien"][1]
+    assert status == 200 and l["baender"][3]["db"] == 6 and l["stumm"] is True     # Stumm bleibt!
+    assert a["einstellungen"]["linien"][2]["eingang_db"] == 4                      # Kanal 3 unberührt
+    status, a = anfrage("/api/rueckgaengig", {"linie": 1})
+    assert a["einstellungen"]["linien"][1]["baender"][3]["db"] == 0
+    anfrage("/api/setzen", {"linie": 1, "werte": {"stumm": False}})
+
+    # Preset neu laden = Preset noch einmal wählen; geht auch rückgängig
+    band4(9)
+    status, a = anfrage("/api/preset", {"linie": 1, "name": "Neutral"})
+    assert a["einstellungen"]["linien"][1]["baender"][3]["db"] == 0
+    status, a = anfrage("/api/rueckgaengig", {"linie": 1})
+    assert a["einstellungen"]["linien"][1]["baender"][3]["db"] == 9
+    for _ in range(30):
+        if anfrage("/api/rueckgaengig", {"linie": 1})[0] != 200:
+            break
+    status, a = anfrage("/api/rueckgaengig", {"linie": 1})
+    assert status == 400 and "Nichts mehr" in a["fehler"]

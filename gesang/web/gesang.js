@@ -61,6 +61,30 @@ function einstUebernehmen(neu, gerade) {
   for (let i = 0; i < neu.linien.length; i++) if (i !== gerade || !sendeplan.get(i)?.uhr) einst.linien[i] = neu.linien[i];
   Object.assign(einst, { geraet: neu.geraet, puffer: neu.puffer, handy_an: neu.handy_an });
 }
+// Rückgängig (nur Klang, pro Kanal). Noch nicht gesendete Änderungen zuerst schicken, sonst kämen sie danach an.
+async function rueckgaengig(i) {
+  const offen = sendeplan.get(i);
+  if (offen?.uhr) {
+    clearTimeout(offen.uhr); offen.uhr = null;
+    const w = offen.werte; offen.werte = {};
+    await api("/api/setzen", { linie: i, werte: w }).catch(() => {});
+  }
+  try {
+    const a = await api("/api/rueckgaengig", { linie: i });
+    einst = a.einstellungen;
+    if (stand) stand.rueckgaengig = a.rueckgaengig;
+    zeige(`linie${i}`);
+    meldenOk("Rückgängig gemacht");
+  } catch (f) { meldenFehler(f); }
+}
+document.addEventListener("keydown", (ev) => {
+  // ⌘Z / Strg+Z in einem Kanal – aber nicht, während in einem Eingabefeld getippt wird (dort macht es der Browser)
+  if (!(ev.metaKey || ev.ctrlKey) || ev.shiftKey || ev.key.toLowerCase() !== "z" || !ansicht.startsWith("linie")) return;
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName) && document.activeElement.type !== "range"
+      && document.activeElement.type !== "checkbox") return;
+  ev.preventDefault();
+  rueckgaengig(Number(ansicht.slice(5)));
+});
 function meldenFehler(f) { const z = $("#zustand"); if (z) { z.textContent = f.message; z.className = "chip rot"; } }
 function meldenOk(text) { const z = $("#zustand"); if (z) { z.textContent = text; z.className = "chip gruen"; } }
 
@@ -375,6 +399,13 @@ function detail(wurzel, i) {
     if (!name) return;
     try { presets.eigene = (await api("/api/preset/speichern", { linie: i, name })).eigene; presetsFuellen(); } catch (f) { alert(f.message); }
   } }, "Als eigenes Preset speichern");
+  const zurueck = el("button", { onclick: () => rueckgaengig(i), disabled: !(stand?.rueckgaengig?.[i] > 0),
+    title: "Letzte Klang-Änderung an diesem Kanal zurücknehmen (⌘Z). Stumm, Clean und Kanal-Zuordnung bleiben." }, "↶ Rückgängig");
+  const neuLaden = el("button", { title: "EQ, Kompressor, De-Esser … wieder wie im Preset. Eingang, Ausgang und Limiter bleiben. Rückgängig geht.",
+    onclick: async () => {
+      try { const a = await api("/api/preset", { linie: i, name: l().preset }); einst = a.einstellungen; zeige(`linie${i}`); meldenOk(`Preset „${l().preset}“ neu geladen`); }
+      catch (f) { meldenFehler(f); }
+    } }, "Preset neu laden");
 
   // EQ
   const bandKarten = el("div.baender");
@@ -533,12 +564,15 @@ function detail(wurzel, i) {
   const status = el("div.status-text");
   const kopf = el("section.fenster", {}, el("header", {}, `${l().name} · USB ${l().eingang} → ${l().ausgang}`,
     el("span.rechts", {}, l().an ? "" : "Kanal ist aus (Setup)")),
-    el("div.inhalt", {}, el("div.zeile", {}, presetWahl, speichern, el("span.leise", {}, `Aktuell: ${l().preset}`)), status));
+    el("div.inhalt", {}, el("div.zeile", {}, presetWahl, speichern, zurueck, neuLaden, el("span.leise", {}, `Aktuell: ${l().preset}`)), status));
   wurzel.replaceChildren(kopf, el("div.detail", {}, el("div", {}, eqFenster, kompFenster, deFenster),
     el("div", {}, pegelFenster, tonFenster, probeFenster)));
   requestAnimationFrame(() => eq.malen());
   probeZeigen();                                       // eine schon hochgeladene Aufnahme wieder zeigen (z. B. nach Preset-Wechsel)
   return () => {
+    const schritte = stand?.rueckgaengig?.[i] ?? 0;
+    zurueck.disabled = schritte === 0;
+    zurueck.textContent = schritte ? `↶ Rückgängig (${schritte})` : "↶ Rückgängig";
     // Einstellung geändert? 0,6 s nach der letzten Änderung die Aufnahme neu bearbeiten
     const p = probeJe[i];
     if (p && p.el) {

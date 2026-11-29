@@ -108,6 +108,31 @@ final class Server {
     // Hochgeladene Proben (zuhause testen). Bearbeitet wird in einer eigenen Warteschlange: Eine lange Aufnahme
     // braucht Sekunden, und in der Zeit muss der Motor weiter antworten (sonst hielten Wächter und Lichtsteuerung
     // ihn für abgestürzt).
+    // Rückgängig pro Kanal, nur der Klang (EQ, Kompressor, De-Esser, Tonhöhe, Pegel, Preset). Kanal-Zuordnung, An/Aus,
+    // Stumm, Clean und „Effekte aus“ bleiben, wie sie sind: Rückgängig startet nie den Ton-Weg neu und schaltet nichts
+    // laut. Die letzten 20 Stände; Änderungen mit weniger als 1,5 s Abstand (einen EQ-Punkt ziehen) sind ein Schritt.
+    var verlauf = [[Linie]](repeating: [], count: LINIEN)
+    var verlaufZuletzt = [Date](repeating: .distantPast, count: LINIEN)
+
+    static func nurKlang(_ klang: Linie, sonst jetzt: Linie) -> Linie {
+        var l = klang
+        l.name = jetzt.name; l.an = jetzt.an; l.eingang = jetzt.eingang; l.ausgang = jetzt.ausgang
+        l.ausgang_stereo = jetzt.ausgang_stereo; l.clean_kanal = jetzt.clean_kanal
+        l.bypass = jetzt.bypass; l.clean = jetzt.clean; l.stumm = jetzt.stumm
+        return l
+    }
+
+    /// Vor einer Änderung an Kanal i aufrufen (Steuer-Faden).
+    func klangMerken(_ i: Int, vorher: Linie, nachher: Linie) {
+        guard Server.nurKlang(vorher, sonst: Linie()) != Server.nurKlang(nachher, sonst: Linie()) else { return }
+        let jetzt = Date()
+        if jetzt.timeIntervalSince(verlaufZuletzt[i]) > 1.5 && verlauf[i].last != vorher {
+            verlauf[i].append(vorher)
+            if verlauf[i].count > 20 { verlauf[i].removeFirst() }
+        }
+        verlaufZuletzt[i] = jetzt
+    }
+
     struct Probe { var original: URL; var vorher: URL; var nachher: URL; var angleichen: Bool; var aufnahme: [String: Any] }
     var proben: [String: Probe] = [:]
     var probenFassung = 0
@@ -238,7 +263,17 @@ final class Server {
         let m = motor
         switch (a.methode, a.pfad) {
         case ("GET", "/api/stand"):
-            return .json(m.stand())
+            var s = m.stand()
+            s["rueckgaengig"] = verlauf.map { $0.count }
+            return .json(s)
+        case ("POST", "/api/rueckgaengig"):
+            guard let i = a.json["linie"] as? Int, (0..<LINIEN).contains(i) else { return .fehler("Linie fehlt.") }
+            guard let alt = verlauf[i].popLast() else { return .fehler("Nichts mehr zum Rückgängigmachen.") }
+            var neu = m.e
+            neu.linien[i] = Server.nurKlang(alt, sonst: m.e.linien[i])
+            verlaufZuletzt[i] = .distantPast                // die nächste Änderung ist wieder ein eigener Schritt
+            m.setzen(neu)
+            return .json(["einstellungen": m.e.fuerAnzeige(), "rueckgaengig": verlauf.map { $0.count }])
         case ("GET", "/api/einstellungen"):
             return .json(m.e.fuerAnzeige())
         case ("POST", "/api/setzen"):
@@ -246,6 +281,7 @@ final class Server {
             var neu = m.e
             if let i = j["linie"] as? Int, (0..<LINIEN).contains(i), let werte = j["werte"] as? [String: Any] {
                 guard let l = zusammenfuehren(neu.linien[i], werte) else { return .fehler("Ungültige Werte.") }
+                klangMerken(i, vorher: neu.linien[i], nachher: l)
                 neu.linien[i] = l
             } else if let werte = j["global"] as? [String: Any] {
                 var erlaubteWerte = werte
@@ -269,6 +305,9 @@ final class Server {
             guard let i = j["linie"] as? Int, (0..<LINIEN).contains(i), let name = j["name"] as? String,
                   let l = presetAnwenden(name, auf: m.e.linien[i]) else { return .fehler("Preset gibt es nicht.") }
             var neu = m.e
+            verlaufZuletzt[i] = .distantPast                // ein Preset ist immer ein eigener Schritt …
+            klangMerken(i, vorher: neu.linien[i], nachher: l)
+            verlaufZuletzt[i] = .distantPast                // … und die Änderung danach auch
             neu.linien[i] = l
             m.setzen(neu)
             return .json(["einstellungen": m.e.fuerAnzeige()])
@@ -277,6 +316,7 @@ final class Server {
             guard let i = j["linie"] as? Int, (0..<LINIEN).contains(i), let name = j["name"] as? String else { return .fehler("Linie und Name fehlen.") }
             var neu = m.e
             guard kompAnwenden(name, &neu.linien[i]) else { return .fehler("Kompressor-Preset gibt es nicht.") }
+            klangMerken(i, vorher: m.e.linien[i], nachher: neu.linien[i])
             m.setzen(neu)
             return .json(["einstellungen": m.e.fuerAnzeige()])
         case ("POST", "/api/preset/speichern"):
