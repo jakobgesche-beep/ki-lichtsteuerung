@@ -252,6 +252,43 @@ final class Server {
         return false
     }
 
+    // MARK: Show-Modus
+    // Am Mac ein- und ausschalten (Setup). Dann geht nichts, was den Ton kurz unterbricht (Eingang, Rückweg, Kanal an/aus,
+    // Gerät, Puffer), und kein „Zuhause testen“ (Rechenzeit). Handys und iPads dürfen nur noch Stumm, Clean, Effekte aus
+    // und den EQ – damit niemand aus Versehen mitten im Lied den Kompressor-Preset wechselt.
+    static let handyImShow: Set<String> = ["stumm", "clean", "bypass", "baender", "lowcut_an", "lowcut_hz", "lowcut_steil",
+                                           "highcut_an", "highcut_hz"]
+    static let unterbricht: Set<String> = ["eingang", "ausgang", "ausgang_stereo", "an"]
+
+    func imShowModus(_ a: Anfrage) -> Antwort? {
+        guard a.methode == "POST" else { return nil }
+        let handyText = "Show-Modus: Am Handy gehen nur Stumm, Clean, Effekte aus und EQ. Alles andere am Mac."
+        let unterbrichtText = "Show-Modus: Das würde den Ton kurz unterbrechen. Erst am Mac im Setup den Show-Modus ausschalten."
+        if a.pfad.hasPrefix("/api/datei") { return .fehler("Show-Modus: „Zuhause testen“ geht erst nach der Show.", status: 409) }
+        if a.pfad == "/api/setzen" {
+            let j = a.json
+            if let i = j["linie"] as? Int, (0..<LINIEN).contains(i), let werte = j["werte"] as? [String: Any] {
+                let alt = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(motor.e.linien[i]))) as? [String: Any] ?? [:]
+                let geaendert = werte.keys.filter { k in
+                    guard let v = werte[k] else { return false }
+                    return !(alt[k].map { NSDictionary(dictionary: ["x": $0]).isEqual(to: ["x": v]) } ?? false)
+                }
+                if geaendert.contains(where: { Server.unterbricht.contains($0) }) { return .fehler(unterbrichtText, status: 409) }
+                if !a.lokal && geaendert.contains(where: { !Server.handyImShow.contains($0) }) { return .fehler(handyText, status: 403) }
+                return nil
+            }
+            if let werte = j["global"] as? [String: Any] {
+                if !a.lokal { return .fehler(handyText, status: 403) }
+                if let g = werte["geraet"] as? String, g != motor.e.geraet { return .fehler(unterbrichtText, status: 409) }
+                if let p = werte["puffer"] as? Int, p != motor.e.puffer { return .fehler(unterbrichtText, status: 409) }
+                return nil
+            }
+            return nil
+        }
+        if !a.lokal && a.pfad != "/api/erneut" { return .fehler(handyText, status: 403) }
+        return nil
+    }
+
     /// Antwort sofort, oder nil: dann kommt sie später über `spaeter` (Aufnahme bearbeiten).
     func beantworten(_ a: Anfrage, adresse: String, spaeter: @escaping (Antwort) -> Void) -> Antwort? {
         if fremd(a) { return .fehler("Nicht erlaubt (fremde Seite).", status: 403) }
@@ -260,11 +297,13 @@ final class Server {
         guard a.pfad.hasPrefix("/api/") else { return .fehler("Gibt es nicht.", status: 404) }
         if a.pfad == "/api/koppeln" && a.methode == "POST" { return koppeln(a, adresse: adresse) }
         if !a.lokal && !erlaubt(a) { return .fehler("Nicht gekoppelt. Am Mac im Gesang-Programm „Handy koppeln“ drücken.", status: 401) }
+        if motor.e.show_modus, let nein = imShowModus(a) { return nein }
         let m = motor
         switch (a.methode, a.pfad) {
         case ("GET", "/api/stand"):
             var s = m.stand()
             s["rueckgaengig"] = verlauf.map { $0.count }
+            s["show_modus"] = m.e.show_modus                  // auch Handys sehen sofort „SHOW“
             return .json(s)
         case ("POST", "/api/rueckgaengig"):
             guard let i = a.json["linie"] as? Int, (0..<LINIEN).contains(i) else { return .fehler("Linie fehlt.") }
@@ -287,7 +326,10 @@ final class Server {
                 var erlaubteWerte = werte
                 erlaubteWerte.removeValue(forKey: "gekoppelt")
                 erlaubteWerte.removeValue(forKey: "linien")
-                if !a.lokal { erlaubteWerte.removeValue(forKey: "handy_an") }     // nur am Mac
+                if !a.lokal { erlaubteWerte.removeValue(forKey: "handy_an"); erlaubteWerte.removeValue(forKey: "show_modus") }   // nur am Mac
+                if let s = erlaubteWerte["show_modus"] as? Bool, s != m.e.show_modus {
+                    protokollieren(s ? "Show-Modus AN" : "Show-Modus aus", wer: "Bedienung")
+                }
                 guard let e = zusammenfuehren(neu, erlaubteWerte) else { return .fehler("Ungültige Werte.") }
                 neu = e
                 neu.gekoppelt = m.e.gekoppelt

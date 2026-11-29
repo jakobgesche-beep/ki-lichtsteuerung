@@ -28,11 +28,16 @@ a { color: #9cc3e6; }
         border-bottom: 1px solid var(--linie); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
 .kopf .titel b { color: var(--auswahl); font-size: 17px; letter-spacing: .5px; }
 .kopf .rechts { margin-left: auto; font-size: 12px; }
+[hidden] { display: none !important; }   /* sonst gewinnt z. B. .chip { display: inline-block } und „versteckt“ zeigt trotzdem */
 .chip { display: inline-block; padding: 2px 9px; border-radius: 10px; background: var(--kachel); border: 1px solid var(--linie);
         font-size: 12px; font-weight: 600; margin-left: 6px; }
 .chip.gruen { background: #1d3a26; border-color: var(--gruen); }
 .chip.gelb { background: #3a3216; border-color: var(--gelb); }
 .chip.rot { background: #4a1714; border-color: var(--rot); }
+.chip.show { background: #b3261e; border-color: #ff6b5e; color: #fff; font-size: 15px; letter-spacing: 2px; padding: 3px 14px; }
+/* Show-Modus am Handy: nur Stumm, Clean, Effekte aus und EQ (der Mac darf alles außer Ton-Unterbrechungen) */
+body.show.handy .im-show-gesperrt { opacity: .35; pointer-events: none; }
+body.show .im-show-weg { display: none; }
 .reiter { display: flex; gap: 4px; flex-wrap: wrap; }
 .reiter button { background: transparent; border-color: transparent; color: var(--leise); }
 .reiter button.aktiv { background: var(--kachel); border-color: var(--linie); color: var(--text); }

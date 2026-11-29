@@ -109,6 +109,11 @@ function kopfZeigen() {
   const [text, farbe] = texte[stand.zustand] || [stand.zustand, ""];
   z.textContent = text; z.className = `chip ${farbe}`;
   $("#info").textContent = `${stand.geraet} · ${stand.rate ? runden(stand.rate / 1000, 1) + " kHz" : ""} · Puffer ${stand.puffer} · v${stand.version}`;
+  const show = !!(stand.show_modus ?? einst?.show_modus);
+  if (einst) einst.show_modus = show;
+  $("#showchip").hidden = !show;
+  document.body.classList.toggle("show", show);
+  document.body.classList.toggle("handy", !istLokal);
   banner.hidden = !stand.banner;
   if (stand.banner) { banner.className = `banner ${stand.banner_art || "rot"}`; banner.textContent = stand.banner; }
 }
@@ -465,9 +470,11 @@ function detail(wurzel, i) {
 
   // Pegel und Ausgang
   const ein = pegelZeile("Eingang"), aus = pegelZeile("Ausgang"), lim = reduktionZeile("Limiter");
+  const pegelRegler = [regler(i, "Eingang", "eingang_db", -30, 30, 0.5, "dB"), regler(i, "Ausgang", "ausgang_db", -60, 12, 0.5, "dB"),
+    regler(i, "Limiter-Decke", "limiter_db", -20, 0, 0.5, "dB")];
+  for (const r of pegelRegler) r.classList.add("im-show-gesperrt");
   const pegelFenster = el("section.fenster", {}, el("header", {}, "Pegel"),
-    el("div.inhalt", {}, ein, aus, lim, regler(i, "Eingang", "eingang_db", -30, 30, 0.5, "dB"),
-      regler(i, "Ausgang", "ausgang_db", -60, 12, 0.5, "dB"), regler(i, "Limiter-Decke", "limiter_db", -20, 0, 0.5, "dB"),
+    el("div.inhalt", {}, ein, aus, lim, ...pegelRegler,
       el("div.knoepfe", {}, ...[["Effekte aus", "bypass", ""], ["Clean", "clean", ""], ["Stumm", "stumm", ".rot"]].map(([t, f, x]) => {
         const b = el(`button${x}${l()[f] ? ".an" : ""}`, { onclick: () => { setzen(i, { [f]: !l()[f] }, true); b.classList.toggle("an", !!l()[f]); eq.malen(); } }, t);
         return b;
@@ -559,7 +566,8 @@ function detail(wurzel, i) {
   ablage.addEventListener("dragover", (ev) => { ev.preventDefault(); ablage.classList.add("drueber"); });
   ablage.addEventListener("dragleave", () => ablage.classList.remove("drueber"));
   ablage.addEventListener("drop", (ev) => { ev.preventDefault(); ablage.classList.remove("drueber"); if (ev.dataTransfer.files[0]) hochladen(ev.dataTransfer.files[0]); });
-  const probeFenster = el("section.fenster", {}, el("header", {}, "Zuhause testen"), el("div.inhalt", {}, ablage, datei, ergebnis));
+  const probeFenster = el("section.fenster.im-show-weg", {}, el("header", {}, "Zuhause testen"), el("div.inhalt", {}, ablage, datei, ergebnis));
+  for (const f of [kompFenster, deFenster, tonFenster, presetWahl, speichern, zurueck, neuLaden]) f.classList.add("im-show-gesperrt");
 
   const status = el("div.status-text");
   const kopf = el("section.fenster", {}, el("header", {}, `${l().name} · USB ${l().eingang} → ${l().ausgang}`,
@@ -701,7 +709,20 @@ function setup(wurzel) {
       el("p.leise.klein", {}, "Am X32: Routing → Card Out 1–8 = „Local 1–8“ legt die Mikros 1–8 auf USB 1–8. Rückweg: Routing → Inputs 25–32 = „Card 9–16“, dann kommt USB 9 auf Kanal 25 an (USB 10 auf 26 …). Den Original-Kanal stumm direkt daneben legen: Das ist der Clean-Kanal für den Notfall."))),
     el("section.fenster", {}, el("header", {}, "Handy / iPad"), el("div.inhalt", {}, kopplung)),
     el("section.fenster", {}, el("header", {}, "Meldungen (Protokoll, auch frühere Starts)"), el("div.inhalt", {}, warnungen)));
-  wurzel.prepend(sicherFeld);
+  const showKnopf = el("button.haupt", { onclick: async () => {
+    const an = !einst.show_modus;
+    try { einst = (await api("/api/setzen", { global: { show_modus: an } })).einstellungen; zeige("setup"); }
+    catch (f) { meldenFehler(f); }
+  } });
+  const showFeld = el("section.fenster", {}, el("header", {}, "Show-Modus"), el("div.inhalt", {},
+    el("div.zeile", {}, istLokal ? showKnopf : el("span.leise", {}, "Ein- und ausschalten nur am Mac."), el("span", {}, einst.show_modus ? "AN" : "aus")),
+    el("p.leise.klein", {}, "Für den Abend: Dann geht nichts, was den Ton kurz unterbricht (Eingang, Rückweg, Kanal an/aus, Gerät, Puffer) und kein „Zuhause testen“. Handys und iPads können nur noch Stumm, Clean, Effekte aus und den EQ bedienen. Klang am Mac ändern geht weiter.")));
+  showKnopf.textContent = einst.show_modus ? "Show-Modus ausschalten" : "Show-Modus einschalten";
+  if (einst.show_modus) {
+    for (const e of [geraetWahl, puffer]) e.disabled = true;
+    for (const z of zeilen) for (const e of z.querySelectorAll("input")) if (e.type !== "text") e.disabled = true;   // Namen gehen
+  }
+  wurzel.prepend(sicherFeld, showFeld);
   return () => {
     checkZeigen();
     sicherFeld.hidden = !stand?.sicher;

@@ -477,3 +477,45 @@ def test_rueckgaengig_nur_klang_pro_kanal(motor):
             break
     status, a = anfrage("/api/rueckgaengig", {"linie": 1})
     assert status == 400 and "Nichts mehr" in a["fehler"]
+
+
+def test_show_modus_sperrt_unterbrechungen_und_handys(motor):
+    """Show-Modus (nur am Mac): nichts, was den Ton unterbricht; Handys nur Stumm/Clean/Effekte aus/EQ."""
+    e = anfrage("/api/einstellungen")[1]
+    assert anfrage("/api/setzen", {"global": {"show_modus": True}})[0] == 200
+    try:
+        s = anfrage("/api/stand")[1]
+        assert s["show_modus"] is True
+        # Am Mac: Klang ja, Ton-Unterbrechung nein
+        assert anfrage("/api/setzen", {"linie": 0, "werte": {"komp_an": True}})[0] == 200
+        for werte in ({"eingang": 7}, {"ausgang": 20}, {"an": not e["linien"][0]["an"]}):
+            status, a = anfrage("/api/setzen", {"linie": 0, "werte": werte})
+            assert status == 409 and "unterbrechen" in a["fehler"], werte
+        assert anfrage("/api/setzen", {"global": {"puffer": 128}})[0] == 409
+        assert anfrage("/api/setzen", {"linie": 0, "werte": {"eingang": e["linien"][0]["eingang"]}})[0] == 200   # unverändert: ok
+        assert anfrage("/api/datei?linie=0&name=x.wav", {"x": 1})[0] == 409                  # kein Zuhause testen
+        assert anfrage("/api/einstellungen")[1]["puffer"] == e["puffer"]
+
+        ip = lan_ip()
+        if ip is not None:
+            fenster = anfrage("/api/koppeln/fenster", {})[1]
+            time.sleep(0.3)
+            token = anfrage("/api/koppeln", {"pin": fenster["pin"], "name": "Handy Show"}, host=ip)[1]["token"]
+            kopf = {"X-Gesang-Token": token}
+            assert anfrage("/api/setzen", {"linie": 1, "werte": {"stumm": True}}, host=ip, kopf=kopf)[0] == 200
+            assert anfrage("/api/setzen", {"linie": 1, "werte": {"stumm": False, "clean": False}}, host=ip, kopf=kopf)[0] == 200
+            band = anfrage("/api/einstellungen")[1]["linien"][1]["baender"]
+            band[2] = {**band[2], "db": 3}
+            assert anfrage("/api/setzen", {"linie": 1, "werte": {"baender": band}}, host=ip, kopf=kopf)[0] == 200
+            status, a = anfrage("/api/setzen", {"linie": 1, "werte": {"komp_schwelle_db": -40}}, host=ip, kopf=kopf)
+            assert status == 403 and "Handy" in a["fehler"]
+            assert anfrage("/api/preset", {"linie": 1, "name": "Neutral"}, host=ip, kopf=kopf)[0] == 403
+            assert anfrage("/api/rueckgaengig", {"linie": 1}, host=ip, kopf=kopf)[0] == 403
+            assert anfrage("/api/setzen", {"global": {"show_modus": False}}, host=ip, kopf=kopf)[0] == 403   # nur am Mac
+            assert anfrage("/api/stand")[1]["show_modus"] is True
+            anfrage("/api/koppeln/entfernen", {"alle": True})
+    finally:
+        assert anfrage("/api/setzen", {"global": {"show_modus": False}})[0] == 200
+    assert anfrage("/api/setzen", {"global": {"puffer": e["puffer"]}})[0] == 200          # danach geht es wieder
+    zeilen = anfrage("/api/protokoll?zeilen=50")[1]["zeilen"]
+    assert any("Show-Modus AN" in z for z in zeilen) and any("Show-Modus aus" in z for z in zeilen)

@@ -134,6 +134,7 @@ struct Einstellungen: Codable, Equatable {
     var linien: [Linie] = Einstellungen.standardLinien
     var handy_an: Bool = false           // Bedienung im WLAN (Handy, iPad) erlaubt
     var gekoppelt: [Gekoppelt] = []
+    var show_modus: Bool = false         // während der Show: nichts, was den Ton unterbricht; Handys nur das Nötigste
 
     static var standardLinien: [Linie] {
         (0..<LINIEN).map { i in
@@ -152,6 +153,7 @@ struct Einstellungen: Codable, Equatable {
         linien = (try? c.decodeIfPresent([Linie].self, forKey: .linien)) ?? Einstellungen.standardLinien
         handy_an = (try? c.decodeIfPresent(Bool.self, forKey: .handy_an)) ?? false
         gekoppelt = (try? c.decodeIfPresent([Gekoppelt].self, forKey: .gekoppelt)) ?? []
+        show_modus = (try? c.decodeIfPresent(Bool.self, forKey: .show_modus)) ?? false
         pruefen()
     }
 
