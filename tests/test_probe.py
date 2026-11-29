@@ -201,3 +201,23 @@ def test_show_hat_nur_zwei_songfarben_und_akzente_an_markierungen(show, analyse)
     strophe = next(c for c in sequenz["cues"] if c["name"].startswith("Strophe"))
     assert all(w.get("strobo_hz", 0) == 0 for w in strophe["werte"])
     assert pruefe_sequenz(sequenz, show.patch, show.positionen) == []
+
+
+def test_probe_ansehen_fragt_bei_dmx_an_nach(show):
+    """Probe ansehen ersetzt den Ton-Eingang durch die Aufnahme. Mitten in der Show (DMX an) erst nachfragen."""
+    with TestClient(erstelle_app(show)) as client:
+        show.audio.quelle = object()
+        client.post("/api/proben/aufnahme", json={"name": "Song 1"})
+        show.audio.aufnahme = [beispielsong()]
+        client.post("/api/proben/stopp")
+        show.audio.quelle = None
+        show.ausgabe.gewuenscht = True                         # DMX an (ohne echtes Enttec)
+        try:
+            antwort = client.post("/api/proben/Song%201/abspielen", json={"executor": 2})
+            assert antwort.status_code == 409 and "DMX ist an" in antwort.json()["rueckfrage"]
+            assert show.audio.quelle is None and not show.pult.executor(2).sequenz   # nichts ist passiert
+            antwort = client.post("/api/proben/Song%201/abspielen", json={"executor": 2, "trotz_dmx": True})
+            assert antwort.status_code == 200 and show.pult.executor(2).zeitcode
+        finally:
+            show.ausgabe.gewuenscht = False
+            show.audio.stoppen()

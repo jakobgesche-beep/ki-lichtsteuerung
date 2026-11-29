@@ -8,6 +8,11 @@ export async function api(pfad, optionen = {}) {
   }
   const antwort = await fetch("/api" + pfad, anfrage);
   const inhalt = await antwort.json();
+  if (antwort.status === 409 && inhalt.rueckfrage && optionen.daten !== undefined && !optionen.daten.trotz_dmx) {
+    // Der Server will eine Rückfrage (zum Beispiel: DMX ist an). Ja: dasselbe noch einmal, mit Bestätigung.
+    if (confirm(inhalt.rueckfrage)) return api(pfad, { ...optionen, daten: { ...optionen.daten, trotz_dmx: true } });
+    throw new Error("abgebrochen");
+  }
   if (!antwort.ok) {
     meldung(inhalt.fehler || "Das hat nicht geklappt.");
     throw new Error(inhalt.fehler);

@@ -39,6 +39,10 @@ LIVE_BILDER_PRO_SEKUNDE = 40
 AUDIO_ENDUNGEN = {".wav", ".flac", ".mp3", ".ogg", ".aiff"}
 
 
+class Rueckfrage(Exception):
+    """Geht nur nach einer Rückfrage („Trotzdem?“). Die Seite fragt nach und schickt es mit "trotz_dmx": true."""
+
+
 def patch_antwort(show: Show) -> dict:
     """Alles, was die Patch-Seite anzeigt."""
     probleme = show.patch.probleme()
@@ -86,6 +90,18 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     @app.exception_handler(ValueError)
     async def fehler_als_meldung(_anfrage, fehler):
         return JSONResponse({"fehler": str(fehler)}, status_code=400)
+
+    @app.exception_handler(Rueckfrage)
+    async def rueckfrage_stellen(_anfrage, frage):
+        # Die Seite fragt nach (api.js) und schickt dasselbe mit "trotz_dmx": true noch einmal
+        return JSONResponse({"fehler": str(frage), "rueckfrage": str(frage)}, status_code=409)
+
+    def bei_dmx_an_nachfragen(auftrag: dict, was: str) -> None:
+        """Proben-Wiedergabe ersetzt den Ton-Eingang durch die Aufnahme (die Automatik reagiert dann auf die
+        Aufnahme). Mit DMX an wäre das mitten in der Show auf der echten Bühne – also erst nachfragen."""
+        if show.ausgabe.eingeschaltet and auftrag.get("trotz_dmx") is not True:
+            raise Rueckfrage(f"DMX ist an: {was} Der Ton-Eingang wird dabei durch die Aufnahme ersetzt. "
+                             "Mitten in der Show nicht machen. Trotzdem starten?")
 
     # --- Katalog ---------------------------------------------------------
 
@@ -569,6 +585,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     @app.post("/api/chat/abspielen")
     def chat_abspielen(auftrag: dict = Body(default={})):
         """Song-Vorschlag: Die Aufnahme läuft, das Licht des Vorschlags nur in der 3D-Vorschau (nie live)."""
+        bei_dmx_an_nachfragen(auftrag, "Die Bühne reagiert dann auf die Aufnahme statt aufs Mikrofon.")
         show.chat.abspielen(float(auftrag.get("ab_s", 0) or 0))
         return show.chat.status()
 
@@ -875,6 +892,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     @app.post("/api/proben/{name}/abspielen")
     def probe_abspielen(name: str, auftrag: dict = Body(default={})):
         """Spielt die Aufnahme ab, das Licht folgt genau den erkannten Stellen."""
+        bei_dmx_an_nachfragen(auftrag, "Die Probe läuft dann auf der echten Bühne.")
         nummer = int(auftrag.get("executor", SONG_NUMMER))     # eigener Platz: die Fader bleiben, wie sie sind
         show.song.stoppen()
         sequenz = show.pult.sequenzen.lesen(name)
