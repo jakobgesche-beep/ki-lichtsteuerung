@@ -66,63 +66,28 @@ def luecken(x, stueck=120):
 
 
 def vergleich(kabel, gesang, versatz, stueck=120):
-    """Gesang-Kanal gegen das Kabel (gleicher Ton davor). Lücken des Messwegs (Bau-Rechner) sieht man auf beiden –
-    sie zählen nicht. Gibt (Pegel Kabel, Pegel Gesang, Lücken nur bei Gesang) über die sauberen Stücke zurück."""
-    g = gesang[versatz:]
-    n = min(len(kabel), len(g)) // stueck * stueck
-    lk, lg = luecken(kabel[:n], stueck), luecken(g[:n], stueck)
-    # Messweg-Lücke beim Kabel → auch die Nachbarn nicht werten (Versatz, Ein-/Ausschwingen)
-    schlecht = lk | np.roll(lk, 1) | np.roll(lk, -1)
-    sauber = ~schlecht & ~lg
-    nur_gesang = int(np.sum(lg & ~schlecht))
-    k = kabel[:n].reshape(-1, stueck)[sauber]
-    h = g[:n].reshape(-1, stueck)[sauber]
-    return db(k.ravel()), db(h.ravel()), nur_gesang
+    """Gesang-Kanal gegen das Kabel (gleicher Ton davor). Gibt (Pegel Kabel, Pegel Gesang, Lücken nur bei Gesang).
 
-
-class Motor:
-    def __init__(self, gesang, geraet):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        self.port = s.getsockname()[1]
-        s.close()
-        self.daten = Path(tempfile.mkdtemp(prefix="gesang-echt-"))
-        linien = [{"name": n, "an": True, "eingang": e, "ausgang": a, "clean_kanal": f"Kanal {e}"}
-                  for n, e, a in [("Neutral", 1, 9), ("Lead", 2, 10), ("Leiser", 3, 11), ("Impuls", 4, 12)]]
-        (self.daten / "einstellungen.json").write_text(json.dumps({"geraet": geraet, "puffer": 64, "linien": linien}))
-        umgebung = {**os.environ, "GESANG_PORT": str(self.port), "GESANG_DATEN": str(self.daten)}
-        self.log = open(self.daten / "motor.log", "w")
-        self.p = subprocess.Popen([str(gesang), "--motor"], env=umgebung, stdout=self.log, stderr=subprocess.STDOUT)
-
-    def stand(self):
-        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/stand", timeout=3) as a:
-            return json.load(a)
-
-    def post(self, pfad, daten):
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{pfad}", data=json.dumps(daten).encode(), method="POST",
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=5) as a:
-            return json.load(a)
-
-    def warten(self, bedingung, sekunden):
-        ende = time.monotonic() + sekunden
-        s = None
-        while time.monotonic() < ende:
-            try:
-                s = self.stand()
-                if bedingung(s):
-                    return s
-            except OSError:
-                pass
-            time.sleep(0.2)
-        return s
-
-    def ende(self):
-        self.p.terminate()
-        try:
-            self.p.wait(5)
-        except subprocess.TimeoutExpired:
-            self.p.kill()
+    Der Messweg (PortAudio auf dem Bau-Rechner) hat Aussetzer von zwei Arten – beide sind nicht Gesangs Schuld:
+    beim Abspielen (dann fehlt Gesang der Eingang: Lücke auf dem Gesang-Kanal um Gesangs Verzögerung SPÄTER als auf
+    dem Kabel) und beim Aufnehmen (Lücke auf allen Kanälen an DERSELBEN Stelle). Nur was keiner der beiden erklärt,
+    zählt als Lücke von Gesang."""
+    n = min(len(kabel), len(gesang) - versatz) // stueck * stueck
+    lk = luecken(kabel[:n + versatz] if len(kabel) >= n + versatz else kabel[:n], stueck)
+    lg = luecken(gesang[:n], stueck)
+    m = min(len(lk), len(lg))
+    lk, lg = lk[:m], lg[:m]
+    v = int(np.ceil(versatz / stueck))
+    erklaert = np.zeros(m, bool)
+    for d in range(-1, v + 2):                      # Aufnahme (d = 0) bis Abspielen (d ≈ Verzögerung), ±1 Spielraum
+        erklaert |= np.roll(lk, d)
+    nur_gesang = int(np.sum(lg & ~erklaert))
+    # Pegel: Gesang um die Verzögerung verschoben, nur Stücke ohne jede Lücke
+    g = gesang[versatz:versatz + n]
+    k = kabel[:n]
+    lg2, lk2 = luecken(g, stueck), luecken(k, stueck)
+    sauber = ~(lk2 | np.roll(lk2, 1) | np.roll(lk2, -1) | lg2 | np.roll(lg2, 1) | np.roll(lg2, -1))
+    return db(k.reshape(-1, stueck)[sauber].ravel()), db(g.reshape(-1, stueck)[sauber].ravel()), nur_gesang
 
 
 def messsignal(rate, sekunden=3.0):
