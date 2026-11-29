@@ -315,3 +315,49 @@ def test_einstellungen_ueberleben_beenden_und_absturz(motor, tmp_path):
     assert name(port) == "Gleich beendet"
     p.kill()
     p.wait(5)
+
+
+def test_ohne_x32_einstellen_stuerzt_nicht_ab(motor, tmp_path):
+    """Der Fall beim Nutzer zuhause (29.11.): echter Motor (kein Test-Schalter), aber das X32 ist nicht angesteckt.
+    Früher stürzte JEDE Einstellung ab (die Ketten fehlten) – 25 Abstürze, nichts wurde gespeichert."""
+    (tmp_path / "einstellungen.json").write_text(json.dumps({"geraet": "Gibt-es-nicht-X32"}))
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    p = subprocess.Popen([str(GESANG), "--motor"], env={**os.environ, "GESANG_PORT": str(port), "GESANG_DATEN": str(tmp_path)},
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    url = f"http://127.0.0.1:{port}"
+
+    def post(pfad, daten):
+        req = urllib.request.Request(url + pfad, data=json.dumps(daten).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as a:
+            return json.loads(a.read())
+
+    try:
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(url + "/api/stand", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.05)
+        time.sleep(0.5)
+        post("/api/setzen", {"linie": 0, "werte": {"an": True, "name": "Lead"}})
+        post("/api/preset", {"linie": 0, "name": "Lead-Gesang Frau"})
+        post("/api/komp_preset", {"linie": 0, "name": "Gesang sanft"})
+        for k in range(20):                                   # EQ ziehen
+            post("/api/setzen", {"linie": 0, "werte": {"baender": [{"art": "glocke", "hz": 3000, "db": k * 0.5, "q": 1}]}})
+        post("/api/erneut", {"linie": 0})
+        post("/api/setzen", {"linie": 1, "werte": {"an": True, "stumm": True}})
+        time.sleep(1.0)
+        assert p.poll() is None, "Motor ist abgestürzt"
+        with urllib.request.urlopen(url + "/api/stand", timeout=3) as a:
+            st = json.loads(a.read())
+        assert st["zustand"] == "geraet_fehlt"
+        assert st["banner_art"] == "gelb" and "Kein X32 angeschlossen" in st["banner"]      # kein roter Alarm zuhause
+        e = gespeichert(tmp_path, lambda e: e["linien"][0]["baender"][0]["db"] == 9.5)
+        assert e["linien"][0]["preset"] == "Lead-Gesang Frau" and e["linien"][0]["baender"][0]["db"] == 9.5
+    finally:
+        p.kill()
+        p.wait(5)

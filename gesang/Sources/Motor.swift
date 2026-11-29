@@ -54,7 +54,8 @@ final class Motor {
     var mikrofonTakt = 0
     var tick = 0.0
     var neustarts = 0
-    var tonStarts = 0                                   // wie oft der Ton-Weg gestartet wurde (auch wegen Einstellungen)
+    var tonStarts = 0
+    var geraetWarDa = false                             // lief der Ton seit dem Start schon einmal? (sonst: X32 nie angesteckt)                                   // wie oft der Ton-Weg gestartet wurde (auch wegen Einstellungen)
     var warnungen: [String] = []
     var ohneGeraet = false
     var simulieren = false                              // nur für Tests: Gerät ohne Hardware (Simulation.swift)
@@ -92,6 +93,9 @@ final class Motor {
         self.ohneGeraet = ohneGeraet
         self.simulieren = simulieren
         e = Einstellungen.laden(einstellungenOrt())
+        // Die 4 Ketten gibt es immer – auch wenn das X32 (noch) fehlt. Sonst stürzte jede Einstellung ohne X32 ab
+        // (gefunden 29.11. beim Nutzer zuhause: 25 Abstürze, keine Einstellung wurde gespeichert).
+        linienAnlegen(rate: 48000)
         if waechterNeustarts > 0 { warnen("Ton-Motor wurde neu gestartet (\(waechterNeustarts). Mal seit dem Öffnen)") }
         warteschlange.async {
             self.versuchen()
@@ -122,7 +126,7 @@ final class Motor {
             sim = s
             s.starten()
             tonStarts += 1
-            zustand = "laeuft"; meldung = ""
+            zustand = "laeuft"; meldung = ""; geraetWarDa = true
             stillSeit = 0
             rueckrufeVorher = rueckrufe
             lesefehlerVorher = lesefehler
@@ -131,7 +135,7 @@ final class Motor {
         do {
             try starten()
             tonStarts += 1
-            zustand = "laeuft"; meldung = ""
+            zustand = "laeuft"; meldung = ""; geraetWarDa = true
             stillSeit = 0
             rueckrufeVorher = rueckrufe
             lesefehlerVorher = lesefehler
@@ -285,7 +289,7 @@ final class Motor {
         uebergeben.append(n)
         if uebergeben.count > 4 { uebergeben.removeFirst() }
         os_unfair_lock_unlock(&sperre)
-        if !tonLaeuft { for i in 0..<LINIEN { linien[i].anwenden(n.linien[i]) } }   // ohne Ton-Faden: direkt
+        if !tonLaeuft && linien.count == LINIEN { for i in 0..<LINIEN { linien[i].anwenden(n.linien[i]) } }   // ohne Ton-Faden: direkt
     }
 
     /// Die neueste Fassung nach 0,5 s im Hintergrund schreiben (EQ ziehen = ein Schreiben statt vieler).
@@ -301,7 +305,7 @@ final class Motor {
 
     func erneutVersuchen(_ linie: Int) {
         guard (0..<LINIEN).contains(linie) else { return }
-        if !tonLaeuft { linien[linie].erneutVersuchen(); return }
+        if !tonLaeuft { if linien.count == LINIEN { linien[linie].erneutVersuchen() }; return }
         os_unfair_lock_lock(&sperre)
         nochmal[linie] = true
         os_unfair_lock_unlock(&sperre)
@@ -486,7 +490,12 @@ final class Motor {
         var banner = ""
         var bannerArt = ""
         let aktiveNamen = (0..<LINIEN).filter { e.linien[$0].an }
-        if ["geraet_fehlt", "fehler"].contains(zustand) && !aktiveNamen.isEmpty {
+        if zustand == "geraet_fehlt" && !geraetWarDa && waechterNeustarts == 0 {
+            // Seit dem Start nie ein X32 da (zuhause, oder noch nicht eingesteckt): kein Alarm, nur Hinweis
+            banner = "Kein X32 angeschlossen (Ton-Gerät „\(e.geraet)“ fehlt): Live bearbeitet Gesang erst, wenn das X32 per USB "
+                + "am Mac steckt. Zuhause ausprobieren: Kanal öffnen → „Zuhause testen“ → Aufnahme hineinziehen."
+            bannerArt = "gelb"
+        } else if ["geraet_fehlt", "fehler"].contains(zustand) && !aktiveNamen.isEmpty {
             let clean = aktiveNamen.map { e.linien[$0].clean_kanal.isEmpty ? e.linien[$0].name : "\(e.linien[$0].name) → \(e.linien[$0].clean_kanal)" }
             banner = "GESANG AUS – AM PULT AUF DIE CLEAN-KANÄLE WECHSELN (\(clean.joined(separator: ", ")))"
             bannerArt = "rot"
