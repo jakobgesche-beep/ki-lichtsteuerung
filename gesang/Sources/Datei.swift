@@ -7,24 +7,97 @@
 import AVFoundation
 import Foundation
 
-/// Bearbeitet eine Datei mit den Einstellungen einer Linie. Gibt Messwerte zurück.
-func dateiBearbeiten(ein: URL, aus: URL, linie: Linie, puffer: Int = 64, testFehler: Int = 0, testGleichspannung: Int = 0,
-                     protokoll: URL? = nil, aenderungen: [(sekunde: Double, werte: [String: Any])] = []) throws -> [String: Any] {
-    let datei = try AVAudioFile(forReading: ein)
+/// Liest alle Kanäle einer Aufnahme (WAV, M4A/Sprachmemo, AIFF, MP3 …).
+func aufnahmeLesen(_ url: URL) throws -> (spuren: [[Float]], rate: Double) {
+    let datei = try AVAudioFile(forReading: url)
     let rate = datei.processingFormat.sampleRate
+    let kanaele = Int(datei.processingFormat.channelCount)
+    var spuren = [[Float]](repeating: [], count: max(kanaele, 1))
+    for k in 0..<spuren.count { spuren[k].reserveCapacity(Int(max(datei.length, 0)) + 4096) }
     // Stückweise bis zum Ende lesen: `length` und ein einziges read() liefern bei manchen WAV-Dateien zu wenig
-    var proben: [Float] = []
-    proben.reserveCapacity(Int(max(datei.length, 0)) + 4096)
     let stueck: AVAudioFrameCount = 65536
     guard let pcm = AVAudioPCMBuffer(pcmFormat: datei.processingFormat, frameCapacity: stueck) else {
         throw NSError(domain: "Gesang", code: 2, userInfo: [NSLocalizedDescriptionKey: "Kein Speicher."])
     }
     while true {
         pcm.frameLength = 0
-        do { try datei.read(into: pcm, frameCount: stueck) } catch { if proben.isEmpty { throw error } else { break } }
+        do { try datei.read(into: pcm, frameCount: stueck) } catch { if spuren[0].isEmpty { throw error } else { break } }
         guard pcm.frameLength > 0, let daten = pcm.floatChannelData else { break }
-        proben.append(contentsOf: UnsafeBufferPointer(start: daten[0], count: Int(pcm.frameLength)))
+        for k in 0..<kanaele { spuren[k].append(contentsOf: UnsafeBufferPointer(start: daten[k], count: Int(pcm.frameLength))) }
     }
+    return (spuren, rate)
+}
+
+/// Mehrere Kanäle zur Mitte (Mittelwert). Fast stumme Kanäle (über 20 dB leiser als der lauteste) zählen nicht –
+/// sonst wäre eine Aufnahme mit nur einem belegten Kanal 6 dB zu leise. Früher: nur der linke Kanal.
+func zurMitte(_ spuren: [[Float]]) -> (proben: [Float], genutzt: Int) {
+    guard spuren.count > 1 else { return (spuren.first ?? [], 1) }
+    let n = spuren.map { $0.count }.min() ?? 0
+    let rms = spuren.map { s -> Double in
+        var summe = 0.0
+        for i in 0..<n { summe += Double(s[i]) * Double(s[i]) }
+        return (summe / Double(max(n, 1))).squareRoot()
+    }
+    let lautester = rms.max() ?? 0
+    let genutzt = lautester > 0 ? (0..<spuren.count).filter { rms[$0] >= lautester * 0.1 } : [0]
+    var mitte = [Float](repeating: 0, count: n)
+    let anteil = 1 / Float(genutzt.count)
+    for k in genutzt { for i in 0..<n { mitte[i] += spuren[k][i] * anteil } }
+    return (mitte, genutzt.count)
+}
+
+/// So laut kommt Gesang am X32 mit richtig eingestelltem Gain an (laute Stellen, 50-ms-Mittel) – die Schwellen der
+/// Kompressor-Presets (−18 … −26 dB) sind darauf abgestimmt. Spitzen bleiben unter −2 dBFS.
+let BUEHNE_LAUT_DBFS = -18.0
+let BUEHNE_SPITZE_DBFS = -2.0
+
+/// Zuhause testen: Aufnahme vorbereiten – zur Mitte gemischt, auf Wunsch auf Bühnenpegel angeglichen (Handy-Memos
+/// sind oft 15–25 dB leiser; dann greifen Kompressor und De-Esser nicht wie live). Schreibt Mono-WAV. „Vorher“ spielt
+/// genau diese Fassung, damit vorher/nachher fair verglichen werden.
+func aufnahmeVorbereiten(ein: URL, aus: URL, angleichen: Bool) throws -> [String: Any] {
+    let (spuren, rate) = try aufnahmeLesen(ein)
+    var (proben, genutzt) = zurMitte(spuren)
+    let n = proben.count
+    guard n > 0 else { throw NSError(domain: "Gesang", code: 3, userInfo: [NSLocalizedDescriptionKey: "Leere Datei."]) }
+    let fenster = max(Int(rate * 0.05), 1)
+    var werte: [Double] = []
+    var spitze: Float = 0
+    var start = 0
+    while start < n {
+        let ende = min(start + fenster, n)
+        var summe = 0.0
+        for i in start..<ende { summe += Double(proben[i]) * Double(proben[i]); spitze = max(spitze, abs(proben[i])) }
+        werte.append((summe / Double(ende - start)).squareRoot())
+        start = ende
+    }
+    werte.sort()
+    let laut = werte[min(werte.count - 1, Int(Double(werte.count) * 0.95))]
+    func db(_ x: Double) -> Double { x > 1e-9 ? 20 * log10(x) : -180 }
+    var verstaerkung = 0.0
+    if angleichen && laut > 1e-6 {
+        verstaerkung = min(BUEHNE_LAUT_DBFS - db(laut), BUEHNE_SPITZE_DBFS - db(Double(spitze)))
+        verstaerkung = min(max(verstaerkung, -20), 40)
+        let faktor = Float(pow(10, verstaerkung / 20))
+        for i in 0..<n { proben[i] *= faktor }
+    }
+    let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
+    let ziel = try AVAudioFile(forWriting: aus, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+    guard let puffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)) else {
+        throw NSError(domain: "Gesang", code: 4, userInfo: [NSLocalizedDescriptionKey: "Kein Speicher."])
+    }
+    puffer.frameLength = AVAudioFrameCount(n)
+    proben.withUnsafeBufferPointer { puffer.floatChannelData![0].update(from: $0.baseAddress!, count: n) }
+    try ziel.write(from: puffer)
+    return ["kanaele": spuren.count, "genutzt": genutzt, "laut_dbfs": (db(laut) * 10).rounded() / 10,
+            "spitze_dbfs": (db(Double(spitze)) * 10).rounded() / 10, "angleichen": angleichen,
+            "angleichen_db": (verstaerkung * 10).rounded() / 10, "sekunden": Double(n) / rate]
+}
+
+/// Bearbeitet eine Datei mit den Einstellungen einer Linie. Gibt Messwerte zurück.
+func dateiBearbeiten(ein: URL, aus: URL, linie: Linie, puffer: Int = 64, testFehler: Int = 0, testGleichspannung: Int = 0,
+                     protokoll: URL? = nil, aenderungen: [(sekunde: Double, werte: [String: Any])] = []) throws -> [String: Any] {
+    let (spuren, rate) = try aufnahmeLesen(ein)
+    let proben = zurMitte(spuren).proben
     let n = proben.count
     guard n > 0 else { throw NSError(domain: "Gesang", code: 3, userInfo: [NSLocalizedDescriptionKey: "Leere Datei."]) }
     let mono = UnsafeMutablePointer<Float>.allocate(capacity: n)

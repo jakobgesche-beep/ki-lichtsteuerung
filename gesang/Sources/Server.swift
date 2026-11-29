@@ -108,7 +108,8 @@ final class Server {
     // Hochgeladene Proben (zuhause testen). Bearbeitet wird in einer eigenen Warteschlange: Eine lange Aufnahme
     // braucht Sekunden, und in der Zeit muss der Motor weiter antworten (sonst hielten Wächter und Lichtsteuerung
     // ihn für abgestürzt).
-    var proben: [String: (vorher: URL, nachher: URL)] = [:]
+    struct Probe { var original: URL; var vorher: URL; var nachher: URL; var angleichen: Bool; var aufnahme: [String: Any] }
+    var proben: [String: Probe] = [:]
     var probenFassung = 0
     let probenSchlange = DispatchQueue(label: "gesang.proben", qos: .utility)
     var offeneVerbindungen = 0
@@ -440,28 +441,34 @@ final class Server {
         let ordner = FileManager.default.temporaryDirectory.appendingPathComponent("gesang-proben")
         let id = String(UUID().uuidString.prefix(8).lowercased())
         let endung = URL(fileURLWithPath: a.abfrage["name"] ?? "probe.wav").pathExtension.lowercased()
-        let vorher = ordner.appendingPathComponent("\(id)-vorher.\(["wav", "m4a", "aif", "aiff", "mp3", "caf"].contains(endung) ? endung : "wav")")
+        let original = ordner.appendingPathComponent("\(id)-original.\(["wav", "m4a", "aif", "aiff", "mp3", "caf"].contains(endung) ? endung : "wav")")
+        let vorher = ordner.appendingPathComponent("\(id)-vorher.wav")
         let nachher = ordner.appendingPathComponent("\(id)-nachher.wav")
+        let angleichen = a.abfrage["angleichen"] != "0"
         var linie = motor.e.linien[i]                       // Fassung von jetzt (gehört dem Steuer-Faden)
         linie.an = true; linie.stumm = false; linie.clean = false; linie.bypass = false
         let inhalt = a.inhalt
         probenSchlange.async { [weak self] in
             var antwort: Antwort
+            var aufnahme: [String: Any] = [:]
             do {
                 try FileManager.default.createDirectory(at: ordner, withIntermediateDirectories: true)
-                try inhalt.write(to: vorher)
+                try inhalt.write(to: original)
+                aufnahme = try aufnahmeVorbereiten(ein: original, aus: vorher, angleichen: angleichen)
                 let messung = try dateiBearbeiten(ein: vorher, aus: nachher, linie: linie)
-                antwort = .json(["id": id, "vorher": "/api/datei/\(id)/vorher", "nachher": "/api/datei/\(id)/nachher", "messung": messung])
+                antwort = .json(["id": id, "vorher": "/api/datei/\(id)/vorher", "nachher": "/api/datei/\(id)/nachher",
+                                 "messung": messung, "aufnahme": aufnahme])
             } catch {
-                try? FileManager.default.removeItem(at: vorher); try? FileManager.default.removeItem(at: nachher)
+                for u in [original, vorher, nachher] { try? FileManager.default.removeItem(at: u) }
                 antwort = .fehler("Die Datei ließ sich nicht lesen (\(error.localizedDescription)). Geht: WAV, M4A (Sprachmemo), AIFF, MP3.")
             }
             guard let self = self else { return }
             self.motor.warteschlange.async {
                 if antwort.status == 200 {
-                    self.proben[id] = (vorher, nachher)
+                    self.proben[id] = Probe(original: original, vorher: vorher, nachher: nachher, angleichen: angleichen,
+                                            aufnahme: aufnahme)
                     if self.proben.count > 10, let alt = self.proben.keys.first(where: { $0 != id }), let p = self.proben[alt] {
-                        try? FileManager.default.removeItem(at: p.vorher); try? FileManager.default.removeItem(at: p.nachher)
+                        for u in [p.original, p.vorher, p.nachher] { try? FileManager.default.removeItem(at: u) }
                         self.proben.removeValue(forKey: alt)
                     }
                 }
@@ -484,22 +491,36 @@ final class Server {
         let id = String(teile[2])
         probenFassung += 1
         let fassung = probenFassung
-        let neu = p.vorher.deletingLastPathComponent().appendingPathComponent("\(id)-nachher-\(fassung).wav")
+        let ordner = p.vorher.deletingLastPathComponent()
+        let neu = ordner.appendingPathComponent("\(id)-nachher-\(fassung).wav")
+        // „Auf Bühnenpegel angleichen“ umgeschaltet: „Vorher“ neu vorbereiten (beide Spieler hören dieselbe Fassung)
+        let angleichen = a.abfrage["angleichen"].map { $0 != "0" } ?? p.angleichen
+        let neuesVorher = angleichen != p.angleichen ? ordner.appendingPathComponent("\(id)-vorher-\(fassung).wav") : nil
         probenSchlange.async { [weak self] in
             var antwort: Antwort
+            var aufnahme = p.aufnahme
             do {
-                let messung = try dateiBearbeiten(ein: p.vorher, aus: neu, linie: linie)
-                antwort = .json(["id": id, "nachher": "/api/datei/\(id)/nachher?f=\(fassung)", "messung": messung])
+                if let v = neuesVorher { aufnahme = try aufnahmeVorbereiten(ein: p.original, aus: v, angleichen: angleichen) }
+                let messung = try dateiBearbeiten(ein: neuesVorher ?? p.vorher, aus: neu, linie: linie)
+                antwort = .json(["id": id, "nachher": "/api/datei/\(id)/nachher?f=\(fassung)",
+                                 "vorher": "/api/datei/\(id)/vorher?f=\(neuesVorher == nil ? 0 : fassung)",
+                                 "messung": messung, "aufnahme": aufnahme])
             } catch {
                 antwort = .fehler("Neu bearbeiten ging nicht (\(error.localizedDescription)).")
             }
             guard let self = self else { return }
             self.motor.warteschlange.async {
-                if antwort.status == 200, let alt = self.proben[id] {
+                if antwort.status == 200, var alt = self.proben[id] {
                     if alt.nachher != neu { try? FileManager.default.removeItem(at: alt.nachher) }
-                    self.proben[id] = (alt.vorher, neu)
+                    alt.nachher = neu
+                    if let v = neuesVorher {
+                        if alt.vorher != v { try? FileManager.default.removeItem(at: alt.vorher) }
+                        alt.vorher = v; alt.angleichen = angleichen; alt.aufnahme = aufnahme
+                    }
+                    self.proben[id] = alt
                 } else {
                     try? FileManager.default.removeItem(at: neu)
+                    if let v = neuesVorher { try? FileManager.default.removeItem(at: v) }
                 }
                 fertig(antwort)
             }

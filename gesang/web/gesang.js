@@ -348,6 +348,9 @@ function schalter(i, text, feld, danach) {
 
 // --- Zuhause testen: Aufnahme pro Kanal (bleibt beim Preset-Wechsel), rechnet nach jeder Änderung neu ---------------
 const probeJe = {};
+// Leise Handy-Memos auf Bühnenpegel anheben (wie am X32 mit richtig eingestelltem Gain). Gilt für alle Kanäle.
+let angleichen = true;
+try { angleichen = localStorage.getItem("gesang-angleichen") !== "0"; } catch {}
 function mitToken(url) { return istLokal ? url : `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token || "")}`; }
 
 // --- Kanal-Detail --------------------------------------------------------------------------------------------------
@@ -445,10 +448,14 @@ function detail(wurzel, i) {
   const ablage = el("div.ablage", {}, "Aufnahme hierher ziehen oder ", el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); datei.click(); } }, "Datei wählen"),
     el("br"), el("span.klein", {}, "zum Beispiel ein Sprachmemo vom Handy. Bearbeitet mit diesem Kanal, dann vorher/nachher anhören."));
   function infoText(p) {
-    const m = p.messung || {}, l = einst.linien[i];
-    let text = `Kompressor drückt bis ${zahl(m.komp_min_db)} dB, De-Esser bis ${zahl(m.deesser_min_db)} dB, Limiter bis ${zahl(m.limiter_min_db)} dB.`;
+    const m = p.messung || {}, l = einst.linien[i], a = p.aufnahme || {};
+    let text = "";
+    if (a.kanaele > 1) text += a.genutzt > 1 ? "Stereo: beide Kanäle gemischt. " : "Stereo, aber nur ein Kanal belegt: der wird genommen. ";
+    if (a.angleichen && Math.abs(a.angleichen_db) >= 1) text += `Aufnahme ${a.angleichen_db > 0 ? "angehoben" : "abgesenkt"} um ${zahl(Math.abs(a.angleichen_db))} dB (laute Stellen vorher ${zahl(a.laut_dbfs)} dBFS, jetzt wie am X32). `;
+    else if (!a.angleichen && a.laut_dbfs < -26) text += `Die Aufnahme ist leise (laute Stellen ${zahl(a.laut_dbfs)} dBFS, am X32 etwa −18). `;
+    text += `Kompressor drückt bis ${zahl(m.komp_min_db)} dB, De-Esser bis ${zahl(m.deesser_min_db)} dB, Limiter bis ${zahl(m.limiter_min_db)} dB.`;
     // Handy-Aufnahmen sind oft leise: Dann erreicht der Ton die Schwelle nie und der Kompressor tut (fast) nichts
-    if (l.komp_an && (m.komp_min_db ?? 0) > -1.5) text += ` Der Kompressor greift kaum – die Aufnahme ist leiser als seine Schwelle (${zahl(l.komp_schwelle_db)} dB). Schwelle runter oder „Eingang“ hoch (wie am X32 der Gain).`;
+    if (l.komp_an && (m.komp_min_db ?? 0) > -1.5) text += ` Der Kompressor greift kaum – die Aufnahme ist leiser als seine Schwelle (${zahl(l.komp_schwelle_db)} dB). ${a.angleichen ? "Schwelle runter" : "„Auf Bühnenpegel angleichen“ einschalten, Schwelle runter"} oder „Eingang“ hoch (wie am X32 der Gain).`;
     p.el.info.textContent = text;
   }
   function probeZeigen() {
@@ -469,8 +476,20 @@ function detail(wurzel, i) {
     } }, "Vorher ↔ Nachher");
     vor.addEventListener("play", () => nach.pause());
     nach.addEventListener("play", () => vor.pause());
-    p.el = { vor, nach, info, ab };
-    ergebnis.replaceChildren(el("p", {}, el("b", {}, "Vorher")), vor,
+    const gleich = el("input", { type: "checkbox" });
+    gleich.checked = angleichen;
+    if (p.aufnahme && p.aufnahme.angleichen !== angleichen) p.einst = null;   // in einem anderen Kanal umgeschaltet
+    gleich.addEventListener("change", () => {
+      angleichen = gleich.checked;
+      try { localStorage.setItem("gesang-angleichen", angleichen ? "1" : "0"); } catch {}
+      p.einst = null;                                  // die Schleife unten rechnet gleich neu (nie zwei gleichzeitig)
+      info.textContent = "rechnet neu …";
+    });
+    p.el = { vor, nach, info, ab, gleich };
+    ergebnis.replaceChildren(
+      el("label.schalter", { title: "Handy-Aufnahmen sind oft viel leiser als Gesang am Pult. Dann arbeiten Kompressor und De-Esser nicht wie live. Vorher und Nachher hören dieselbe angeglichene Fassung." },
+        gleich, "Auf Bühnenpegel angleichen"),
+      el("p", {}, el("b", {}, "Vorher")), vor,
       el("p", {}, el("b", {}, "Nachher"), el("span.leise.klein", {}, " – mit den Einstellungen von jetzt (rechnet nach jeder Änderung neu)")), nach,
       el("div.zeile", {}, ab, info));
     infoText(p);
@@ -479,11 +498,15 @@ function detail(wurzel, i) {
     p.laeuft = true;
     p.el.info.textContent = "rechnet neu …";
     try {
-      const a = await api(`/api/datei/${p.id}/neu?linie=${i}`, {});
-      p.einst = jetzt; p.nachher = a.nachher; p.messung = a.messung;
-      const n = p.el.nach, lief = !n.paused, t = n.currentTime;
-      n.src = mitToken(a.nachher);
-      n.addEventListener("loadedmetadata", () => { n.currentTime = Math.min(t, n.duration || t); if (lief) n.play().catch(() => {}); }, { once: true });
+      const a = await api(`/api/datei/${p.id}/neu?linie=${i}&angleichen=${angleichen ? 1 : 0}`, {});
+      p.einst = jetzt; p.nachher = a.nachher; p.messung = a.messung; p.aufnahme = a.aufnahme;
+      const tauschen = (spieler, url) => {
+        const lief = !spieler.paused, t = spieler.currentTime;
+        spieler.src = mitToken(url);
+        spieler.addEventListener("loadedmetadata", () => { spieler.currentTime = Math.min(t, spieler.duration || t); if (lief) spieler.play().catch(() => {}); }, { once: true });
+      };
+      tauschen(p.el.nach, a.nachher);
+      if (a.vorher && a.vorher !== p.vorher) { p.vorher = a.vorher; tauschen(p.el.vor, a.vorher); }
       infoText(p);
     } catch (f) {
       p.einst = jetzt;
@@ -496,8 +519,8 @@ function detail(wurzel, i) {
     ergebnis.replaceChildren(el("p.leise", {}, "bearbeite …"));
     try {
       const jetzt = JSON.stringify(einst.linien[i]);
-      const a = await api(`/api/datei?linie=${i}&name=${encodeURIComponent(f.name)}`, f, true);
-      probeJe[i] = { id: a.id, vorher: a.vorher, nachher: a.nachher, messung: a.messung, einst: jetzt, wartet: jetzt, seit: 0, laeuft: false };
+      const a = await api(`/api/datei?linie=${i}&name=${encodeURIComponent(f.name)}&angleichen=${angleichen ? 1 : 0}`, f, true);
+      probeJe[i] = { id: a.id, vorher: a.vorher, nachher: a.nachher, messung: a.messung, aufnahme: a.aufnahme, einst: jetzt, wartet: jetzt, seit: 0, laeuft: false };
       probeZeigen();
     } catch (f) { ergebnis.replaceChildren(el("p.status-text.rot", {}, f.message)); }
   }

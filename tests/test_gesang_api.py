@@ -393,3 +393,46 @@ def test_aufnahme_rechnet_nach_aenderung_neu(motor, tmp_path):
     assert status == 200 and neu["nachher"] != hoch["nachher"]
     assert band(neu["nachher"]) - vorher > 10                                  # der EQ ist jetzt drin
     assert anfrage("/api/datei/gibtsnicht/neu?linie=3", {})[0] == 404
+
+
+def test_leise_stereo_aufnahme_wird_angeglichen_und_vorher_hoert_dieselbe_fassung(motor, tmp_path):
+    """Handy-Memos sind oft 20–30 dB leiser als Gesang am X32 – dann greifen Kompressor und De-Esser nicht wie live.
+    „Auf Bühnenpegel angleichen“ hebt sie an; „Vorher“ spielt genau diese Fassung. Stereo: beide Kanäle zur Mitte,
+    ein stummer Kanal zählt nicht (früher: nur links)."""
+    import numpy as np
+    sf = pytest.importorskip("soundfile")
+    rng = np.random.default_rng(5)
+    n = 48000 * 3
+    stimme = (rng.normal(0, 1, n) * (0.5 + 0.5 * np.sin(2 * np.pi * 2 * np.arange(n) / 48000))).astype(np.float32)
+    stimme *= 10 ** (-45 / 20) / np.sqrt(np.mean(stimme ** 2))           # sehr leise: −45 dBFS
+    stereo = np.stack([np.zeros(n, np.float32), stimme], axis=1)          # nur RECHTS belegt
+    sf.write(tmp_path / "memo.wav", stereo, 48000)
+    anfrage("/api/preset", {"linie": 2, "name": "Lead-Gesang Frau"})
+
+    def laden(url):
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{url}", timeout=10) as a:
+            (tmp_path / "x.wav").write_bytes(a.read())
+        y, _ = sf.read(tmp_path / "x.wav")
+        return y
+
+    def laut(y):
+        f = np.array([np.sqrt(np.mean(y[i:i + 2400] ** 2)) for i in range(0, len(y) - 2400, 2400)])
+        return 20 * np.log10(np.percentile(f, 95))
+
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/datei?linie=2&name=memo.wav",
+                                 data=(tmp_path / "memo.wav").read_bytes(), method="POST", headers={"Content-Type": "audio/wav"})
+    with urllib.request.urlopen(req, timeout=30) as a:
+        hoch = json.loads(a.read())
+    auf = hoch["aufnahme"]
+    assert auf["kanaele"] == 2 and auf["genutzt"] == 1 and auf["angleichen"] is True
+    assert 20 < auf["angleichen_db"] < 35
+    vorher = laden(hoch["vorher"])
+    assert vorher.ndim == 1 and abs(laut(vorher) - (-18)) < 1.0            # auf Bühnenpegel, nur der belegte Kanal
+    assert hoch["messung"]["komp_min_db"] < -2                             # der Kompressor arbeitet wie live
+
+    status, aus = anfrage(f"/api/datei/{hoch['id']}/neu?linie=2&angleichen=0", {})
+    assert status == 200 and aus["vorher"] != hoch["vorher"] and aus["aufnahme"]["angleichen_db"] == 0
+    assert abs(laut(laden(aus["vorher"])) - laut(stimme)) < 1.0            # jetzt die Aufnahme, wie sie war
+    assert aus["messung"]["komp_min_db"] > -1.5                            # so leise greift der Kompressor kaum
+    status, wieder = anfrage(f"/api/datei/{hoch['id']}/neu?linie=2", {})   # ohne Angabe: bleibt, wie zuletzt
+    assert status == 200 and wieder["aufnahme"]["angleichen"] is False
