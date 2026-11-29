@@ -386,6 +386,17 @@ Wunsch der Technik-AG: „alles über die Claude-API“ (Erkennung und Programmi
     3→11, 4→12, alle anderen still), „Neutral“ = Kabel, −6 dB stimmt, Verzögerung durch Gesang 4,2 ms bei Puffer 64
     (gemessen, ohne die Wege zum Pult), Linie an/aus ohne Lücke für die anderen, Core Audio neu → fängt sich nach ~2 s,
     Abtastrate 48 → 44,1 kHz → läuft mit der neuen, Gerät weg → rotes Banner, wieder da → läuft, 0 Lesefehler.
+    Pegel durch Gesang auf 0,02 dB genau. Ein zweites Programm liest gleichzeitig mit 44,1 kHz vom Gerät (so öffnet
+    die Lichtsteuerung den Eingang): Gesang bleibt bei 48 kHz, kein Neustart, keine Lesefehler, das andere Programm
+    bekommt Ton. Der Messweg selbst (PortAudio in Python auf der virtuellen Maschine) hat viele kurze Aussetzer; die
+    Auswertung ordnet Aussetzer beim Abspielen und Aufnehmen dem Messweg zu.
+  - Antworten unter Last: Das Speichern der Einstellungen im Steuer-Faden dauerte bei schwer arbeitender Festplatte
+    bis 3,2 s – so lange bekamen Wächter und Lichtsteuerung keine Antwort (Fehlalarm „Gesang weg“, gefunden im
+    40-Minuten-Dauerlauf). Jetzt im Hintergrund, gebündelt nach 0,5 s: längste Antwort 3 ms unter derselben Last.
+    Unter reiner Rechen-Volllast (2× so viele Prozesse wie Kerne) antwortet Gesang in 2–4 ms, 0 verpasste Blöcke.
+    Lichtsteuerung meldet „weg“ nach 3 s ohne Antwort, der Wächter startet hart neu nach 5 verpassten Antworten.
+  - Dauerlauf 40 min (Simulation, Änderungen alle 2 s, Abfragen wie Fenster/Lichtsteuerung/Wächter): 1,8 Mio. Blöcke,
+    0 verpasst, 0 Speicher im Ton-Faden, 0 Stations-Fehler, Speicher konstant 15 MB.
 - **Nicht getestet** bis Mittwoch:
   - der echte Ton-Weg mit dem X32 (USB-Karte; der gleiche Weg mit einem virtuellen 16-Kanal-Gerät ist getestet),
   - der Mikrofon-Dialog von macOS (das Fenster fragt jetzt gleich beim Öffnen; ohne Erlaubnis kommt Stille und ein
