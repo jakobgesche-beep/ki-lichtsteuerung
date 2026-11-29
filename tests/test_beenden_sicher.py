@@ -182,3 +182,35 @@ def test_beenden_blackout_auch_wenn_ein_schritt_kaputt_ist(tmp_path):
     show.fernbedienung.ausschalten = lambda: reihenfolge.append("fernbedienung")
     show.stopp()
     assert reihenfolge == ["blackout", "fernbedienung"]                # nach dem Fehler geht es weiter
+
+
+def test_fenster_fragt_vor_dem_schliessen_nur_wenn_dmx_an(tmp_path, monkeypatch):
+    """Fenster schließen = Programm aus = Blackout. Mit DMX an fragt es nach, sonst nicht."""
+    import sys
+    import types
+
+    import start
+
+    class Fenster:
+        confirm_close = None
+
+    erstellt = {}
+
+    def create_window(*a, **k):
+        erstellt.update(k)
+        erstellt["fenster"] = Fenster()
+        return erstellt["fenster"]
+
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(create_window=create_window, start=lambda: None))
+    monkeypatch.setattr(start, "beenden", lambda show, server: None)
+    daten.einrichten(tmp_path / "d")
+    show = Show(daten.Pfade(tmp_path / "d", daten.PROJEKT / "catalog"))
+    start.app_fenster("http://127.0.0.1:1", show, None)
+    fenster = erstellt["fenster"]
+    assert "Blackout" in erstellt["localization"]["global.quitConfirmation"]
+    time.sleep(0.5)
+    assert fenster.confirm_close is False                     # DMX aus: keine Rückfrage
+    show.ausgabe.gewuenscht = True                            # DMX an (ohne echtes Enttec)
+    time.sleep(0.5)
+    assert fenster.confirm_close is True
+    show.ausgabe.gewuenscht = False

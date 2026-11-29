@@ -120,7 +120,19 @@ def app_fenster(adresse: str, show: Show, server: uvicorn.Server) -> None:
     """Eigenes Fenster. Klappt das nicht, tut es auch der Browser."""
     try:
         import webview
-        webview.create_window("Lichtsteuerung", adresse, width=1400, height=900)
+        # Fenster schließen = Programm aus = Blackout. Solange DMX an ist, fragt das Fenster deshalb nach
+        # (pywebview schaut erst beim Schließen auf confirm_close; ein kleiner Faden hält es aktuell).
+        fenster = webview.create_window("Lichtsteuerung", adresse, width=1400, height=900, localization={
+            "global.quitConfirmation": "DMX ist an: Beim Beenden geht das Licht auf der Bühne aus (Blackout). "
+                                       "Lichtsteuerung wirklich beenden?",
+            "global.quit": "Beenden", "global.cancel": "Abbrechen"})
+
+        def rueckfrage_aktuell_halten():
+            while True:
+                fenster.confirm_close = bool(show.ausgabe.eingeschaltet)
+                time.sleep(0.3)
+
+        threading.Thread(target=rueckfrage_aktuell_halten, name="Fenster-Rückfrage", daemon=True).start()
         webview.start()
     except Exception:
         logging.exception("Fenster ließ sich nicht öffnen, nehme den Browser")
