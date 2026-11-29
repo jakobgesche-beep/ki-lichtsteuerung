@@ -59,22 +59,28 @@ class AudioBetrieb:
         self.bezug_gelernt = None     # wird aufgerufen, wenn sich ein Bezug ändert (die Show speichert ihn dann)
         self._thread: Optional[threading.Thread] = None
         self._stopp = threading.Event()
+        # Starten und Stoppen nie gleichzeitig (sonst liefen zwei Audio-Fäden mit zwei Tonströmen)
+        self._sperre = threading.RLock()
 
     def starten(self, quelle, name: str) -> None:
-        self.stoppen()
-        self.quelle, self.name, self.fehler = quelle, name, None
-        self._stopp = threading.Event()
-        self._thread = threading.Thread(target=self._schleife, args=(quelle, self._stopp),
-                                        name="Audio", daemon=True)
-        self._thread.start()
+        with self._sperre:
+            self.stoppen()
+            self.quelle, self.name, self.fehler = quelle, name, None
+            self._stopp = threading.Event()
+            self._thread = threading.Thread(target=self._schleife, args=(quelle, self._stopp),
+                                            name="Audio", daemon=True)
+            self._thread.start()
 
     def stoppen(self) -> None:
-        self._stopp.set()
-        if self._thread is not None:
-            self._thread.join(timeout=1.5)
-            self._thread = None
-        if self.quelle is not None:
-            self.quelle.schliessen()
+        """Der Audio-Faden schließt seine Quelle selbst, wenn er aufhört. Von außen wird nur geschlossen, wenn er
+        schon fertig ist – nie beide gleichzeitig (das stürzte am 29.11. beim Beenden zweimal ab)."""
+        with self._sperre:
+            self._stopp.set()
+            faden, self._thread = self._thread, None
+            if faden is not None and faden is not threading.current_thread():
+                faden.join(timeout=4.0)
+            if self.quelle is not None and (faden is None or not faden.is_alive()):
+                self.quelle.schliessen()
             self.quelle = None
         self.name = "aus"
         self.messwerte = None
@@ -87,6 +93,19 @@ class AudioBetrieb:
             self._analyse.beat.vorlauf_s = self.vorlauf_s
 
     def _schleife(self, quelle, stopp: threading.Event) -> None:
+        stopp.quelle = quelle                    # die eigene, jeweils aktuelle Quelle dieses Fadens
+        try:
+            self._schleife_innen(quelle, stopp)
+        finally:
+            # Seine Quellen schließt der Faden selbst (nach einem Neu-Öffnen ist es eine andere als am Anfang)
+            for q in {id(quelle): quelle, id(stopp.quelle): stopp.quelle}.values():
+                try:
+                    q.schliessen()
+                except Exception:
+                    pass
+
+    def _schleife_innen(self, quelle, stopp: threading.Event) -> None:
+        fehler_in_folge, letzte_meldung = 0, -1e9
         try:
             analyse = Analyse(bezug_db=self.bezuege.get(self._bezug_name(quelle)))
             self._analyse = analyse
@@ -103,9 +122,10 @@ class AudioBetrieb:
                         raise
                     if self.weg_seit is None:
                         self._weg(quelle, fehler)
-                    quelle = self._neu_oeffnen(quelle, stopp)
-                    if quelle is None:
+                    neu = self._neu_oeffnen(quelle, stopp)
+                    if neu is None:
                         return
+                    quelle = neu
                     verloren_gemeldet = getattr(quelle, "verloren", 0)
                     continue
                 if self.weg_seit is not None:            # erst ein echter Block heißt „wieder da“
@@ -116,40 +136,59 @@ class AudioBetrieb:
                     self._versuche, self._pause = 0, ERSTE_PAUSE_S
                     analyse.neu_einzaehlen()
                 beginn = time.monotonic()
-                verloren = getattr(quelle, "verloren", 0)
-                if verloren > verloren_gemeldet:
-                    # Verworfene Blöcke: Die Takt-Uhr zählt die fehlende Zeit mit, sonst kämen die Beats zu spät.
-                    analyse.luecke((verloren - verloren_gemeldet) * len(block))
-                    verloren_gemeldet = verloren
-                if self.aufnahme is not None and len(self.aufnahme) < MAX_AUFNAHME_BLOECKE:
-                    self.aufnahme.append(block.copy())
-                werte = analyse.verarbeite(block, getattr(quelle, "letzte_rollen", None))
-                jetzt = time.monotonic()
-                for zuhoerer in [self.zuhoerer] + list(self.mithoerer):
-                    if zuhoerer is None:
-                        continue
-                    try:
-                        zuhoerer(block, jetzt)
-                    except Exception:
-                        logging.exception("Zuhörer der Audio-Analyse")
-                if werte.beat:
-                    self.beat_zaehler += 1
-                if werte.drop:
-                    self.drop_zaehler += 1
-                if werte.schlag:
-                    self.schlag_zaehler += 1
-                if werte.eins:
-                    self.eins_zaehler += 1
-                if werte.treffer:
-                    self.treffer_zaehler += 1
-                self.messwerte, self.zeitpunkt = werte, time.monotonic()
-                self.rechenzeiten.append(self.zeitpunkt - beginn)
-                if self.zeitpunkt - bericht["zeit"] >= BERICHT_S:
-                    self._bericht(quelle, bericht)
-                    self._bezug_merken(quelle, analyse)
+                try:
+                    verloren_gemeldet = self._block(quelle, block, analyse, verloren_gemeldet, bericht, beginn)
+                    fehler_in_folge = 0
+                except Exception as fehler:
+                    # Ein kaputter Block beendet die Analyse nicht mehr (früher: Faden tot für den Rest der Show)
+                    fehler_in_folge += 1
+                    self.fehler = f"Fehler in der Ton-Analyse ({fehler}) – läuft weiter."
+                    if time.monotonic() - letzte_meldung > 10:
+                        logging.exception("Audio-Analyse: Fehler in einem Block (%d in Folge), läuft weiter", fehler_in_folge)
+                        letzte_meldung = time.monotonic()
+                    if fehler_in_folge >= 200:                  # hängt fest: Analyse frisch anlegen
+                        analyse = Analyse(bezug_db=self.bezuege.get(self._bezug_name(quelle)))
+                        self._analyse = analyse
+                        self.vorlauf_setzen(self.vorlauf_s)
+                        fehler_in_folge = 0
         except Exception as fehler:
             logging.exception("Audio-Analyse")
             self.fehler = str(fehler)
+
+    def _block(self, quelle, block, analyse, verloren_gemeldet, bericht, beginn) -> int:
+        """Ein Block: Analyse, Zuhörer, Zähler. Gibt den neuen Stand der gemeldeten verworfenen Blöcke zurück."""
+        verloren = getattr(quelle, "verloren", 0)
+        if verloren > verloren_gemeldet:
+            # Verworfene Blöcke: Die Takt-Uhr zählt die fehlende Zeit mit, sonst kämen die Beats zu spät.
+            analyse.luecke((verloren - verloren_gemeldet) * len(block))
+            verloren_gemeldet = verloren
+        if self.aufnahme is not None and len(self.aufnahme) < MAX_AUFNAHME_BLOECKE:
+            self.aufnahme.append(block.copy())
+        werte = analyse.verarbeite(block, getattr(quelle, "letzte_rollen", None))
+        jetzt = time.monotonic()
+        for zuhoerer in [self.zuhoerer] + list(self.mithoerer):
+            if zuhoerer is None:
+                continue
+            try:
+                zuhoerer(block, jetzt)
+            except Exception:
+                logging.exception("Zuhörer der Audio-Analyse")
+        if werte.beat:
+            self.beat_zaehler += 1
+        if werte.drop:
+            self.drop_zaehler += 1
+        if werte.schlag:
+            self.schlag_zaehler += 1
+        if werte.eins:
+            self.eins_zaehler += 1
+        if werte.treffer:
+            self.treffer_zaehler += 1
+        self.messwerte, self.zeitpunkt = werte, time.monotonic()
+        self.rechenzeiten.append(self.zeitpunkt - beginn)
+        if self.zeitpunkt - bericht["zeit"] >= BERICHT_S:
+            self._bericht(quelle, bericht)
+            self._bezug_merken(quelle, analyse)
+        return verloren_gemeldet
 
     def _weg(self, quelle, fehler: Exception) -> None:
         self.weg_seit = time.time()
@@ -167,6 +206,11 @@ class AudioBetrieb:
                 neu = quelle.neu_oeffnen()
             except Exception:
                 continue
+            stopp.quelle = neu
+            # Ohne Sperre (stoppen() hält sie, während es auf diesen Faden wartet): inzwischen gestoppt oder neu
+            # gestartet → nicht mehr unsere Quelle, der Faden schließt sie beim Aufhören selbst
+            if stopp is not self._stopp or stopp.is_set():
+                return None
             self.quelle = neu
             return neu
         return None

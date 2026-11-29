@@ -51,10 +51,12 @@ def _sicher(aufgabe, *argumente) -> None:
 
 
 def beenden(show: Show, server: uvicorn.Server) -> None:
-    server.should_exit = True
-    time.sleep(0.3)
-    show.stopp()
-    os._exit(0)
+    try:
+        server.should_exit = True
+        time.sleep(0.3)
+        show.stopp()               # läuft nur einmal; ruft es uvicorn gerade auch auf, wird hier gewartet
+    finally:
+        os._exit(0)
 
 
 def selbsttest(adresse: str) -> None:

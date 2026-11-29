@@ -167,6 +167,9 @@ class Show:
         self.meldungen = []
         self.letztes_bild = bytes(512)
         self._stopp = threading.Event()
+        self._stopp_sperre = threading.Lock()
+        self._stopp_begonnen = False
+        self._stopp_fertig = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.aufbauen()
         self._sitzung_laden()
@@ -739,14 +742,28 @@ class Show:
         threading.Thread(target=self._erkennen_schleife, name="Song-Erkennung", daemon=True).start()
 
     def stopp(self) -> None:
-        self._stopp.set()
-        if self._thread is not None:
-            self._thread.join(timeout=1.0)
-        self.audio.stoppen()
-        self.midi.stoppen()
-        self.regie.stoppen()
-        self.fernbedienung.ausschalten()
-        self.ausgabe.ausschalten()
+        """Beenden. Läuft genau einmal (beim Beenden riefen es uvicorn und start.beenden() gleichzeitig auf – das
+        schloss den Ton doppelt und stürzte ab). Ein zweiter Aufruf wartet, bis der erste fertig ist.
+        Reihenfolge: Bild-Takt anhalten, dann sofort Blackout, dann der Rest. Jeder Schritt einzeln abgesichert."""
+        with self._stopp_sperre:
+            erster = not self._stopp_begonnen
+            self._stopp_begonnen = True
+        if not erster:
+            self._stopp_fertig.wait(timeout=8.0)
+            return
+        try:
+            self._stopp.set()
+            schritte = [("Bild-Takt", lambda: self._thread is not None and self._thread.join(timeout=1.0)),
+                        ("DMX aus (Blackout)", self.ausgabe.ausschalten),
+                        ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("KI-Regie", self.regie.stoppen),
+                        ("Fernbedienung", self.fernbedienung.ausschalten)]
+            for name, schritt in schritte:
+                try:
+                    schritt()
+                except Exception:
+                    logging.exception("Beenden: %s", name)
+        finally:
+            self._stopp_fertig.set()
 
     def _geschlafen(self, sekunden: float) -> None:
         minuten = round(sekunden / 60, 1)

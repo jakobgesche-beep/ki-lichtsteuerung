@@ -9,6 +9,7 @@ Wer eine neue Quelle bauen will, braucht nur lies() und schliessen().
 from __future__ import annotations
 
 import queue
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -166,13 +167,20 @@ def _sounddevice():
     return sounddevice
 
 
+# PortAudio verträgt kein gleichzeitiges Öffnen/Schließen/Neu-Einlesen aus zwei Fäden: Das gab am 29.11. zwei
+# Abstürze beim Beenden („pointer being freed was not allocated“ / SIGSEGV in CloseStream). Alles, was Tonströme
+# anlegt, schließt oder PortAudio neu startet, läuft deshalb unter dieser Sperre.
+PA_SPERRE = threading.RLock()
+
+
 def eingaenge() -> list:
     """Alle Audio-Eingänge des Rechners für die Auswahl in der Oberfläche (jedes Gerät nur einmal)."""
     try:
         sd = _sounddevice()
-        apis = [h["name"] for h in sd.query_hostapis()]
-        alle = [{"nummer": i, "name": g["name"], "kanaele": g["max_input_channels"], "api": apis[g["hostapi"]]}
-                for i, g in enumerate(sd.query_devices()) if g["max_input_channels"] > 0]
+        with PA_SPERRE:
+            apis = [h["name"] for h in sd.query_hostapis()]
+            alle = [{"nummer": i, "name": g["name"], "kanaele": g["max_input_channels"], "api": apis[g["hostapi"]]}
+                    for i, g in enumerate(sd.query_devices()) if g["max_input_channels"] > 0]
     except Exception:
         return []
     alle = [e for e in alle if e["api"] not in API_NIE]
@@ -229,6 +237,11 @@ class Eingang:
 
     def __init__(self, geraet: Optional[int] = None, kanaele: tuple = (1,), name: Optional[str] = None,
                  api: Optional[str] = None, rollen: Optional[dict] = None):
+        self.strom = None
+        with PA_SPERRE:                  # nie gleichzeitig mit einem Schließen/Neu-Einlesen in einem anderen Faden
+            self._oeffnen(geraet, kanaele, name, api, rollen)
+
+    def _oeffnen(self, geraet, kanaele, name, api, rollen) -> None:
         try:
             sd = _sounddevice()
         except Exception as fehler:
@@ -344,13 +357,22 @@ class Eingang:
         return ", ".join(teile)
 
     def schliessen(self) -> None:
-        try:
-            self.strom.stop()
-            self.strom.close()
-        except Exception:
-            pass
+        """Darf mehrfach und aus mehreren Fäden aufgerufen werden: Geschlossen wird genau einmal."""
+        with PA_SPERRE:
+            strom, self.strom = self.strom, None
+            if strom is None:
+                return
+            for schritt in (strom.stop, strom.close):
+                try:
+                    schritt()
+                except Exception:
+                    pass
 
     def neu_oeffnen(self) -> "Eingang":
+        with PA_SPERRE:              # Schließen, neu Einlesen und Öffnen am Stück (kein anderer Faden dazwischen)
+            return self._neu_oeffnen()
+
+    def _neu_oeffnen(self) -> "Eingang":
         """Nach einem Abriss: dasselbe Gerät wieder öffnen.
 
         Erst einfach neu öffnen. Nur wenn das Gerät in der Liste fehlt (USB-Kabel war ab), die Geräteliste von
