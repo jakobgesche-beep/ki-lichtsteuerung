@@ -345,6 +345,10 @@ function schalter(i, text, feld, danach) {
   return e;
 }
 
+// --- Zuhause testen: Aufnahme pro Kanal (bleibt beim Preset-Wechsel), rechnet nach jeder Änderung neu ---------------
+const probeJe = {};
+function mitToken(url) { return istLokal ? url : `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token || "")}`; }
+
 // --- Kanal-Detail --------------------------------------------------------------------------------------------------
 function detail(wurzel, i) {
   const l = () => einst.linien[i];
@@ -439,14 +443,61 @@ function detail(wurzel, i) {
   const datei = el("input", { type: "file", accept: "audio/*", hidden: true });
   const ablage = el("div.ablage", {}, "Aufnahme hierher ziehen oder ", el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); datei.click(); } }, "Datei wählen"),
     el("br"), el("span.klein", {}, "zum Beispiel ein Sprachmemo vom Handy. Bearbeitet mit diesem Kanal, dann vorher/nachher anhören."));
+  function infoText(p) {
+    const m = p.messung || {}, l = einst.linien[i];
+    let text = `Kompressor drückt bis ${zahl(m.komp_min_db)} dB, De-Esser bis ${zahl(m.deesser_min_db)} dB, Limiter bis ${zahl(m.limiter_min_db)} dB.`;
+    // Handy-Aufnahmen sind oft leise: Dann erreicht der Ton die Schwelle nie und der Kompressor tut (fast) nichts
+    if (l.komp_an && (m.komp_min_db ?? 0) > -1.5) text += ` Der Kompressor greift kaum – die Aufnahme ist leiser als seine Schwelle (${zahl(l.komp_schwelle_db)} dB). Schwelle runter oder „Eingang“ hoch (wie am X32 der Gain).`;
+    p.el.info.textContent = text;
+  }
+  function probeZeigen() {
+    const p = probeJe[i];
+    if (!p) { ergebnis.replaceChildren(); return; }
+    const vor = el("audio", { controls: true, preload: "auto", src: mitToken(p.vorher) });
+    const nach = el("audio", { controls: true, preload: "auto", src: mitToken(p.nachher) });
+    const info = el("span.leise.klein");
+    // Vorher ↔ Nachher an derselben Stelle umschalten: So hört man den Unterschied direkt
+    const ab = el("button", { onclick: () => {
+      const von = !vor.paused ? vor : !nach.paused ? nach : null;
+      const zu = von === nach ? vor : nach;
+      const t = von ? von.currentTime : Math.max(vor.currentTime, nach.currentTime);
+      if (von) von.pause();
+      zu.currentTime = t;
+      zu.play().catch(() => {});
+      ab.textContent = zu === vor ? "Spielt: VORHER – umschalten" : "Spielt: NACHHER – umschalten";
+    } }, "Vorher ↔ Nachher");
+    vor.addEventListener("play", () => nach.pause());
+    nach.addEventListener("play", () => vor.pause());
+    p.el = { vor, nach, info, ab };
+    ergebnis.replaceChildren(el("p", {}, el("b", {}, "Vorher")), vor,
+      el("p", {}, el("b", {}, "Nachher"), el("span.leise.klein", {}, " – mit den Einstellungen von jetzt (rechnet nach jeder Änderung neu)")), nach,
+      el("div.zeile", {}, ab, info));
+    infoText(p);
+  }
+  async function neuBerechnen(p, jetzt) {
+    p.laeuft = true;
+    p.el.info.textContent = "rechnet neu …";
+    try {
+      const a = await api(`/api/datei/${p.id}/neu?linie=${i}`, {});
+      p.einst = jetzt; p.nachher = a.nachher; p.messung = a.messung;
+      const n = p.el.nach, lief = !n.paused, t = n.currentTime;
+      n.src = mitToken(a.nachher);
+      n.addEventListener("loadedmetadata", () => { n.currentTime = Math.min(t, n.duration || t); if (lief) n.play().catch(() => {}); }, { once: true });
+      infoText(p);
+    } catch (f) {
+      p.einst = jetzt;
+      p.el.info.textContent = f.message;
+      if (/gibt es nicht mehr/.test(f.message)) delete probeJe[i];
+    }
+    p.laeuft = false;
+  }
   async function hochladen(f) {
     ergebnis.replaceChildren(el("p.leise", {}, "bearbeite …"));
     try {
+      const jetzt = JSON.stringify(einst.linien[i]);
       const a = await api(`/api/datei?linie=${i}&name=${encodeURIComponent(f.name)}`, f, true);
-      const t = istLokal ? "" : `?token=${encodeURIComponent(token || "")}`;
-      ergebnis.replaceChildren(el("p", {}, el("b", {}, "Vorher")), el("audio", { controls: true, src: a.vorher + t }),
-        el("p", {}, el("b", {}, "Nachher")), el("audio", { controls: true, src: a.nachher + t }),
-        el("p.leise.klein", {}, `Kompressor bis ${zahl(a.messung.komp_min_db)} dB, De-Esser bis ${zahl(a.messung.deesser_min_db)} dB`));
+      probeJe[i] = { id: a.id, vorher: a.vorher, nachher: a.nachher, messung: a.messung, einst: jetzt, wartet: jetzt, seit: 0, laeuft: false };
+      probeZeigen();
     } catch (f) { ergebnis.replaceChildren(el("p.status-text.rot", {}, f.message)); }
   }
   datei.addEventListener("change", () => datei.files[0] && hochladen(datei.files[0]));
@@ -462,7 +513,15 @@ function detail(wurzel, i) {
   wurzel.replaceChildren(kopf, el("div.detail", {}, el("div", {}, eqFenster, kompFenster, deFenster),
     el("div", {}, pegelFenster, tonFenster, probeFenster)));
   requestAnimationFrame(() => eq.malen());
+  probeZeigen();                                       // eine schon hochgeladene Aufnahme wieder zeigen (z. B. nach Preset-Wechsel)
   return () => {
+    // Einstellung geändert? 0,6 s nach der letzten Änderung die Aufnahme neu bearbeiten
+    const p = probeJe[i];
+    if (p && p.el) {
+      const jetzt = JSON.stringify(einst.linien[i]);
+      if (jetzt !== p.wartet) { p.wartet = jetzt; p.seit = Date.now(); }
+      if (jetzt !== p.einst && !p.laeuft && Date.now() - p.seit > 600) neuBerechnen(p, jetzt);
+    }
     const s = stand?.linien?.[i] || {};
     ein.setzen(s.ein_db ?? -120); aus.setzen(s.aus_db ?? -120); lim.setzen(s.limiter_db ?? 0);
     kompAnzeige.setzen(s.komp_db ?? 0); deAnzeige.setzen(s.deesser_db ?? 0);

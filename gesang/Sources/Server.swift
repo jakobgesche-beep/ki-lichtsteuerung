@@ -109,6 +109,7 @@ final class Server {
     // braucht Sekunden, und in der Zeit muss der Motor weiter antworten (sonst hielten Wächter und Lichtsteuerung
     // ihn für abgestürzt).
     var proben: [String: (vorher: URL, nachher: URL)] = [:]
+    var probenFassung = 0
     let probenSchlange = DispatchQueue(label: "gesang.proben", qos: .utility)
     var offeneVerbindungen = 0
 
@@ -324,6 +325,7 @@ final class Server {
             return .json(["ok": true])
         default:
             if a.methode == "GET", a.pfad.hasPrefix("/api/datei/") { return probeLiefern(a.pfad) }
+            if a.methode == "POST", a.pfad.hasPrefix("/api/datei/"), a.pfad.hasSuffix("/neu") { probeNeu(a, fertig: spaeter); return nil }
             return .fehler("Gibt es nicht.", status: 404)
         }
     }
@@ -457,6 +459,42 @@ final class Server {
                         try? FileManager.default.removeItem(at: p.vorher); try? FileManager.default.removeItem(at: p.nachher)
                         self.proben.removeValue(forKey: alt)
                     }
+                }
+                fertig(antwort)
+            }
+        }
+    }
+
+    /// Die schon hochgeladene Aufnahme mit den Einstellungen von JETZT neu bearbeiten (die Oberfläche ruft das nach
+    /// jeder Änderung auf). Früher blieb „Nachher“ auf dem Stand vom Hochladen – Drehen am EQ änderte nichts Hörbares.
+    private func probeNeu(_ a: Anfrage, fertig: @escaping (Antwort) -> Void) {
+        let teile = a.pfad.split(separator: "/")          // api, datei, id, neu
+        guard teile.count == 4, let p = proben[String(teile[2])] else {
+            fertig(.fehler("Die Aufnahme gibt es nicht mehr – bitte noch einmal hineinziehen.", status: 404)); return
+        }
+        let i = Int(a.abfrage["linie"] ?? "0") ?? 0
+        guard (0..<LINIEN).contains(i) else { fertig(.fehler("Linie gibt es nicht.")); return }
+        var linie = motor.e.linien[i]
+        linie.an = true; linie.stumm = false; linie.clean = false; linie.bypass = false
+        let id = String(teile[2])
+        probenFassung += 1
+        let fassung = probenFassung
+        let neu = p.vorher.deletingLastPathComponent().appendingPathComponent("\(id)-nachher-\(fassung).wav")
+        probenSchlange.async { [weak self] in
+            var antwort: Antwort
+            do {
+                let messung = try dateiBearbeiten(ein: p.vorher, aus: neu, linie: linie)
+                antwort = .json(["id": id, "nachher": "/api/datei/\(id)/nachher?f=\(fassung)", "messung": messung])
+            } catch {
+                antwort = .fehler("Neu bearbeiten ging nicht (\(error.localizedDescription)).")
+            }
+            guard let self = self else { return }
+            self.motor.warteschlange.async {
+                if antwort.status == 200, let alt = self.proben[id] {
+                    if alt.nachher != neu { try? FileManager.default.removeItem(at: alt.nachher) }
+                    self.proben[id] = (alt.vorher, neu)
+                } else {
+                    try? FileManager.default.removeItem(at: neu)
                 }
                 fertig(antwort)
             }

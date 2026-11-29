@@ -361,3 +361,35 @@ def test_ohne_x32_einstellen_stuerzt_nicht_ab(motor, tmp_path):
     finally:
         p.kill()
         p.wait(5)
+
+
+def test_aufnahme_rechnet_nach_aenderung_neu(motor, tmp_path):
+    """Beim Nutzer (29.11.): Aufnahme hineingezogen, DANACH EQ/Kompressor extrem verstellt – „Nachher“ blieb gleich,
+    weil es nur beim Hochladen gerechnet wurde. Jetzt rechnet /api/datei/<id>/neu mit den Einstellungen von jetzt."""
+    import numpy as np
+    sf = pytest.importorskip("soundfile")
+    rng = np.random.default_rng(3)
+    x = rng.normal(0, 0.05, 48000 * 2).astype(np.float32)
+    sf.write(tmp_path / "memo.wav", x, 48000)
+    flach = [{"art": "glocke", "hz": 1000, "db": 0, "q": 1}] * 6
+    anfrage("/api/setzen", {"linie": 3, "werte": {"baender": flach, "lowcut_an": False, "komp_an": False, "deesser_an": False,
+                                                   "highcut_an": False}})
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/datei?linie=3&name=memo.wav", data=(tmp_path / "memo.wav").read_bytes(),
+                                 method="POST", headers={"Content-Type": "audio/wav"})
+    with urllib.request.urlopen(req, timeout=30) as a:
+        hoch = json.loads(a.read())
+
+    def band(url, f0=2500):
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}{url}", timeout=10) as a:
+            (tmp_path / "n.wav").write_bytes(a.read())
+        y, _ = sf.read(tmp_path / "n.wav")
+        spektrum = np.abs(np.fft.rfft(y))
+        f = np.fft.rfftfreq(len(y), 1 / 48000)
+        return 20 * np.log10(np.sqrt(np.mean(spektrum[(f > f0 / 1.15) & (f < f0 * 1.15)] ** 2)))
+
+    vorher = band(hoch["nachher"])
+    anfrage("/api/setzen", {"linie": 3, "werte": {"baender": [{"art": "glocke", "hz": 2500, "db": 12, "q": 1}] + flach[1:]}})
+    status, neu = anfrage(f"/api/datei/{hoch['id']}/neu?linie=3", {})
+    assert status == 200 and neu["nachher"] != hoch["nachher"]
+    assert band(neu["nachher"]) - vorher > 10                                  # der EQ ist jetzt drin
+    assert anfrage("/api/datei/gibtsnicht/neu?linie=3", {})[0] == 404
