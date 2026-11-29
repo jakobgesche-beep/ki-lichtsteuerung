@@ -268,6 +268,7 @@ final class LinienKette {
     let langsam: UnsafeMutablePointer<Int>               // Blöcke in Folge mit zu viel Rechenzeit
     let gleichspannung: UnsafeMutablePointer<Int>        // Proben, die eine Station selbst einseitig gemacht hat
     var nullProben = 0                                   // so viele Proben in Folge war der Eingang exakt 0 (nichts kommt an)
+    var uebersteuertZeit = -99.0                         // wann der Eingang zuletzt an 0 dBFS stieß (schon am X32 verzerrt)
     var fehlerZeiten = (-99.0, -99.0, -99.0)            // die letzten drei Stations-Fehler (Sekunden)
     var zeit = 0.0
     var cleanWegenFehler = false
@@ -520,6 +521,7 @@ final class LinienKette {
             if v.isFinite { spitze = max(spitze, abs(v)) } else { p[i] = 0 }
         }
         nullProben = spitze == 0 ? nullProben &+ n : 0
+        if spitze >= 0.989 { uebersteuertZeit = zeit }      // −0,1 dBFS: kommt vom X32 schon verzerrt an
         roh.update(from: p, count: n)
         ein.block(p, n)
         let budget = Double(n) / rate
@@ -630,7 +632,7 @@ final class LinienKette {
         else if l.bypass { zustand = "bypass" }
         else { zustand = "ok" }
         var d: [String: Any] = [
-            "zustand": zustand, "ausgelassen": weg, "fehler": fehlerGesamt,
+            "zustand": zustand, "ausgelassen": weg, "fehler": fehlerGesamt, "uebersteuert": zeit - uebersteuertZeit < 3,
             "ein_db": (ein.spitzeDb * 10).rounded() / 10, "aus_db": (aus.spitzeDb * 10).rounded() / 10,
             "komp_db": (komp.tiefste * 10).rounded() / 10, "deesser_db": (deesser.tiefste * 10).rounded() / 10,
             "limiter_db": (limiter.tiefste * 10).rounded() / 10,

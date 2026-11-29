@@ -131,7 +131,7 @@ final class Simulation {
                 continue
             }
             motor.uebernehmen()
-            for i in 0..<LINIEN where motor.aktiv[i] { eingang(i, motor.linien[i].e.eingang, motor.puffer[i]) }
+            for i in 0..<LINIEN where motor.geplant[i] { eingang(i, motor.linien[i].e.eingang, motor.puffer[i]) }
             motor.bearbeiten(n, ausgabe, beginn)
             probe &+= UInt64(n)
             bloecke &+= 1

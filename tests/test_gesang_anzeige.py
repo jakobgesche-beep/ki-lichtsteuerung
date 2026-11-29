@@ -109,6 +109,32 @@ def test_konzert_check_stufen(gesang_server):
     assert g.check_punkt()[0] == "hinweis"
 
 
+def test_konzert_check_neue_punkte(gesang_server):
+    """Stiller Kanal (nichts vom X32), fehlender Clean-Kanal, übersteuerter Eingang – mit klarer Anweisung."""
+    adresse, inhalt = gesang_server
+    g = Gesang(adresse)
+    inhalt["stand"] = stand(linien=[linie(1, eingang_still=True), linie(2)])
+    g.holen()
+    stufe, text = g.check_punkt()
+    assert stufe == "problem" and "Gesang 1 bekommt nichts vom X32 (USB 1)" in text and "Card Out" in text
+    inhalt["stand"] = stand(linien=[linie(1, clean_kanal=""), linie(2)])
+    g.holen()
+    stufe, text = g.check_punkt()
+    assert stufe == "hinweis" and "Clean-Kanal fehlt bei Gesang 1" in text
+    inhalt["stand"] = stand(linien=[linie(1), linie(2, uebersteuert=True)])
+    g.holen()
+    stufe, text = g.check_punkt()
+    assert stufe == "hinweis" and "übersteuert bei Gesang 2" in text and "Gain" in text
+    inhalt["stand"] = stand()
+    g.holen()
+    assert g.check_punkt()[0] == "ok"
+    # die Felder kommen auch beim iPad an
+    inhalt["stand"] = stand(linien=[linie(1, eingang_still=True, gruende={"EQ": "rechnete Unsinn"}), linie(2)])
+    g.holen()
+    z = g.zustand()
+    assert z["linien"][0]["eingang_still"] is True and z["linien"][0]["gruende"] == {"EQ": "rechnete Unsinn"}
+
+
 def test_mac_seite_ipad_konzertcheck_und_update_sperre(show, gesang_server):
     adresse, inhalt = gesang_server
     show.gesang.adresse = adresse

@@ -156,7 +156,9 @@ def test_ton_faden_ohne_speicher_und_rechtzeitig(sim):
 def test_einstellungen_kommen_im_ton_an(sim):
     sim.post("/api/preset", {"linie": 0, "name": "Neutral"})
     sim.linie(0, an=True, eingang=3, ausgang=9, lowcut_an=False)
-    s = sim.warten_bis(lambda s: s["linien"][0]["aus_db"] > -40, 3)
+    sim.warten_bis(lambda s: s["linien"][0]["aus_db"] > -40, 3)
+    time.sleep(0.5)                                               # Einschalten blendet 10 ms ein
+    s = sim.stand()
     ein, aus = s["linien"][0]["ein_db"], s["linien"][0]["aus_db"]
     assert abs(ein - aus) < 1.5, (ein, aus)                       # neutral: raus wie rein
     sim.linie(0, ausgang_db=-12)
@@ -197,3 +199,33 @@ def test_stiller_eingang_gibt_hinweis(sim):
     sim.linie(1, eingang=2)                                              # Kanal mit Ton: Hinweis weg
     s = sim.warten_bis(lambda s: not s["linien"][1].get("eingang_still"), 3)
     assert not s["linien"][1]["eingang_still"] and s["banner"] == ""
+
+
+def test_linie_an_aus_ohne_neustart(sim):
+    """Früher: An/Aus startete den Ton-Weg neu (auf dem echten Gerät ~0,7 s alle Rückwege still). Jetzt blendet nur
+    diese Linie in 10 ms ein oder aus; die anderen laufen ohne Lücke weiter."""
+    for i in range(2):
+        sim.post("/api/preset", {"linie": i, "name": "Neutral"})
+    sim.linie(0, an=True)
+    sim.linie(1, an=True)
+    s = sim.warten_bis(lambda s: s["linien"][0]["aus_db"] > -40 and s["linien"][1]["aus_db"] > -40, 3)
+    vorher = s["sim"]["bloecke"]
+    sim.linie(1, an=False)                                      # aus …
+    time.sleep(0.3)
+    sim.linie(1, an=True)                                       # … und wieder an
+    sim.linie(3, an=True)                                       # eine, die vorher aus war
+    time.sleep(1.0)
+    s = sim.stand()
+    assert s["neustarts"] == 0 and not s["warnungen"], s["warnungen"]
+    assert s["sim"]["bloecke"] > vorher + 500                   # derselbe Ton-Faden lief einfach weiter (kein Neustart)
+    assert s["linien"][0]["aus_db"] > -40 and s["linien"][1]["aus_db"] > -40 and s["linien"][3]["aus_db"] > -40
+    assert all(l["zustand"] == "ok" for l in (s["linien"][0], s["linien"][1], s["linien"][3]))
+
+
+def test_einschalten_auf_belegtem_rueckweg_startet_neu_mit_hinweis(sim):
+    sim.linie(0, an=True, ausgang=9)
+    sim.linie(1, an=False, ausgang=9)                           # aus, Rückweg schon belegt → kein fester Platz
+    time.sleep(0.3)
+    sim.linie(1, an=True)                                       # jetzt doch an: Neustart, Hinweis doppelter Rückweg
+    s = sim.warten_bis(lambda s: "denselben Rückweg" in s["banner"], 3)
+    assert "denselben Rückweg (USB 9)" in s["banner"] and s["zustand"] == "laeuft"

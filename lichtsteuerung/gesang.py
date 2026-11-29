@@ -88,7 +88,7 @@ class Gesang:
         if self.laeuft:
             s = self.stand
             linien = [{k: l.get(k) for k in ("nummer", "name", "an", "zustand", "preset", "ein_db", "aus_db", "komp_db",
-                                             "ausgelassen", "gruende", "eingang_still", "clean_kanal", "eingang", "ausgang")}
+                                             "ausgelassen", "gruende", "eingang_still", "uebersteuert", "clean_kanal", "eingang", "ausgang")}
                       for l in s.get("linien", [])]
             return {"laeuft": True, "zustand": s.get("zustand"), "meldung": s.get("meldung", ""), "banner": s.get("banner", ""),
                     "banner_art": s.get("banner_art", ""), "geraet": s.get("geraet"), "linien": linien,
@@ -123,8 +123,20 @@ class Gesang:
         if schlecht:
             return ("problem", "Gesang: " + ", ".join(f"{l['name']} {'CLEAN wegen Fehler' if l['zustand'] == 'clean_fehler' else 'Kanal fehlt'}"
                                                        for l in schlecht) + ".")
+        still = [l for l in aktive if l.get("eingang_still")]
+        if still:
+            return ("problem", "Gesang: " + ", ".join(f"{l['name']} bekommt nichts vom X32 (USB {l.get('eingang')})" for l in still)
+                    + ". Am X32 Routing → Card Out prüfen.")
         teils = [l for l in aktive if l.get("zustand") in ("ausgelassen", "clean", "bypass", "stumm")]
         if teils:
             return ("hinweis", "Gesang: " + ", ".join(f"{l['name']} {l['zustand']}" for l in teils) + ".")
+        ohne_clean = [l for l in aktive if not (l.get("clean_kanal") or "").strip()]
+        if ohne_clean:
+            return ("hinweis", "Gesang: Clean-Kanal fehlt bei " + ", ".join(l["name"] for l in ohne_clean)
+                    + " (im Gesang-Setup eintragen – das steht im Notfall im roten Banner).")
+        laut = [l for l in aktive if l.get("uebersteuert")]
+        if laut:
+            return ("hinweis", "Gesang: Eingang übersteuert bei " + ", ".join(l["name"] for l in laut)
+                    + " – am X32 den Gain dieses Kanals etwas zurückdrehen.")
         anzahl = "1 Kanal" if len(aktive) == 1 else f"{len(aktive)} Kanäle"
         return ("ok", f"Gesang läuft: {anzahl} ({', '.join(l['name'] for l in aktive)}).")

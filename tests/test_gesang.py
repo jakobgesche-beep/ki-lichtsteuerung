@@ -214,6 +214,15 @@ def test_viel_verstaerkung_ist_laut_aber_kein_fehler(gesang, tmp_path):
     assert np.max(np.abs(aus)) <= 0.9
 
 
+def test_uebersteuerter_eingang_wird_erkannt(gesang, tmp_path):
+    """Kommt vom X32 schon 0 dBFS an (Preamp übersteuert), zeigt Gesang das – leise Signale nicht."""
+    _, m = bearbeiten(gesang, tmp_path, sinus(300, 1.0, -6), preset="Neutral", name="normal")
+    assert m["uebersteuert"] is False
+    voll = (np.clip(1.3 * np.sin(2 * np.pi * 300 * np.arange(RATE) / RATE), -1, 1)).astype(np.float32)
+    _, m = bearbeiten(gesang, tmp_path, voll, preset="Neutral", name="voll")
+    assert m["uebersteuert"] is True
+
+
 def _tiefe_laute_signale():
     """Echte Signale, die lange auf einer Seite bleiben (früher Fehlalarm: „Eingang ausgelassen“, bei 32er-Puffer CLEAN)."""
     rng = np.random.default_rng(1)

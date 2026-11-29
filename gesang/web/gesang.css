@@ -96,6 +96,13 @@ canvas.eq { width: 100%; height: 280px; display: block; touch-action: none; back
 .tabelle { width: 100%; border-collapse: collapse; }
 .tabelle-rahmen { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .gelb-text { color: var(--gelb, #f2c200); }
+.check { list-style: none; margin: 0; padding: 0; }
+.check li { padding: 4px 0 4px 26px; position: relative; }
+.check li::before { position: absolute; left: 0; width: 18px; text-align: center; font-weight: 700; }
+.check li.ok::before { content: "✓"; color: var(--gruen); }
+.check li.warn::before { content: "!"; color: var(--gelb); }
+.check li.rot::before { content: "✗"; color: var(--rot); }
+.check li.rot { color: #ff8a80; }
 .tabelle-rahmen .tabelle { min-width: 560px; }
 .tabelle td, .tabelle th { border-bottom: 1px solid var(--linie); padding: 6px; text-align: left; }
 .qr { background: #fff; padding: 8px; border-radius: 6px; width: 220px; max-width: 100%; }

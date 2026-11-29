@@ -122,7 +122,11 @@ function ampelArt(z) {
 }
 function zustandText(l) {
   const z = l.zustand;
-  if (z === "ok") return l.eingang_still ? [`Vom X32 kommt auf USB ${l.eingang} nichts an (ganz still)`, "gelb"] : ["", ""];
+  if (z === "ok") {
+    if (l.eingang_still) return [`Vom X32 kommt auf USB ${l.eingang} nichts an (ganz still)`, "gelb"];
+    if (l.uebersteuert) return ["Eingang übersteuert – am X32 den Gain dieses Kanals etwas zurückdrehen", "gelb"];
+    return ["", ""];
+  }
   if (z === "aus") return ["aus", ""];
   if (z === "bypass") return ["Effekte aus", "gelb"];
   if (z === "stumm") return ["stumm", "gelb"];
@@ -521,7 +525,42 @@ function setup(wurzel) {
   kopplungZeigen();
 
   const warnungen = el("ul.leise.klein");
+  // Check vor dem Konzert: alles, was Gesang selbst prüfen kann, als Liste mit Häkchen (nur Anzeige)
+  const check = el("ul.check");
+  let checkVorher = "";
+  function checkZeigen() {
+    if (!stand) return;
+    const punkte = [];
+    const punkt = (art, text) => punkte.push([art, text]);
+    if (stand.zustand === "laeuft") punkt("ok", `Ton-Gerät „${stand.geraet}“ läuft (${runden(stand.rate / 1000, 1)} kHz, Puffer ${einst.puffer})`);
+    else punkt("rot", `Ton-Gerät: ${stand.meldung || stand.zustand}`);
+    if (stand.mikrofon === "erlaubt") punkt("ok", "Gesang darf den Ton vom X32 lesen");
+    else if (stand.mikrofon === "verweigert") punkt("rot", "Erlaubnis fehlt: Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → „Gesang“ einschalten");
+    else if (stand.mikrofon === "offen") punkt("warn", "macOS fragt noch, ob Gesang den Ton lesen darf (Fenster „Mikrofon“ → Erlauben)");
+    if (einst.puffer < 64) punkt("warn", "Puffer 32 ist sehr knapp – 64 nehmen, wenn es knackt");
+    const aktiv = einst.linien.map((l, i) => [l, stand.linien?.[i] || {}]).filter(([l]) => l.an);
+    if (!aktiv.length) punkt("warn", "Kein Kanal an (unten bei „an“ anhaken)");
+    for (const [l, s] of aktiv) {
+      if (s.zustand === "kanal_fehlt") punkt("rot", `${l.name}: USB ${l.eingang} oder ${l.ausgang} gibt es am Gerät nicht`);
+      else if (s.eingang_still) punkt("rot", `${l.name}: Vom X32 kommt auf USB ${l.eingang} nichts an (Routing → Card Out prüfen)`);
+      else if ((s.ein_db ?? -120) > -70) punkt("ok", `${l.name}: Ton kommt an (USB ${l.eingang} → zurück auf USB ${l.ausgang})`);
+      else punkt("warn", `${l.name}: noch kein Ton – einmal ins Mikro sprechen`);
+      if (s.uebersteuert) punkt("warn", `${l.name}: übersteuert – am X32 den Gain etwas zurückdrehen`);
+      if ((l.clean_kanal || "").trim()) punkt("ok", `${l.name}: Clean-Kanal am Pult „${l.clean_kanal}“`);
+      else punkt("warn", `${l.name}: Clean-Kanal eintragen (steht im Notfall im roten Banner)`);
+    }
+    if ((stand.banner || "").includes("denselben Rückweg")) punkt("rot", stand.banner);
+    if (stand.lesefehler) punkt("warn", `${stand.lesefehler} Lesefehler seit dem Start`);
+    const last = Math.round((stand.rechenzeit ?? 0) * 100);
+    punkt(last < 60 ? "ok" : "warn", `Mac schafft es (höchstens ${last} % der Zeit pro Block)`);
+    const schluessel = JSON.stringify(punkte);
+    if (schluessel === checkVorher) return;
+    checkVorher = schluessel;
+    check.replaceChildren(...punkte.map(([art, text]) => el(`li.${art}`, {}, text)));
+  }
   wurzel.replaceChildren(
+    el("section.fenster", {}, el("header", {}, "Check vor dem Konzert"), el("div.inhalt", {}, check,
+      el("p.leise.klein", {}, "Alles grün? Dann am Pult einmal auf den Rückweg-Kanal (zum Beispiel 25) hören und mit dem Clean-Kanal vergleichen."))),
     el("section.fenster", {}, el("header", {}, "Ton-Gerät"), el("div.inhalt", {},
       el("div.zeile", {}, "Gerät", geraetWahl, "Puffer", puffer),
       el("p.leise.klein", {}, "Am Abend: X32 per USB (heißt meist „X-USB“). Kleiner Puffer = wenig Verzögerung; knackt es, 128 nehmen."))),
@@ -535,6 +574,7 @@ function setup(wurzel) {
     el("section.fenster", {}, el("header", {}, "Handy / iPad"), el("div.inhalt", {}, kopplung)),
     el("section.fenster", {}, el("header", {}, "Meldungen"), el("div.inhalt", {}, warnungen)));
   return () => {
+    checkZeigen();
     const w = stand?.warnungen || [];
     if (warnungen.dataset.n !== String(w.length)) {
       warnungen.dataset.n = String(w.length);

@@ -18,7 +18,10 @@ final class Motor {
     let maxProben = 4096
     let puffer: [UnsafeMutablePointer<Float>]
     let eingabe: UnsafeMutableAudioBufferListPointer
-    var aktiv = [Bool](repeating: false, count: LINIEN)
+    /// Hat Linie i ihren festen Platz im Ton-Weg (Kanal-Zuordnung beim Start)? Eingeschaltete immer, ausgeschaltete,
+    /// wenn ihr Rückweg frei ist. Dann geht An/Aus ohne Neustart (ein Neustart macht alle Rückwege ~0,7 s still).
+    /// Wird nur geschrieben, solange kein Ton-Faden läuft; der Ton-Faden liest es nur.
+    var geplant = [Bool](repeating: false, count: LINIEN)
 
     // Einstellungen: gehören dem Steuer-Thread; an den Ton-Thread per Übergabe-Fach
     var e = Einstellungen()
@@ -105,10 +108,7 @@ final class Motor {
             geraet = g
             rate = g.rate
             linienAnlegen(rate: rate)
-            for i in 0..<LINIEN {
-                let l = e.linien[i]
-                aktiv[i] = l.an && l.eingang <= g.eingaenge && l.ausgang <= g.ausgaenge
-            }
+            _ = planen(g)
             let s = Simulation(motor: self, puffer: e.puffer, rate: rate)
             sim = s
             s.starten()
@@ -142,16 +142,40 @@ final class Motor {
         uebergeben = [e]
     }
 
+    /// Kanal-Zuordnung für den Start: setzt `geplant` und gibt die Ausgangs-Karte zurück (Gerätekanal → Linie).
+    func planen(_ g: Geraet) -> [Int32] {
+        func rueckwege(_ l: Linie) -> [Int] { l.ausgang_stereo && l.ausgang < g.ausgaenge ? [l.ausgang, l.ausgang + 1] : [l.ausgang] }
+        var karte = [Int32](repeating: -1, count: max(1, g.ausgaenge))
+        for i in 0..<LINIEN {
+            let l = e.linien[i]
+            geplant[i] = l.an && l.eingang <= g.eingaenge && l.ausgang <= g.ausgaenge
+        }
+        var belegt = Set<Int>()
+        for i in 0..<LINIEN where geplant[i] { for k in rueckwege(e.linien[i]) { belegt.insert(k) } }
+        // Ausgeschaltete nur auf freie Rückwege (nie einem eingeschalteten etwas wegnehmen)
+        for i in 0..<LINIEN where !geplant[i] {
+            let l = e.linien[i]
+            guard l.eingang <= g.eingaenge && l.ausgang <= g.ausgaenge else { continue }
+            let r = rueckwege(l)
+            if r.allSatisfy({ !belegt.contains($0) }) { geplant[i] = true; for k in r { belegt.insert(k) } }
+        }
+        // Erst die ausgeschalteten, dann die eingeschalteten (bei zwei eingeschalteten auf demselben Rückweg gewinnt
+        // wie bisher die spätere; dafür gibt es einen Hinweis)
+        for an in [false, true] {
+            for i in 0..<LINIEN where geplant[i] && e.linien[i].an == an {
+                for k in rueckwege(e.linien[i]) { karte[k - 1] = Int32(i) }
+            }
+        }
+        return karte
+    }
+
     func starten() throws {
         stoppen()
         guard let g = findeGeraet(e.geraet) else { throw Fehler.geraetFehlt(e.geraet) }
         geraet = g
         rate = g.rate > 0 ? g.rate : 48000
         linienAnlegen(rate: rate)
-        for i in 0..<LINIEN {
-            let l = e.linien[i]
-            aktiv[i] = l.an && l.eingang <= g.eingaenge && l.ausgang <= g.ausgaenge
-        }
+        var ausKarte = planen(g)
 
         var beschreibung = AudioComponentDescription(componentType: kAudioUnitType_Output, componentSubType: kAudioUnitSubType_HALOutput,
                                                      componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0)
@@ -174,15 +198,9 @@ final class Motor {
         try pruefe(AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &format, formatGroesse), "Format Eingang")
         try pruefe(AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &format, formatGroesse), "Format Ausgang")
         // Eingänge: Linie i holt ihren USB-Kanal; Ausgänge: jeder Rückweg bekommt seine Linie
-        var einKarte = (0..<LINIEN).map { i -> Int32 in aktiv[i] ? Int32(e.linien[i].eingang - 1) : 0 }
+        var einKarte = (0..<LINIEN).map { i -> Int32 in geplant[i] ? Int32(e.linien[i].eingang - 1) : 0 }
         try pruefe(AudioUnitSetProperty(u, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Output, 1, &einKarte,
                                         UInt32(4 * einKarte.count)), "Eingangskanäle")
-        var ausKarte = [Int32](repeating: -1, count: max(1, g.ausgaenge))
-        for i in 0..<LINIEN where aktiv[i] {
-            let a = e.linien[i].ausgang - 1
-            ausKarte[a] = Int32(i)
-            if e.linien[i].ausgang_stereo && a + 1 < g.ausgaenge { ausKarte[a + 1] = Int32(i) }
-        }
         try pruefe(AudioUnitSetProperty(u, kAudioOutputUnitProperty_ChannelMap, kAudioUnitScope_Input, 0, &ausKarte,
                                         UInt32(4 * ausKarte.count)), "Ausgangskanäle")
         var maxRahmen = UInt32(maxProben)
@@ -233,9 +251,12 @@ final class Motor {
     func setzen(_ neu: Einstellungen, speichern: Bool = true) {
         var n = neu
         n.pruefen()
+        // Neustart (alle Rückwege kurz still) nur, wenn sich die Kanal-Zuordnung ändern muss. Ein- und Ausschalten
+        // einer Linie mit festem Platz geht ohne: Sie blendet in 10 ms ein oder aus.
         let wegNeu = e.geraet != n.geraet || e.puffer != n.puffer || (0..<LINIEN).contains { i in
-            e.linien[i].an != n.linien[i].an || e.linien[i].eingang != n.linien[i].eingang
-                || e.linien[i].ausgang != n.linien[i].ausgang || e.linien[i].ausgang_stereo != n.linien[i].ausgang_stereo
+            e.linien[i].eingang != n.linien[i].eingang || e.linien[i].ausgang != n.linien[i].ausgang
+                || e.linien[i].ausgang_stereo != n.linien[i].ausgang_stereo
+                || (n.linien[i].an && !e.linien[i].an && !geplant[i])
         }
         e = n
         if speichern { e.speichern(einstellungenOrt()) }
@@ -390,7 +411,9 @@ final class Motor {
     /// Die Eingänge in `puffer` bearbeiten und in die Ausgänge schreiben (live und in der Simulation gleich).
     @inline(__always) func bearbeiten(_ n: Int, _ liste: UnsafeMutableAudioBufferListPointer, _ beginn: UInt64) {
         for i in 0..<LINIEN {
-            if aktiv[i] { linien[i].verarbeite(puffer[i], anzahl: n) } else { memset(puffer[i], 0, n * 4) }
+            // An oder noch beim Ausblenden (laut > 0): rechnen. Die Linie blendet selbst weich (10 ms).
+            if geplant[i] && (linien[i].e.an || linien[i].laut > 0) { linien[i].verarbeite(puffer[i], anzahl: n) }
+            else { memset(puffer[i], 0, n * 4) }
         }
         // Zählschleife statt enumerated(): Die braucht beim ersten Mal eine Typ-Beschreibung von Swift (Speicher im Ton-Faden)
         for i in 0..<min(LINIEN, liste.count) {
@@ -425,9 +448,9 @@ final class Motor {
         for i in 0..<LINIEN {
             let l = e.linien[i]
             var d = linien.count == LINIEN ? linien[i].stand(l) : ["zustand": "aus"]
-            if !aktiv[i] && l.an && zustand == "laeuft" { d["zustand"] = "kanal_fehlt" }
+            if !geplant[i] && l.an && zustand == "laeuft" { d["zustand"] = "kanal_fehlt" }
             // 3 s lang exakt 0 am Eingang: Vom X32 kommt auf diesem USB-Kanal nichts an (nicht geroutet, kein Zugriff)
-            d["eingang_still"] = zustand == "laeuft" && aktiv[i] && linien.count == LINIEN && linien[i].nullProben > Int(3 * rate)
+            d["eingang_still"] = zustand == "laeuft" && geplant[i] && l.an && linien.count == LINIEN && linien[i].nullProben > Int(3 * rate)
             d["nummer"] = i + 1; d["name"] = l.name; d["an"] = l.an; d["preset"] = l.preset
             d["eingang"] = l.eingang; d["ausgang"] = l.ausgang; d["clean_kanal"] = l.clean_kanal
             liste.append(d)
