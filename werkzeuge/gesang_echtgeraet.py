@@ -35,6 +35,7 @@ import sounddevice as sd
 
 PROJEKT = Path(__file__).resolve().parent.parent
 probleme = []
+letzte_luecken_ms = []          # wo die zuletzt gefundenen Gesang-Lücken liegen (ms ab Beginn des Vergleichs)
 
 
 def pruefe(gut, text):
@@ -82,6 +83,8 @@ def vergleich(kabel, gesang, versatz, stueck=120):
     for d in range(-1, v + 2):                      # Aufnahme (d = 0) bis Abspielen (d ≈ Verzögerung), ±1 Spielraum
         erklaert |= np.roll(lk, d)
     nur_gesang = int(np.sum(lg & ~erklaert))
+    global letzte_luecken_ms
+    letzte_luecken_ms = [round(k * stueck / 48.0) for k in np.flatnonzero(lg & ~erklaert)]
     # Pegel: Gesang um die Verzögerung verschoben, nur Stücke ohne jede Lücke
     g = gesang[versatz:versatz + n]
     k = kabel[:n]
@@ -261,7 +264,7 @@ def main():
             return 3
         # Eine Linie aus- und wieder einschalten, während Ton läuft: Die anderen Rückwege dürfen keine Lücke haben
         import threading
-        neustarts = motor.stand()["neustarts"]
+        starts = motor.stand().get("ton_starts")
         schalten = [threading.Timer(1.2, lambda: motor.post("/api/setzen", {"linie": 3, "werte": {"an": False}})),
                     threading.Timer(2.2, lambda: motor.post("/api/setzen", {"linie": 3, "werte": {"an": True}}))]
         for t in schalten:
@@ -275,8 +278,11 @@ def main():
         aus, ein = paar
         bereich = slice(int(48000 * 0.5), len(ein) - int(48000 * 0.3))
         _, _, eigene = vergleich(ein[bereich, 0], ein[bereich, 8], 199)
-        pruefe(eigene == 0 and motor.stand()["neustarts"] == neustarts,
-               f"Linie 4 aus und wieder an: Kanal 9 (Linie 1) ohne eigene Lücke ({eigene * 2.5:.0f} ms), kein Neustart")
+        if eigene:
+            print(f"  (Gesang-Lücken bei {letzte_luecken_ms[:40]} ms ab 0,5 s; umgeschaltet etwa bei 700 und 1700 ms)", flush=True)
+        jetzt = motor.stand().get("ton_starts")
+        pruefe(jetzt == starts, f"Linie 4 aus und wieder an: Ton-Weg nicht neu gestartet (Starts {starts} → {jetzt})")
+        pruefe(eigene == 0, f"Linie 4 aus und wieder an: Kanal 9 (Linie 1) ohne eigene Lücke ({eigene * 2.5:.0f} ms)")
         impulse_12 = np.abs(ein[int(48000 * 2.5):, 11]).max()
         pruefe(impulse_12 > 0.1, f"Linie 4 nach dem Einschalten wieder da (Impulse auf Kanal 12: {impulse_12:.2f})")
         # Am Konzert liest die Lichtsteuerung gleichzeitig vom selben Gerät (mit 44,1 kHz, so öffnet quellen.py den Eingang):
@@ -306,6 +312,8 @@ print(json.dumps({{"bloecke": bloecke[0], "spitze": spitze[0]}}))
             aus2, ein2 = paar
             rest = slice(int(48000 * 0.5), len(aus2) - int(48000 * 0.3))
             k, g, eigene = vergleich(ein2[rest, 0], ein2[rest, 8], 199)
+            if eigene:
+                print(f"  (Gesang-Lücken bei {letzte_luecken_ms[:40]} ms ab 0,5 s)", flush=True)
             pruefe(abs(g - k) < 0.1 and eigene == 0, f"Gesang-Ton dabei unverändert ({g:.2f} dBFS, Kabel {k:.2f}, eigene Lücken {eigene})")
         else:
             pruefe(False, "Messung während die „Lichtsteuerung“ mitliest ging nicht")

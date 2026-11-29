@@ -54,6 +54,7 @@ final class Motor {
     var mikrofonTakt = 0
     var tick = 0.0
     var neustarts = 0
+    var tonStarts = 0                                   // wie oft der Ton-Weg gestartet wurde (auch wegen Einstellungen)
     var warnungen: [String] = []
     var ohneGeraet = false
     var simulieren = false                              // nur für Tests: Gerät ohne Hardware (Simulation.swift)
@@ -120,6 +121,7 @@ final class Motor {
             let s = Simulation(motor: self, puffer: e.puffer, rate: rate)
             sim = s
             s.starten()
+            tonStarts += 1
             zustand = "laeuft"; meldung = ""
             stillSeit = 0
             rueckrufeVorher = rueckrufe
@@ -128,6 +130,7 @@ final class Motor {
         }
         do {
             try starten()
+            tonStarts += 1
             zustand = "laeuft"; meldung = ""
             stillSeit = 0
             rueckrufeVorher = rueckrufe
@@ -521,6 +524,7 @@ final class Motor {
             "version": GESANG_VERSION, "zustand": zustand, "meldung": meldung, "geraet": geraet?.name ?? e.geraet,
             "rate": rate, "puffer": e.puffer, "linien": liste, "banner": banner, "banner_art": bannerArt,
             "rechenzeit": (rechenzeitMax * 1000).rounded() / 1000, "lesefehler": lesefehler, "neustarts": neustarts,
+            "ton_starts": tonStarts,
             "warnungen": warnungen, "handy_an": e.handy_an, "gekoppelt": e.gekoppelt.count, "mikrofon": mikrofon,
         ].merging(sim?.stand() ?? [:]) { a, _ in a }
     }
