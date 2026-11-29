@@ -28,6 +28,13 @@ ditto -c -k --keepParent "$APP" "dist/Lichtsteuerung-$ARCH.zip"
 mkdir dist/dmg
 cp -R "$APP" dist/dmg/
 ln -s /Applications dist/dmg/Programme
-hdiutil create -quiet -volname Lichtsteuerung -srcfolder dist/dmg -format UDZO "dist/Lichtsteuerung-$ARCH.dmg"
+# hdiutil scheitert auf den Bau-Rechnern bei GitHub manchmal ohne eigenen Fehler („Resource busy“, v2.5.6 Intel):
+# bis zu 3 Versuche
+for versuch in 1 2 3; do
+  if hdiutil create -volname Lichtsteuerung -srcfolder dist/dmg -format UDZO "dist/Lichtsteuerung-$ARCH.dmg"; then break; fi
+  rm -f "dist/Lichtsteuerung-$ARCH.dmg"
+  if [ "$versuch" = 3 ]; then echo "hdiutil ging dreimal nicht"; exit 1; fi
+  echo "hdiutil ging nicht (Versuch $versuch), in 15 s noch einmal"; sleep 15
+done
 rm -rf dist/dmg
 ls -la dist/*.zip dist/*.dmg
