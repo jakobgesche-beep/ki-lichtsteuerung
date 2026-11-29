@@ -322,7 +322,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         if fehler:
             raise ValueError(" ".join(fehler))
         show.profile.speichern(profil)
-        return {"name": profil["name"]}
+        return {"name": profil["name"], "neu_geladen": show.profil_gespeichert(profil["name"])}
 
     # --- Profil-Entwürfe (Vorschau, dann Übernehmen) -------------------------
 

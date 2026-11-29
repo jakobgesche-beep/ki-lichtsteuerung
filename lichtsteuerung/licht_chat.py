@@ -812,6 +812,8 @@ class LichtChat:
         self.show.profile.speichern(profil)
         if laden:
             self.show.profil_laden(profil["name"])
+        else:
+            laden = self.show.profil_gespeichert(profil["name"])     # das aktive geändert: gilt sofort
         text = f"Profil „{profil['name']}“ gespeichert" + (" und geladen." if laden else ". Laden: Setup → Profile.")
         return {"name": profil["name"], "fader": None, "geladen": bool(laden), "text": text}
 

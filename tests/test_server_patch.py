@@ -43,3 +43,21 @@ def test_ort_wechseln_haengt_geraete_an_die_traverse(client):
     orte = [g["ort"] for g in antwort["geraete"]]
     assert all(o["ort"] == "traverse" and o["montage"] == "haengend" and o["z"] == 3.9 for o in orte)
     assert orte[0]["x"] < orte[1]["x"]
+
+
+def test_gespeichertes_aktives_profil_gilt_sofort(tmp_path):
+    """Früher galt live die alte Fassung weiter, nach einem Neustart plötzlich die neue."""
+    from lichtsteuerung import daten
+    daten.einrichten(tmp_path / "d")
+    show = Show(daten.Pfade(tmp_path / "d", daten.PROJEKT / "catalog"))
+    client = TestClient(erstelle_app(show))
+    aktiv = client.get("/api/profile").json()["aktiv"]
+    profil = client.get(f"/api/profile/{aktiv}").json()
+    alt = profil["max_helligkeit"]
+    neu = 0.5 if alt != 0.5 else 0.6
+    antwort = client.post("/api/profile", json={**profil, "max_helligkeit": neu}).json()
+    assert antwort["neu_geladen"] is True and show.profil["max_helligkeit"] == neu
+    # Ein anderes Profil speichern ändert das aktive nicht
+    anderes = {**profil, "name": "Nur gespeichert", "max_helligkeit": 0.2}
+    assert client.post("/api/profile", json=anderes).json()["neu_geladen"] is False
+    assert show.profil["name"] == aktiv and show.profil["max_helligkeit"] == neu

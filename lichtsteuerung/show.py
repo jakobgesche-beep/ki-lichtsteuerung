@@ -546,6 +546,14 @@ class Show:
             self.profil = profil
         self._sitzung_speichern()
 
+    def profil_gespeichert(self, name: str) -> bool:
+        """Wurde gerade das AKTIVE Profil gespeichert, gilt die neue Fassung sofort. Früher galt live weiter die alte,
+        nach einem Neustart plötzlich die neue – was man sah, war nicht, was gespeichert war."""
+        if name != self.profil.get("name"):
+            return False
+        self.profil_laden(name)
+        return True
+
     def _sitzung_speichern(self) -> None:
         daten.schreibe_json(self.pfade.sitzung, {"profil": self.profil["name"], "automatik": self.automatik_an,
                                                  "audio": self.audio_auftrag, "ki_regie": self.regie.an,

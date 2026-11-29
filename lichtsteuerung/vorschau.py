@@ -54,10 +54,12 @@ class Vorschau:
         self.meldungen = []
 
     def uebernehmen(self) -> str:
-        """Speichert den Entwurf als Datei. Live geht er damit noch nicht."""
+        """Speichert den Entwurf als Datei. Live geht er damit noch nicht – außer er ersetzt das aktive Profil."""
         if self.inhalt is None:
             raise ValueError("Es gibt keinen Entwurf zum Übernehmen.")
         name = self.inhalt["name"]
         self.show.profile.speichern(self.inhalt)
+        if self.art == "profil":
+            self.show.profil_gespeichert(name)
         self.verwerfen()
         return name
