@@ -267,3 +267,51 @@ def test_kuhschwanz_steilheit_hoechstens_1(motor):
                                                                      {"art": "glocke", "hz": 1000, "db": 3, "q": 5}]}})
     b = a["einstellungen"]["linien"][3]["baender"]
     assert b[0]["q"] == 1 and b[1]["q"] == 5
+
+
+def test_einstellungen_ueberleben_beenden_und_absturz(motor, tmp_path):
+    """Gespeichert wird im Hintergrund (gebündelt nach 0,5 s). Nichts darf verloren gehen: nicht bei einem Absturz
+    eine Sekunde später, nicht beim sofortigen Beenden (⌘Q schreibt vorher fertig), und von vielen schnellen
+    Änderungen zählt die letzte."""
+    import signal
+
+    def start():
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        p = subprocess.Popen([str(GESANG), "--motor", "--ohne-geraet"],
+                             env={**os.environ, "GESANG_PORT": str(port), "GESANG_DATEN": str(tmp_path)},
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/api/stand", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.05)
+        return p, port
+
+    def name(port, neu=None):
+        if neu is not None:
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/setzen", method="POST",
+                                         data=json.dumps({"linie": 0, "werte": {"name": neu}}).encode(),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=5).read()
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/einstellungen", timeout=5) as a:
+            return json.loads(a.read())["linien"][0]["name"]
+
+    p, port = start()
+    for k in range(30):                                   # EQ ziehen: viele Änderungen hintereinander
+        name(port, f"Zug {k}")
+    time.sleep(1.0)
+    p.send_signal(signal.SIGKILL)
+    p.wait(5)
+    p, port = start()
+    assert name(port) == "Zug 29"
+    name(port, "Gleich beendet")
+    p.send_signal(signal.SIGTERM)                         # wie ⌘Q: schreibt vorher fertig
+    p.wait(10)
+    p, port = start()
+    assert name(port) == "Gleich beendet"
+    p.kill()
+    p.wait(5)
