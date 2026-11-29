@@ -40,6 +40,25 @@ jobs:
           path: |
             dist/*.zip
             dist/*.dmg
+  gesang-geraet:
+    # Nur Probe-Zweig: Gesang mit einem echten Core-Audio-Gerät statt X32. „BlackHole 16ch“ ist ein virtuelles
+    # 16-Kanal-Gerät: Was auf Ausgang k geht, kommt auf Eingang k wieder an (wie ein Kabel). Siehe werkzeuge/gesang_echtgeraet.py
+    if: github.ref == 'refs/heads/mac-probe'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy sounddevice
+      - run: gesang/bauen.sh
+      - name: BlackHole 16ch installieren
+        run: |
+          brew install --cask blackhole-16ch
+          sudo killall coreaudiod || true
+          sleep 5
+          gesang/build/Gesang --geraete
+      - run: python werkzeuge/gesang_echtgeraet.py --mit-sudo
   windows:
     runs-on: windows-latest
     steps:
