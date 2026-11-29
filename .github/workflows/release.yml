@@ -60,6 +60,7 @@ jobs:
           gesang/build/Gesang --geraete
       - run: python werkzeuge/gesang_echtgeraet.py --mit-sudo
       - name: Lichtsteuerung – echtes PortAudio unter Last (Abstürze beim Beenden vom 29.11.)
+        if: ${{ !cancelled() }}            # läuft auch, wenn die Gesang-Messung davor rot war
         run: |
           pip install -r requirements.txt
           python werkzeuge/portaudio_stress.py --geraet "BlackHole 16ch" --runden 40
