@@ -348,7 +348,9 @@ print(json.dumps({{"bloecke": bloecke[0], "spitze": spitze[0]}}))
         nachmessen(mitlesen_messen, "Lichtsteuerung liest mit")
         ergebnis = messung_2b["ergebnis"]
         nachher = motor.stand()
-        print(f"  (Core Audio meldet Gesang-Überlast: {nachher.get('aussetzer')} seit Start, davor {vorher.get('aussetzer')})", flush=True)
+        print(f"  (Core Audio meldet Gesang-Überlast: {nachher.get('aussetzer')} seit Start, davor {vorher.get('aussetzer')}; "
+              f"längster Block brauchte {nachher.get('rechenzeit')} der Block-Zeit – klein = Gesang rechnet schnell genug, "
+              f"die Lücken kommen dann vom Rechner, der den Ton-Faden zu spät drannimmt)", flush=True)
         pruefe(abs(nachher["rate"] - 48000) < 1 and nachher["neustarts"] == vorher["neustarts"]
                and nachher["lesefehler"] == vorher["lesefehler"],
                f"Gesang unbeeindruckt: {nachher['rate']:.0f} Hz, Neustarts {nachher['neustarts'] - vorher['neustarts']}, "
@@ -360,6 +362,23 @@ print(json.dumps({{"bloecke": bloecke[0], "spitze": spitze[0]}}))
             pruefe(abs(g - k) < 0.1 and eigene == 0, f"Gesang-Ton dabei unverändert ({g:.2f} dBFS, Kabel {k:.2f}, eigene Lücken {eigene})")
         else:
             pruefe(False, "Messung während die „Lichtsteuerung“ mitliest ging nicht")
+        # Rückweg-Testton (Setup): 2 s 1 kHz −30 dBFS statt Gesang auf Linie 3 → Kanal 11
+        print("2c. Rückweg-Testton")
+        ausloeser = threading.Timer(0.4, lambda: motor.post("/api/testton", {"linie": 2}))
+        ausloeser.start()
+        paar = spielen_und_aufnehmen(a.geraet, 48000, sekunden=4.0)
+        ausloeser.join()
+        if paar is not None:
+            ein3 = paar[1]
+            stueck = ein3[int(48000 * 1.0):int(48000 * 2.0), 10]
+            spektrum = np.abs(np.fft.rfft(stueck * np.hanning(len(stueck))))
+            spitze = np.fft.rfftfreq(len(stueck), 1 / 48000)[int(np.argmax(spektrum))]
+            pruefe(abs(db(stueck) - (-33.0)) < 1.5 and abs(spitze - 1000) < 5,
+                   f"Testton kommt auf Kanal 11 an: {db(stueck):.1f} dB effektiv (−30-dBFS-Sinus = −33), {spitze:.0f} Hz")
+            danach = ein3[int(48000 * 3.2):int(48000 * 3.8), 10]
+            pruefe(abs(db(danach) - (-30.0)) < 1.5, f"danach wieder Gesang (Rauschen −24 − 6 dB: {db(danach):.1f} dB)")
+        else:
+            pruefe(False, "Messung beim Testton ging nicht")
         # Ein Block Einstellungen während der Ton läuft (wie am Handy): darf nichts kaputt machen
         for k in range(20):
             motor.post("/api/setzen", {"linie": 1, "werte": {"eingang_db": (k % 5) - 2}})
