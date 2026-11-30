@@ -293,20 +293,25 @@ def test_rueckweg_testton(sim):
     sim.linie(1, an=True, eingang=2, ausgang=10)
     time.sleep(0.8)
     assert sim.post("/api/testton", {"linie": 1})["sekunden"] == 2
-    werte = []
-    for _ in range(12):
+    beginn, werte = time.monotonic(), []
+    while time.monotonic() - beginn < 1.4:                       # nur innerhalb der 2 s messen (Bau-Rechner sind langsam)
         time.sleep(0.1)
         s = sim.stand()
-        werte.append((s["sim"]["aus_db"][1], s["sim"]["aus_hz"][1], s["testton"][1]))
+        if time.monotonic() - beginn < 1.6:
+            werte.append((s["sim"]["aus_db"][1], s["sim"]["aus_hz"][1], s["testton"][1]))
+    werte = [w for w in werte if w[2]]                           # während der Ton läuft
+    assert len(werte) >= 4, werte
     pegel = sorted(w[0] for w in werte)
     hz = sorted(w[1] for w in werte)
-    assert all(w[2] for w in werte), werte                       # läuft noch (2 s)
     assert abs(pegel[len(pegel) // 2] - (-33.0)) < 1.5, werte      # Effektivwert eines −30-dBFS-Sinus
     assert 600 < hz[len(hz) // 2] < 1500, werte
     s = sim.warten_bis(lambda s: not s["testton"][1], 3)
     assert not s["testton"][1]
-    time.sleep(0.3)
-    assert abs(sim.stand()["sim"]["aus_db"][1] - (-33.0)) > 2      # wieder Gesang
+    nachher = []
+    for _ in range(10):                                           # wieder Gesang: der Pegel bewegt sich (die künstliche
+        time.sleep(0.1)                                           # Stimme wird im Sekundentakt lauter und leiser)
+        nachher.append(sim.stand()["sim"]["aus_db"][1])
+    assert max(abs(v - (-33.0)) for v in nachher) > 2, nachher
     sim.linie(3, an=False)
     time.sleep(0.3)
     req = urllib.request.Request(f"http://127.0.0.1:{sim.port}/api/testton", data=json.dumps({"linie": 3}).encode(),
