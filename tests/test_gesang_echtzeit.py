@@ -48,22 +48,37 @@ class Sim:
     """Ein Motor mit simuliertem Gerät auf einem freien Port."""
 
     def __init__(self, gesang, daten, zaehler=None):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        self.port = s.getsockname()[1]
-        s.close()
-        umgebung = {**os.environ, "GESANG_PORT": str(self.port), "GESANG_DATEN": str(daten), "GESANG_TEST": "1"}
-        if zaehler:
-            umgebung["DYLD_INSERT_LIBRARIES"] = str(zaehler)
-        self.p = subprocess.Popen([str(gesang), "--motor", "--sim"], env=umgebung, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        for _ in range(200):
-            try:
-                if self.stand()["zustand"] == "laeuft":
-                    return
-            except OSError:
-                pass
-            time.sleep(0.05)
-        raise RuntimeError("Simulation startet nicht")
+        # Zwei Versuche (auf dem Bau-Rechner kann ein frisch gewählter Port schon wieder belegt sein). Klappt es nicht,
+        # steht in der Meldung, ob Gesang beendet wurde und was es gemeldet hat.
+        berichte = []
+        for _ in range(2):
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+            s.close()
+            umgebung = {**os.environ, "GESANG_PORT": str(self.port), "GESANG_DATEN": str(daten), "GESANG_TEST": "1"}
+            if zaehler:
+                umgebung["DYLD_INSERT_LIBRARIES"] = str(zaehler)
+            self.p = subprocess.Popen([str(gesang), "--motor", "--sim"], env=umgebung, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.PIPE)
+            zuletzt = None
+            for _ in range(300):
+                if self.p.poll() is not None:
+                    break
+                try:
+                    zuletzt = self.stand()
+                    if zuletzt["zustand"] == "laeuft":
+                        return
+                except OSError:
+                    pass
+                time.sleep(0.05)
+            if self.p.poll() is None:
+                self.p.kill()
+            self.p.wait(5)
+            fehler = self.p.stderr.read().decode(errors="replace")[-400:]
+            berichte.append(f"Port {self.port}: Ende {self.p.returncode}, Stand {zuletzt and zuletzt.get('zustand')}, "
+                            f"Meldung: {fehler!r}")
+        raise RuntimeError("Simulation startet nicht: " + " | ".join(berichte))
 
     def stand(self):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/stand", timeout=3) as a:
