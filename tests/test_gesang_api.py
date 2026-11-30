@@ -520,3 +520,25 @@ def test_show_modus_sperrt_unterbrechungen_und_handys(motor):
     assert anfrage("/api/setzen", {"global": {"puffer": e["puffer"]}})[0] == 200          # danach geht es wieder
     zeilen = anfrage("/api/protokoll?zeilen=50")[1]["zeilen"]
     assert any("Show-Modus AN" in z for z in zeilen) and any("Show-Modus aus" in z for z in zeilen)
+
+
+def test_szenen_speichern_laden_nur_klang(motor):
+    """Szene = Klang aller 4 Kanäle. Laden ändert An/Aus, Stumm und Kanäle nicht; pro Kanal rückgängig."""
+    anfrage("/api/preset", {"linie": 0, "name": "Lead-Gesang Frau"})
+    anfrage("/api/preset", {"linie": 1, "name": "Neutral"})
+    time.sleep(1.6)
+    status, s = anfrage("/api/szene/speichern", {"name": "Ballade"})
+    assert status == 200 and "Ballade" in s["namen"]
+    anfrage("/api/preset", {"linie": 0, "name": "Neutral"})
+    anfrage("/api/setzen", {"linie": 1, "werte": {"komp_an": True, "stumm": True, "eingang": 6}})
+    vorher = anfrage("/api/einstellungen")[1]["linien"]
+    status, a = anfrage("/api/szene/laden", {"name": "Ballade"})
+    l = a["einstellungen"]["linien"]
+    assert status == 200 and l[0]["preset"] == "Lead-Gesang Frau" and l[1]["komp_an"] is False
+    assert l[1]["stumm"] is True and l[1]["eingang"] == vorher[1]["eingang"] == 6     # Schalter und Kanäle bleiben
+    status, a = anfrage("/api/rueckgaengig", {"linie": 0})
+    assert a["einstellungen"]["linien"][0]["preset"] == "Neutral"
+    assert anfrage("/api/szenen")[1]["namen"] == ["Ballade"]
+    assert anfrage("/api/szene/laden", {"name": "Gibtsnicht"})[0] == 400
+    assert anfrage("/api/szene/loeschen", {"name": "Ballade"})[1]["namen"] == []
+    anfrage("/api/setzen", {"linie": 1, "werte": {"stumm": False, "eingang": 2}})

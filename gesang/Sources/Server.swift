@@ -392,6 +392,36 @@ final class Server {
         case ("POST", "/api/datei"):
             probeBearbeiten(a, fertig: spaeter)
             return nil
+        case ("GET", "/api/szenen"):
+            return .json(["namen": szenenLesen().keys.sorted()])
+        case ("POST", "/api/szene/speichern"):
+            let name = String((a.json["name"] as? String ?? "").trimmingCharacters(in: .whitespaces).prefix(40))
+            guard !name.isEmpty else { return .fehler("Name fehlt.") }
+            var szenen = szenenLesen()
+            guard szenen[name] != nil || szenen.count < 50 else { return .fehler("Höchstens 50 Szenen.") }
+            szenen[name] = m.e.linien.map { Server.nurKlang($0, sonst: Linie()) }
+            do { try szenenSchreiben(szenen) } catch { return .fehler(error.localizedDescription) }
+            protokollieren("Szene gespeichert: \(name)", wer: "Bedienung")
+            return .json(["namen": szenen.keys.sorted()])
+        case ("POST", "/api/szene/laden"):
+            guard let name = a.json["name"] as? String, let szene = szenenLesen()[name] else { return .fehler("Szene gibt es nicht.") }
+            var neu = m.e
+            for i in 0..<LINIEN {
+                let l = Server.nurKlang(szene[i], sonst: m.e.linien[i])
+                verlaufZuletzt[i] = .distantPast            // eine Szene ist pro Kanal ein eigener Rückgängig-Schritt
+                klangMerken(i, vorher: m.e.linien[i], nachher: l)
+                verlaufZuletzt[i] = .distantPast
+                neu.linien[i] = l
+            }
+            m.setzen(neu)
+            protokollieren("Szene geladen: \(name)", wer: "Bedienung")
+            return .json(["einstellungen": m.e.fuerAnzeige()])
+        case ("POST", "/api/szene/loeschen"):
+            guard let name = a.json["name"] as? String else { return .fehler("Name fehlt.") }
+            var szenen = szenenLesen()
+            szenen.removeValue(forKey: name)
+            do { try szenenSchreiben(szenen) } catch { return .fehler(error.localizedDescription) }
+            return .json(["namen": szenen.keys.sorted()])
         case ("POST", "/api/einpegeln"):
             // Antwortet nach der Messzeit (Standard 10 s): solange am Mikro singen oder sprechen
             guard let i = a.json["linie"] as? Int else { return .fehler("Linie fehlt.") }

@@ -186,7 +186,36 @@ function uebersicht(wurzel) {
         el("p.klein", {}, el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); zeige(`linie${i}`); } }, "Einstellen …"))));
     return { karte, ampel, ein, aus, komp, status, bypass, clean, stumm, erneut, preset, i };
   });
-  wurzel.replaceChildren(el("div.streifen", {}, karten.map((k) => k.karte)));
+  // Szenen: der Klang aller 4 Kanäle unter einem Namen (nur Klang – An/Aus, Stumm und Kanäle bleiben)
+  const szenenWahl = el("select", { onchange: () => { letzteSzene = szenenWahl.value; } });
+  async function szenenFuellen(namen) {
+    if (!namen) { try { namen = (await api("/api/szenen")).namen; } catch { namen = []; } }
+    szenenWahl.replaceChildren(el("option", { value: "" }, namen.length ? "Szene wählen …" : "noch keine Szene"),
+      ...namen.map((n) => el("option", { value: n, selected: n === letzteSzene }, n)));
+  }
+  szenenFuellen();
+  const szeneLaden = el("button.haupt", { onclick: async () => {
+    const name = szenenWahl.value;
+    if (!name) return;
+    try { einst = (await api("/api/szene/laden", { name })).einstellungen; letzteSzene = name; zeige("uebersicht"); meldenOk(`Szene „${name}“ geladen`); }
+    catch (f) { meldenFehler(f); }
+  } }, "Laden");
+  const szeneSpeichern = el("button", { onclick: async () => {
+    const name = (prompt("Name der Szene (zum Beispiel „Ballade“ oder „Rocksong“):", szenenWahl.value || "") || "").trim();
+    if (!name) return;
+    try { letzteSzene = name; await szenenFuellen((await api("/api/szene/speichern", { name })).namen); meldenOk(`Szene „${name}“ gespeichert`); }
+    catch (f) { meldenFehler(f); }
+  } }, "Jetzigen Klang als Szene speichern");
+  const szeneLoeschen = el("button.rot", { onclick: async () => {
+    const name = szenenWahl.value;
+    if (!name || !confirm(`Szene „${name}“ löschen?`)) return;
+    try { await szenenFuellen((await api("/api/szene/loeschen", { name })).namen); } catch (f) { meldenFehler(f); }
+  } }, "Löschen");
+  for (const k of [szeneLaden, szeneSpeichern, szeneLoeschen, szenenWahl]) k.classList.add("im-show-gesperrt");
+  const szenenFenster = el("section.fenster", {}, el("header", {}, "Szenen (alle 4 Kanäle)"), el("div.inhalt", {},
+    el("div.zeile", {}, szenenWahl, szeneLaden, szeneSpeichern, szeneLoeschen),
+    el("p.leise.klein", {}, "Speichert den Klang aller Kanäle (EQ, Kompressor, De-Esser, Tonhöhe, Pegel). Laden blendet weich über; An/Aus, Stumm, Clean und die Kanal-Zuordnung bleiben. Pro Kanal geht es mit „Rückgängig“ zurück.")));
+  wurzel.replaceChildren(el("div.streifen", {}, karten.map((k) => k.karte)), szenenFenster);
   return () => {
     for (const k of karten) {
       const l = einst.linien[k.i], s = stand?.linien?.[k.i] || {};
@@ -380,6 +409,7 @@ function schalter(i, text, feld, danach) {
 
 // --- Zuhause testen: Aufnahme pro Kanal (bleibt beim Preset-Wechsel), rechnet nach jeder Änderung neu ---------------
 const probeJe = {};
+let letzteSzene = "";      // die zuletzt gewählte Szene bleibt gewählt (die Übersicht baut sich nach dem Laden neu)
 // Leise Handy-Memos auf Bühnenpegel anheben (wie am X32 mit richtig eingestelltem Gain). Gilt für alle Kanäle.
 let angleichen = true;
 try { angleichen = localStorage.getItem("gesang-angleichen") !== "0"; } catch {}

@@ -183,3 +183,22 @@ func dateiName(_ name: String) -> String {
     let sauber = String(name.unicodeScalars.filter { erlaubt.contains($0) }.map(Character.init))
     return sauber.replacingOccurrences(of: " ", with: "_").prefix(40).description.isEmpty ? "preset" : String(sauber.replacingOccurrences(of: " ", with: "_").prefix(40))
 }
+
+// MARK: Szenen: der Klang aller 4 Kanäle unter einem Namen (zum Beispiel „Ballade“, „Rocksong“)
+// Nur der Klang (wie Rückgängig): Kanal-Zuordnung, An/Aus, Stumm, Clean und Effekte aus gehören nicht dazu – eine
+// Szene laden startet nie den Ton-Weg neu und schaltet nichts laut. Geladen wird weich (vorhandene Überblendung).
+
+func szenenOrt() -> URL { datenOrdner().appendingPathComponent("szenen.json") }
+
+func szenenLesen() -> [String: [Linie]] {
+    guard let daten = try? Data(contentsOf: szenenOrt()),
+          let szenen = try? JSONDecoder().decode([String: [Linie]].self, from: daten) else { return [:] }
+    return szenen.filter { $0.value.count == LINIEN }
+}
+
+func szenenSchreiben(_ szenen: [String: [Linie]]) throws {
+    try FileManager.default.createDirectory(at: datenOrdner(), withIntermediateDirectories: true)
+    let kodierer = JSONEncoder()
+    kodierer.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try kodierer.encode(szenen).write(to: szenenOrt(), options: .atomic)
+}
