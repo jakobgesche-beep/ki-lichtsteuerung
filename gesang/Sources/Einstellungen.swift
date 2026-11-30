@@ -65,6 +65,15 @@ struct Linie: Codable, Equatable {
     var tonhoehe_skala: String = "chromatisch"
     var tonhoehe_staerke: Double = 0.8
     var tonhoehe_tempo_ms: Double = 40
+    var echo_an: Bool = false            // Echo (Delay): Wiederholungen, parallel zum trockenen Gesang
+    var echo_ms: Double = 350
+    var echo_rueckkopplung: Double = 0.3  // 0 = eine Wiederholung, 0,7 = viele
+    var echo_mix: Double = 0.2
+    var hall_an: Bool = false            // Hall (Reverb), parallel zum trockenen Gesang – ohne Verzögerung des Gesangs
+    var hall_zeit_s: Double = 1.6        // Nachhallzeit
+    var hall_vor_ms: Double = 20         // Vorverzögerung (der Gesang bleibt vorne, der Hall kommt kurz danach)
+    var hall_daempfung: Double = 0.4     // 0 = hell, 1 = dunkel
+    var hall_mix: Double = 0.25
     var limiter_db: Double = -1
     var ausgang_db: Double = 0
     var bypass: Bool = false             // „Effekte aus“: unbearbeitet, aber mit Limiter, weich überblendet
@@ -94,6 +103,10 @@ struct Linie: Codable, Equatable {
         tonhoehe_an = w(.tonhoehe_an, s.tonhoehe_an); tonhoehe_tonart = w(.tonhoehe_tonart, s.tonhoehe_tonart)
         tonhoehe_skala = w(.tonhoehe_skala, s.tonhoehe_skala); tonhoehe_staerke = w(.tonhoehe_staerke, s.tonhoehe_staerke)
         tonhoehe_tempo_ms = w(.tonhoehe_tempo_ms, s.tonhoehe_tempo_ms)
+        echo_an = w(.echo_an, s.echo_an); echo_ms = w(.echo_ms, s.echo_ms)
+        echo_rueckkopplung = w(.echo_rueckkopplung, s.echo_rueckkopplung); echo_mix = w(.echo_mix, s.echo_mix)
+        hall_an = w(.hall_an, s.hall_an); hall_zeit_s = w(.hall_zeit_s, s.hall_zeit_s); hall_vor_ms = w(.hall_vor_ms, s.hall_vor_ms)
+        hall_daempfung = w(.hall_daempfung, s.hall_daempfung); hall_mix = w(.hall_mix, s.hall_mix)
         limiter_db = w(.limiter_db, s.limiter_db); ausgang_db = w(.ausgang_db, s.ausgang_db)
         bypass = w(.bypass, s.bypass); clean = w(.clean, s.clean); stumm = w(.stumm, s.stumm)
         pruefen()
@@ -118,6 +131,10 @@ struct Linie: Codable, Equatable {
         tonhoehe_staerke = grenze(tonhoehe_staerke, 0, 1, 0.8); tonhoehe_tempo_ms = grenze(tonhoehe_tempo_ms, 0, 500, 40)
         if !["chromatisch", "dur", "moll"].contains(tonhoehe_skala) { tonhoehe_skala = "chromatisch" }
         limiter_db = grenze(limiter_db, -20, 0, -1); ausgang_db = grenze(ausgang_db, -60, 12, 0)
+        echo_ms = grenze(echo_ms, 30, 1200, 350); echo_rueckkopplung = grenze(echo_rueckkopplung, 0, 0.75, 0.3)
+        echo_mix = grenze(echo_mix, 0, 1, 0.2)
+        hall_zeit_s = grenze(hall_zeit_s, 0.3, 6, 1.6); hall_vor_ms = grenze(hall_vor_ms, 0, 100, 20)
+        hall_daempfung = grenze(hall_daempfung, 0, 0.9, 0.4); hall_mix = grenze(hall_mix, 0, 1, 0.25)
     }
 }
 

@@ -142,6 +142,10 @@ func presetAnwenden(_ name: String, auf alt: Linie) -> Linie? {
     neu.an = alt.an; neu.eingang = alt.eingang; neu.ausgang = alt.ausgang; neu.ausgang_stereo = alt.ausgang_stereo
     neu.clean_kanal = alt.clean_kanal; neu.stumm = alt.stumm; neu.bypass = alt.bypass; neu.clean = alt.clean
     neu.eingang_db = alt.eingang_db; neu.ausgang_db = alt.ausgang_db; neu.limiter_db = alt.limiter_db
+    // Hall und Echo bleiben beim Preset-Wechsel (wie am Pult der Effekt-Send)
+    neu.echo_an = alt.echo_an; neu.echo_ms = alt.echo_ms; neu.echo_rueckkopplung = alt.echo_rueckkopplung; neu.echo_mix = alt.echo_mix
+    neu.hall_an = alt.hall_an; neu.hall_zeit_s = alt.hall_zeit_s; neu.hall_vor_ms = alt.hall_vor_ms
+    neu.hall_daempfung = alt.hall_daempfung; neu.hall_mix = alt.hall_mix
     neu.preset = name
     neu.pruefen()
     return neu

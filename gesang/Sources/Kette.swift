@@ -219,12 +219,12 @@ struct Pegel {
 }
 
 enum Station: Int, CaseIterable {
-    case eingang, lowcut, eq, highcut, komp, deesser, tonhoehe, ausgang
+    case eingang, lowcut, eq, highcut, komp, deesser, tonhoehe, echo, hall, ausgang
     var name: String {
-        ["Eingang", "Low-Cut", "EQ", "High-Cut", "Kompressor", "De-Esser", "Tonhöhe", "Ausgang"][rawValue]
+        ["Eingang", "Low-Cut", "EQ", "High-Cut", "Kompressor", "De-Esser", "Tonhöhe", "Echo", "Hall", "Ausgang"][rawValue]
     }
     var schluessel: String {
-        ["eingang", "lowcut", "eq", "highcut", "komp", "deesser", "tonhoehe", "ausgang"][rawValue]
+        ["eingang", "lowcut", "eq", "highcut", "komp", "deesser", "tonhoehe", "echo", "hall", "ausgang"][rawValue]
     }
     static let alle: [Station] = Station.allCases          // einmal angelegt (allCases legt jedes Mal neu an)
 }
@@ -239,6 +239,8 @@ final class LinienKette {
     var komp = Kompressor()
     var deesser = DeEsser()
     let limiter = Limiter()
+    let echo: Echo
+    let hall: Hall
     let tonhoehe: Tonhoehe
     var ein = Pegel(), aus = Pegel()
     var eingangsFaktor = 1.0, ausgangsFaktor = 1.0      // Ziel (aus den Einstellungen)
@@ -296,6 +298,8 @@ final class LinienKette {
     init(rate: Double, nummer: Int = 0) {
         self.rate = rate
         tonhoehe = Tonhoehe(rate: rate)
+        echo = Echo(rate: rate)
+        hall = Hall(rate: rate)
         tonhoehe.bisErkennen = tonhoehe.schrittweite - (nummer % 4) * (tonhoehe.schrittweite / 4)
         roh = .allocate(capacity: maxBlock); roh.initialize(repeating: 0, count: maxBlock)
         vorher = .allocate(capacity: maxBlock); vorher.initialize(repeating: 0, count: maxBlock)
@@ -361,6 +365,8 @@ final class LinienKette {
         limiter.setze(deckeDb: neu.limiter_db, rate: rate)
         tonhoehe.setze(an: neu.tonhoehe_an, tonart: neu.tonhoehe_tonart, skala: neu.tonhoehe_skala,
                        staerke: neu.tonhoehe_staerke, tempoMs: neu.tonhoehe_tempo_ms)
+        echo.setze(ms: neu.echo_ms, rueckkopplung: neu.echo_rueckkopplung, mix: neu.echo_mix)
+        hall.setze(zeitS: neu.hall_zeit_s, vorMs: neu.hall_vor_ms, daempfung: neu.hall_daempfung, mix: neu.hall_mix)
         angelegt = true
     }
 
@@ -409,6 +415,8 @@ final class LinienKette {
         case .komp: komp.leeren()
         case .deesser: deesser.leeren()
         case .tonhoehe: tonhoehe.leeren()
+        case .echo: echo.leeren()
+        case .hall: hall.leeren()
         default: break
         }
     }
@@ -432,6 +440,8 @@ final class LinienKette {
         case .komp: return e.komp_an
         case .deesser: return e.deesser_an
         case .tonhoehe: return e.tonhoehe_an || tonhoehe.mischung > 0
+        case .echo: return e.echo_an && e.echo_mix > 0
+        case .hall: return e.hall_an && e.hall_mix > 0
         }
     }
 
@@ -456,6 +466,10 @@ final class LinienKette {
             deesser.block(p, n)
         case .tonhoehe:
             for i in 0..<n { p[i] = Float(tonhoehe.schritt(Double(p[i]))) }
+        case .echo:
+            echo.block(p, n)
+        case .hall:
+            hall.block(p, n)
         case .ausgang:
             let f = Float(ausgangsFaktor)
             for i in 0..<n { p[i] *= f }

@@ -119,7 +119,9 @@ def test_ton_faden_ohne_speicher_und_rechtzeitig(sim):
                 elif wurf < 0.8:
                     baender = [{"art": rnd.choice(["glocke", "tief", "hoch"]), "hz": rnd.uniform(30, 16000),
                                 "db": rnd.uniform(-18, 18), "q": rnd.uniform(0.3, 10)} for _ in range(6)]
-                    sim.linie(i, baender=baender, komp_verhaeltnis=rnd.uniform(1, 20), eingang_db=rnd.uniform(-10, 10))
+                    sim.linie(i, baender=baender, komp_verhaeltnis=rnd.uniform(1, 20), eingang_db=rnd.uniform(-10, 10),
+                              hall_an=rnd.random() < 0.7, hall_zeit_s=rnd.uniform(0.3, 6), hall_vor_ms=rnd.uniform(0, 100),
+                              echo_an=rnd.random() < 0.5, echo_ms=rnd.uniform(30, 1200), echo_rueckkopplung=rnd.uniform(0, 0.75))
                 else:
                     sim.post("/api/preset", {"linie": i, "name": rnd.choice(["Chor / Background", "Snare", "Bläser", "Neutral"])})
             except OSError as f:

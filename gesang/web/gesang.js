@@ -501,6 +501,29 @@ function detail(wurzel, i) {
       el("p.leise.klein", {}, "Tempo 0 = sofort (Roboter-Effekt), 30–60 ms = natürlich. Klingt es künstlich: Stärke runter."),
       tonAnzeige, tonText));
 
+  // Hall und Echo (parallel zum trockenen Gesang, verzögern ihn nicht)
+  const hallTeile = [schalter(i, "Hall an", "hall_an"),
+    regler(i, "Anteil", "hall_mix", 0, 1, 0.05, "%", (x) => x * 100), regler(i, "Nachhall", "hall_zeit_s", 0.3, 6, 0.1, "s"),
+    regler(i, "Vorverzög.", "hall_vor_ms", 0, 100, 5, "ms"), regler(i, "Dunkler", "hall_daempfung", 0, 0.9, 0.05, "%", (x) => Math.round(x / 0.9 * 100))];
+  const echoTeile = [schalter(i, "Echo an", "echo_an"),
+    regler(i, "Anteil", "echo_mix", 0, 1, 0.05, "%", (x) => x * 100), regler(i, "Zeit", "echo_ms", 30, 1200, 10, "ms"),
+    regler(i, "Wiederholungen", "echo_rueckkopplung", 0, 0.75, 0.05, "%", (x) => Math.round(x / 0.75 * 100))];
+  const effektWahl = (name, werte) => el("button.klein", { onclick: () => {
+    setzen(i, werte, true);
+    for (const r of [...hallTeile, ...echoTeile]) r.auffrischen?.();
+  } }, name);
+  const effektFenster = el("section.fenster", {}, el("header", {}, "Hall & Echo"), el("div.inhalt", {},
+    el("div.zeile", {}, effektWahl("Kleiner Raum", { hall_an: true, hall_zeit_s: 0.8, hall_vor_ms: 10, hall_daempfung: 0.5, hall_mix: 0.2 }),
+      effektWahl("Saal", { hall_an: true, hall_zeit_s: 1.8, hall_vor_ms: 25, hall_daempfung: 0.4, hall_mix: 0.25 }),
+      effektWahl("Kirche", { hall_an: true, hall_zeit_s: 3.5, hall_vor_ms: 40, hall_daempfung: 0.3, hall_mix: 0.3 }),
+      effektWahl("Platte (hell)", { hall_an: true, hall_zeit_s: 1.3, hall_vor_ms: 0, hall_daempfung: 0.05, hall_mix: 0.2 })),
+    ...hallTeile,
+    el("div.zeile", {}, effektWahl("Slapback", { echo_an: true, echo_ms: 110, echo_rueckkopplung: 0.1, echo_mix: 0.2 }),
+      effektWahl("Ballade", { echo_an: true, echo_ms: 380, echo_rueckkopplung: 0.35, echo_mix: 0.2 })),
+    ...echoTeile,
+    el("p.leise.klein", {}, "Beides läuft neben dem Gesang her (er wird nicht verzögert). Achtung: Hat das X32 auf diesem Kanal schon einen Hall, ist es doppelt. Am X32 kann der Tontechniker den Hall nicht getrennt leiser machen – dort hier den Anteil ändern.")));
+  effektFenster.classList.add("im-show-gesperrt");
+
   // Pegel und Ausgang
   const ein = pegelZeile("Eingang"), aus = pegelZeile("Ausgang"), lim = reduktionZeile("Limiter");
   const pegelRegler = [regler(i, "Eingang", "eingang_db", -30, 30, 0.5, "dB"), regler(i, "Ausgang", "ausgang_db", -60, 12, 0.5, "dB"),
@@ -629,7 +652,7 @@ function detail(wurzel, i) {
     el("span.rechts", {}, l().an ? "" : "Kanal ist aus (Setup)")),
     el("div.inhalt", {}, el("div.zeile", {}, presetWahl, speichern, zurueck, neuLaden, el("span.leise", {}, `Aktuell: ${l().preset}`)), status));
   wurzel.replaceChildren(kopf, el("div.detail", {}, el("div", {}, eqFenster, kompFenster, deFenster),
-    el("div", {}, pegelFenster, tonFenster, probeFenster)));
+    el("div", {}, pegelFenster, tonFenster, effektFenster, probeFenster)));
   requestAnimationFrame(() => eq.malen());
   probeZeigen();                                       // eine schon hochgeladene Aufnahme wieder zeigen (z. B. nach Preset-Wechsel)
   return () => {

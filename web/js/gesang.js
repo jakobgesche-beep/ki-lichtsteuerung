@@ -20,7 +20,7 @@ export function gesangSeite(wurzel) {
     <div class="gesang-seite">
       <section class="fenster"><header>Gesang-Programm <span class="leise" id="g-info"></span></header>
         <div class="inhalt">
-          <p class="leise">Das Gesang-Programm bearbeitet bis zu 4 Kanäle vom X32 (EQ, Kompressor, De-Esser, Tonhöhe) und schickt sie
+          <p class="leise">Das Gesang-Programm bearbeitet bis zu 4 Kanäle vom X32 (EQ, Kompressor, De-Esser, Tonhöhe, Hall, Echo) und schickt sie
             zurück. Es läuft unabhängig von der Lichtsteuerung. Hier siehst du nur, was es tut; eingestellt wird im Gesang-Programm
             (Fenster am Mac oder am Handy).</p>
           <p class="zeile"><button id="g-oeffnen" class="haupt">Gesang-Programm öffnen</button> <span id="g-text" class="leise"></span></p>

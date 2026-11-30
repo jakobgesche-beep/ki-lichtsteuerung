@@ -284,6 +284,12 @@ def _hochpass(x, ab=6000.0):
     ("EQ-Band aus", {"baender": [{"art": "glocke", "hz": 250, "db": 9, "q": 1}]}, {"baender": [{"art": "glocke", "hz": 250, "db": 9, "q": 1, "an": False}]}),
     ("EQ großer Sprung auf dem Ton", {}, {"baender": [{"art": "glocke", "hz": 220, "db": 12, "q": 2}]}),
     ("Low-Cut 80 → 200 Hz", {"lowcut_an": True, "lowcut_hz": 80}, {"lowcut_hz": 200}),
+    ("Hall an", {"hall_mix": 0.4}, {"hall_an": True}),
+    ("Hall aus", {"hall_an": True, "hall_mix": 0.4}, {"hall_an": False}),
+    ("Hall-Zeit verstellen", {"hall_an": True}, {"hall_zeit_s": 4.0}),
+    ("Echo an", {"echo_mix": 0.4}, {"echo_an": True}),
+    ("Echo aus", {"echo_an": True, "echo_mix": 0.4}, {"echo_an": False}),
+    ("Echo-Zeit verstellen", {"echo_an": True}, {"echo_ms": 600}),
 ])
 def test_umschalten_im_laufenden_ton_knackt_nicht(gesang, tmp_path, name, vorher, aenderung):
     """Live umgestellt (Knopf am Handy): Der Übergang darf keinen hörbaren Knacks machen (Höhen-Spitze < −55 dBFS)."""
@@ -352,10 +358,53 @@ def test_tonhoehe_ohne_staerke_veraendert_nichts(gesang, tmp_path):
 def test_rechenzeit_mit_allem_an(gesang, tmp_path):
     import time
     stimme = harmonisch(200.0, 10.0)
-    alles = {"tonhoehe_an": True, "tonhoehe_staerke": 0.8}
+    alles = {"tonhoehe_an": True, "tonhoehe_staerke": 0.8, "hall_an": True, "echo_an": True}
     start = time.perf_counter()
     bearbeiten(gesang, tmp_path, stimme, preset="Lead-Gesang Frau", setze=alles, name="cpu")
     dauer = time.perf_counter() - start
     # 10 s Ton (mit Laden/Speichern) unter 1,5 s, also unter 15 % pro Kanal. Die Bau-Rechner bei GitHub (CI) sind
     # langsame, geteilte Maschinen: dort nur grob prüfen.
     assert dauer < (4.0 if os.environ.get("CI") else 1.5), dauer
+
+
+# --- Hall und Echo -----------------------------------------------------------------------------------------------
+
+def _abfall_rt60(y, ab_s):
+    """Nachhallzeit aus dem Abfall der Pegelkurve (50-ms-Fenster, Gerade zwischen −5 und −35 dB)."""
+    w = int(0.05 * RATE)
+    kurve = [rms_db(y[k:k + w]) for k in range(int(ab_s * RATE), len(y) - w, w)]
+    t = np.arange(len(kurve)) * 0.05
+    teil = [(a, b) for a, b in zip(t, kurve) if kurve[0] - 35 < b < kurve[0] - 5]
+    return -60 / np.polyfit([a for a, _ in teil], [b for _, b in teil], 1)[0]
+
+
+@pytest.mark.parametrize("zeit", [0.8, 1.6, 3.0])
+def test_hall_klingt_so_lange_wie_eingestellt(gesang, tmp_path, zeit):
+    rng = np.random.default_rng(1)
+    ton = np.zeros(RATE * 6, np.float32)
+    ton[:int(0.2 * RATE)] = rng.normal(0, 0.1, int(0.2 * RATE))
+    aus, m = bearbeiten(gesang, tmp_path, ton, setze={**FLACH, "hall_an": True, "hall_mix": 1.0, "hall_zeit_s": zeit}, name="hall")
+    assert abs(_abfall_rt60(aus, 0.25) / zeit - 1) < 0.12
+    assert -26 < rms_db(aus[int(0.25 * RATE):int(0.3 * RATE)]) < -16          # bei 100 % etwa so laut wie trocken (−20)
+    assert m["fehler"] == 0 and np.all(np.isfinite(aus))
+
+
+def test_hall_und_echo_verzoegern_den_gesang_nicht(gesang, tmp_path):
+    """Parallel: Der trockene Gesang kommt genauso früh wie ohne (nur die Limiter-Vorausschau), Echo nach 350 ms."""
+    impuls = np.zeros(RATE * 2, np.float32)
+    impuls[1000] = 0.5
+    aus, m = bearbeiten(gesang, tmp_path, impuls, setze={**FLACH, "hall_an": True, "echo_an": True, "echo_mix": 1.0}, name="parallel")
+    assert int(np.argmax(np.abs(aus[:3000]))) - 1000 == 71 and abs(aus[1071] - 0.5) < 0.02
+    echo = 1071 + int(0.35 * RATE)
+    fenster = np.abs(aus[echo - 100:echo + 400])
+    assert abs(int(np.argmax(fenster)) - 100) < 40 and fenster.max() > 0.1     # die Wiederholung (etwas weicher)
+    assert m["verzoegerung_proben"] == 71
+
+
+def test_hall_echo_am_anschlag_bleibt_heil(gesang, tmp_path):
+    """Alles auf Anschlag (6 s Hall, viel Rückkopplung, 100 %) mit lautem Gesang: endlich, unter der Limiter-Decke."""
+    stimme = harmonisch(220.0, 6.0, db=-6.0)
+    alles = {"hall_an": True, "hall_mix": 1.0, "hall_zeit_s": 6.0, "hall_vor_ms": 100, "hall_daempfung": 0.0,
+             "echo_an": True, "echo_mix": 1.0, "echo_rueckkopplung": 0.75, "echo_ms": 1200}
+    aus, m = bearbeiten(gesang, tmp_path, stimme, preset="Lead-Gesang Frau", setze=alles, name="anschlag")
+    assert np.all(np.isfinite(aus)) and np.max(np.abs(aus)) < 0.95 and m["fehler"] == 0
