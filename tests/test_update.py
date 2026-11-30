@@ -254,7 +254,7 @@ def test_dmx_an_mitten_im_download_bricht_ab_ohne_halbe_datei(show, webserver, o
 
     def oeffnen(name):
         antwort = echt(name)
-        if name.endswith(".zip"):
+        if name != "latest.json":                            # das Paket (Mac: .zip, Windows: .exe)
             lesen = antwort.read
 
             def stueckweise(n=-1):
