@@ -392,6 +392,18 @@ final class Server {
         case ("POST", "/api/datei"):
             probeBearbeiten(a, fertig: spaeter)
             return nil
+        case ("POST", "/api/einpegeln"):
+            // Antwortet nach der Messzeit (Standard 10 s): solange am Mikro singen oder sprechen
+            guard let i = a.json["linie"] as? Int else { return .fehler("Linie fehlt.") }
+            if let grund = m.einpegelnMoeglich(i) { return .fehler(grund, status: 409) }
+            let sekunden = min(max(a.json["sekunden"] as? Double ?? 10, 2), 20)
+            let kette = m.linien[i], start = kette.ringZahl
+            m.warteschlange.asyncAfter(deadline: .now() + sekunden) {
+                let ergebnis = Motor.einpegelnAuswerten(kette, ab: start, eingangDb: m.e.linien[i].eingang_db)
+                protokollieren("Einpegeln \(m.e.linien[i].name): \(ergebnis["text"] ?? "")", wer: "Bedienung")
+                spaeter(.json(ergebnis))
+            }
+            return nil
         case ("POST", "/api/testton"):
             guard let i = a.json["linie"] as? Int else { return .fehler("Linie fehlt.") }
             if let grund = m.testton(i) { return .fehler(grund, status: 409) }

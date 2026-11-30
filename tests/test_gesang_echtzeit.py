@@ -314,3 +314,36 @@ def test_rueckweg_testton(sim):
     with pytest.raises(urllib.error.HTTPError) as fehler:
         urllib.request.urlopen(req, timeout=5)
     assert fehler.value.code == 409 and "aus" in json.loads(fehler.value.read())["fehler"]
+
+
+def test_einpegeln_misst_und_empfiehlt(sim):
+    """Einpegeln: ein paar Sekunden zuhören → laute Stellen, Spitze, Empfehlung für den Gain am X32."""
+    sim.post("/api/preset", {"linie": 0, "name": "Neutral"})
+    sim.linie(0, an=True, eingang=1, ausgang=9, eingang_db=0)
+    time.sleep(0.5)
+    e = sim.post("/api/einpegeln", {"linie": 0, "sekunden": 2})
+    assert e["ok"] and 1.8 < e["sekunden"] < 2.6, e
+    assert -60 < e["laut_dbfs"] < 0 and e["spitze_dbfs"] >= e["laut_dbfs"], e
+    erwartet = round(min(-18 - e["laut_dbfs"], -6 - e["spitze_dbfs"]) * 2) / 2
+    assert abs(e["x32_gain_db"] - erwartet) <= 0.5 and e["text"], e
+    # Ausgleich hier im Gesang: danach misst die Anzeige nach dem Eingang entsprechend lauter
+    if "eingang_vorschlag_db" in e:
+        assert abs(e["eingang_vorschlag_db"] - e["x32_gain_db"]) <= 0.5
+    # Gemessen wird vor „Eingang“: ein verstellter Eingang ändert weder Messung noch Vorschlag
+    sim.linie(0, eingang_db=-25)
+    time.sleep(0.3)
+    e2 = sim.post("/api/einpegeln", {"linie": 0, "sekunden": 2})
+    assert abs(e2["laut_dbfs"] - e["laut_dbfs"]) < 1.5 and e2.get("eingang_vorschlag_db") == e.get("eingang_vorschlag_db"), (e, e2)
+    sim.linie(0, eingang_db=0)
+    # Stiller Eingang (USB 20 ist in der Simulation nicht belegt): keine Empfehlung, sondern ein Hinweis
+    sim.linie(0, eingang=20)
+    time.sleep(0.5)
+    still = sim.post("/api/einpegeln", {"linie": 0, "sekunden": 2})
+    assert still["ok"] is False and "nichts an" in still["text"]
+    sim.linie(2, an=False)
+    time.sleep(0.3)
+    req = urllib.request.Request(f"http://127.0.0.1:{sim.port}/api/einpegeln", data=json.dumps({"linie": 2}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json"})
+    with pytest.raises(urllib.error.HTTPError) as fehler:
+        urllib.request.urlopen(req, timeout=5)
+    assert fehler.value.code == 409

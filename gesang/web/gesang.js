@@ -476,12 +476,34 @@ function detail(wurzel, i) {
   const pegelRegler = [regler(i, "Eingang", "eingang_db", -30, 30, 0.5, "dB"), regler(i, "Ausgang", "ausgang_db", -60, 12, 0.5, "dB"),
     regler(i, "Limiter-Decke", "limiter_db", -20, 0, 0.5, "dB")];
   for (const r of pegelRegler) r.classList.add("im-show-gesperrt");
+  // Einpegeln: 10 s zuhören (rohe Eingang, vor „Eingang“), dann Empfehlung für den Gain am X32
+  const pegelErgebnis = el("p.klein");
+  const einpegeln = el("button.im-show-gesperrt", { title: "10 Sekunden zuhören, während jemand so laut singt wie im Konzert. Danach steht hier, wie viel Gain am X32 fehlt oder zu viel ist.",
+    onclick: async () => {
+      einpegeln.disabled = true;
+      let rest = 10;
+      einpegeln.textContent = `Jetzt laut singen … ${rest}`;
+      const uhr = setInterval(() => { rest -= 1; if (rest > 0) einpegeln.textContent = `Jetzt laut singen … ${rest}`; }, 1000);
+      try {
+        const e = await api("/api/einpegeln", { linie: i });
+        const v = e.eingang_vorschlag_db;
+        pegelErgebnis.className = `klein ${e.ok && Math.abs(e.x32_gain_db) < 2 ? "gruen-text" : "gelb-text"}`;
+        pegelErgebnis.replaceChildren(e.text, v !== undefined ? el("br") : null, v !== undefined ? el("button.klein", { onclick: () => {
+          setzen(i, { eingang_db: v }, true);
+          for (const r of pegelRegler) r.auffrischen?.();
+          pegelErgebnis.textContent = `„Eingang“ steht jetzt auf ${v > 0 ? "+" : ""}${zahl(v)} dB.`;
+        } }, `Hier ausgleichen: „Eingang“ auf ${v > 0 ? "+" : ""}${zahl(v)} dB`) : null);
+      } catch (f) { pegelErgebnis.className = "klein gelb-text"; pegelErgebnis.textContent = f.message; }
+      clearInterval(uhr);
+      einpegeln.disabled = false;
+      einpegeln.textContent = "Einpegeln (10 s)";
+    } }, "Einpegeln (10 s)");
   const pegelFenster = el("section.fenster", {}, el("header", {}, "Pegel"),
     el("div.inhalt", {}, ein, aus, lim, ...pegelRegler,
       el("div.knoepfe", {}, ...[["Effekte aus", "bypass", ""], ["Clean", "clean", ""], ["Stumm", "stumm", ".rot"]].map(([t, f, x]) => {
         const b = el(`button${x}${l()[f] ? ".an" : ""}`, { onclick: () => { setzen(i, { [f]: !l()[f] }, true); b.classList.toggle("an", !!l()[f]); eq.malen(); } }, t);
         return b;
-      }))));
+      })), el("div.zeile", {}, einpegeln), pegelErgebnis));
 
   // Zuhause testen
   const ergebnis = el("div.probe");

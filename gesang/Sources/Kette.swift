@@ -248,6 +248,13 @@ final class LinienKette {
     var sauber = 0.0                                    // „Clean“ von Hand, weich überblendet (1 = ganz clean)
     var rampe = 0.0
     let mischung: UnsafeMutablePointer<Double>          // pro Station: 0 = aus, 1 = an (10 ms weich ein/aus)
+    // Einpegeln: Effektivwert und Spitze des ROHEN Eingangs (vor „Eingang“) je 50 ms in einem Ring. Der Ton-Faden
+    // schreibt und zählt `ringZahl` hoch, der Steuer-Faden liest nur (feste Zeiger, kein Speicher im Ton-Faden).
+    static let ringGroesse = 512                        // 25,6 s
+    let ringEffektiv: UnsafeMutablePointer<Float>
+    let ringSpitze: UnsafeMutablePointer<Float>
+    var ringZahl = 0
+    var fensterSumme = 0.0, fensterProben = 0, fensterSpitze: Float = 0, fensterLaenge = 2400
     // Neue Filter-Einstellungen (EQ, Low-Cut, High-Cut, auch per Preset): 20 ms lang rechnen die alten Filter mit
     // ihrem Zustand weiter, und es wird von alt nach neu überblendet. Sonst knackt ein großer Sprung hörbar.
     let baenderAlt: UnsafeMutablePointer<Biquad>
@@ -298,6 +305,9 @@ final class LinienKette {
         gleichspannung = .allocate(capacity: anzahlStationen); gleichspannung.initialize(repeating: 0, count: anzahlStationen)
         grund = .allocate(capacity: anzahlStationen); grund.initialize(repeating: 0, count: anzahlStationen)
         mischung = .allocate(capacity: anzahlStationen); mischung.initialize(repeating: 0, count: anzahlStationen)
+        ringEffektiv = .allocate(capacity: LinienKette.ringGroesse); ringEffektiv.initialize(repeating: 0, count: LinienKette.ringGroesse)
+        ringSpitze = .allocate(capacity: LinienKette.ringGroesse); ringSpitze.initialize(repeating: 0, count: LinienKette.ringGroesse)
+        fensterLaenge = max(Int(rate * 0.05), 1)
         baenderAlt = .allocate(capacity: 6); baenderAlt.initialize(repeating: Biquad(), count: 6)
         altBandAn = .allocate(capacity: 6); altBandAn.initialize(repeating: false, count: 6)
         altPuffer = .allocate(capacity: maxBlock); altPuffer.initialize(repeating: 0, count: maxBlock)
@@ -315,6 +325,7 @@ final class LinienKette {
     deinit {
         roh.deallocate(); vorher.deallocate(); ausgelassen.deallocate(); stationsFehler.deallocate()
         langsam.deallocate(); gleichspannung.deallocate(); grund.deallocate(); mischung.deallocate()
+        ringEffektiv.deallocate(); ringSpitze.deallocate()
         baenderAlt.deallocate(); altBandAn.deallocate(); altPuffer.deallocate(); altTrocken.deallocate()
     }
 
@@ -516,9 +527,18 @@ final class LinienKette {
         zeit += Double(n) / rate
         // Eingang säubern (Unsinn → 0) und merken, ob überhaupt etwas ankommt (exakt 0 = nicht geroutet/kein Zugriff)
         var spitze: Float = 0
+        var summe = 0.0
         for i in 0..<n {
             let v = p[i]
-            if v.isFinite { spitze = max(spitze, abs(v)) } else { p[i] = 0 }
+            if v.isFinite { spitze = max(spitze, abs(v)); summe += Double(v) * Double(v) } else { p[i] = 0 }
+        }
+        fensterSumme += summe; fensterProben += n; fensterSpitze = max(fensterSpitze, spitze)
+        if fensterProben >= fensterLaenge {
+            let platz = ringZahl % LinienKette.ringGroesse
+            ringEffektiv[platz] = Float((fensterSumme / Double(fensterProben)).squareRoot())
+            ringSpitze[platz] = fensterSpitze
+            ringZahl &+= 1
+            fensterSumme = 0; fensterProben = 0; fensterSpitze = 0
         }
         nullProben = spitze == 0 ? nullProben &+ n : 0
         if spitze >= 0.989 { uebersteuertZeit = zeit }      // −0,1 dBFS: kommt vom X32 schon verzerrt an

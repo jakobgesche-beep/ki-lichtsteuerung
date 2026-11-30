@@ -559,6 +559,62 @@ final class Motor {
         }
     }
 
+    // MARK: Einpegeln (Steuer-Faden)
+
+    /// Kann Kanal i eingepegelt werden? nil = ja, sonst der Grund.
+    func einpegelnMoeglich(_ i: Int) -> String? {
+        guard (0..<LINIEN).contains(i) else { return "Diesen Kanal gibt es nicht." }
+        guard zustand == "laeuft", linien.count == LINIEN else { return "Der Ton läuft gerade nicht (X32 angeschlossen?)." }
+        guard geplant[i] && e.linien[i].an else { return "Der Kanal ist aus – erst im Setup einschalten." }
+        return nil
+    }
+
+    /// Auswertung der Fenster ab `start` (je 50 ms): laute Stellen (95 %), Spitze, Empfehlung für den Gain am X32.
+    /// Ziel wie „Zuhause testen“: laute Stellen −18 dBFS, Spitzen höchstens −6 dBFS (Reserve für den lauten Refrain).
+    static func einpegelnAuswerten(_ k: LinienKette, ab start: Int, eingangDb: Double) -> [String: Any] {
+        let ende = k.ringZahl
+        let anzahl = max(0, min(ende - start, LinienKette.ringGroesse))
+        var effektiv: [Double] = []
+        var spitze: Float = 0
+        for z in (ende - anzahl)..<ende {
+            let platz = z % LinienKette.ringGroesse
+            effektiv.append(Double(k.ringEffektiv[platz])); spitze = max(spitze, k.ringSpitze[platz])
+        }
+        func db(_ x: Double) -> Double { x > 1e-9 ? 20 * log10(x) : -120 }
+        let mitTon = effektiv.filter { db($0) > -60 }.sorted()
+        guard anzahl >= 20, mitTon.count >= 10 else {
+            return ["ok": false, "sekunden": Double(anzahl) * 0.05,
+                    "text": "Es kam (fast) nichts an. Während des Einpegelns laut singen oder sprechen – und am X32 prüfen, ob der Kanal auf USB geht."]
+        }
+        let laut = db(mitTon[Int(Double(mitTon.count - 1) * 0.95)])
+        let spitzeDb = db(Double(spitze))
+        let gain = (min(BUEHNE_LAUT_DBFS - laut, -6 - spitzeDb) * 2).rounded() / 2
+        let werte = String(format: "laute Stellen %.0f dBFS, Spitzen %.0f dBFS", laut, spitzeDb).replacingOccurrences(of: "-", with: "−")
+        var text: String
+        if spitzeDb > -1 {
+            text = "Übersteuert (\(werte))! Am X32 den Gain dieses Kanals um \(Self.zahl(-gain)) dB herunterdrehen."
+        } else if abs(gain) < 2 {
+            text = "Passt (\(werte))."
+        } else if gain > 0 {
+            text = "Zu leise (\(werte)): am X32 den Gain dieses Kanals um \(Self.zahl(gain)) dB erhöhen."
+        } else {
+            text = "Recht laut (\(werte)): am X32 den Gain um \(Self.zahl(-gain)) dB herunterdrehen."
+        }
+        var antwort: [String: Any] = ["ok": true, "laut_dbfs": (laut * 10).rounded() / 10, "spitze_dbfs": (spitzeDb * 10).rounded() / 10,
+                                      "x32_gain_db": gain, "sekunden": Double(anzahl) * 0.05, "text": text]
+        // Ohne ans X32 zu gehen: hier im Gesang ausgleichen (nur wenn nichts übersteuert – das kann nur das X32)
+        if spitzeDb <= -1 && abs(gain) >= 2 {
+            // Gemessen wird VOR „Eingang“: der Vorschlag ist deshalb der Wert selbst, nicht bisher + Änderung
+            antwort["eingang_vorschlag_db"] = min(max(gain, -30), 30)
+            antwort["eingang_jetzt_db"] = eingangDb
+            text += " Oder hier im Gesang „Eingang“ ausgleichen."
+            antwort["text"] = text
+        }
+        return antwort
+    }
+
+    static func zahl(_ x: Double) -> String { String(format: x == x.rounded() ? "%.0f" : "%.1f", x).replacingOccurrences(of: ".", with: ",") }
+
     /// Rückweg-Testton anfordern (Steuer-Faden). nil = läuft, sonst der Grund, warum nicht.
     func testton(_ i: Int) -> String? {
         guard (0..<LINIEN).contains(i) else { return "Diesen Kanal gibt es nicht." }
