@@ -34,6 +34,12 @@ final class Motor {
     var sperre = os_unfair_lock()
     var wartend: Einstellungen?
     var nochmal: UnsafeMutablePointer<Bool>            // „Erneut versuchen“ pro Linie
+    // Rückweg-Testton (Setup): 2 s 1 kHz −30 dBFS statt Gesang auf dem Rückweg einer Linie. Feste Zeiger statt Swift-
+    // Listen: Der Steuer-Faden liest mit, und eine Liste würde beim Schreiben im Ton-Faden kopiert (= Speicher anfordern).
+    var tonWartend: UnsafeMutablePointer<Int>          // Steuer-Faden legt hier unter `sperre` die Länge ab
+    var tonRest: UnsafeMutablePointer<Int>             // gehört dem Ton-Faden (Steuer-Faden liest nur)
+    var tonLaenge: UnsafeMutablePointer<Int>
+    var tonPhase: UnsafeMutablePointer<Double>
     var uebergeben: [Einstellungen] = []               // die letzten Fassungen leben hier weiter (kein Freigeben im Ton-Thread)
 
     // Zustand und Zahlen
@@ -95,6 +101,10 @@ final class Motor {
         }
         eingabe = AudioBufferList.allocate(maximumBuffers: LINIEN)
         nochmal = .allocate(capacity: LINIEN); nochmal.initialize(repeating: false, count: LINIEN)
+        tonWartend = .allocate(capacity: LINIEN); tonWartend.initialize(repeating: 0, count: LINIEN)
+        tonRest = .allocate(capacity: LINIEN); tonRest.initialize(repeating: 0, count: LINIEN)
+        tonLaenge = .allocate(capacity: LINIEN); tonLaenge.initialize(repeating: 0, count: LINIEN)
+        tonPhase = .allocate(capacity: LINIEN); tonPhase.initialize(repeating: 0, count: LINIEN)
         var info = mach_timebase_info_data_t()
         mach_timebase_info(&info)
         tick = Double(info.numer) / Double(info.denom) * 1e-9
@@ -501,6 +511,7 @@ final class Motor {
                 wartend = nil
             }
             for i in 0..<LINIEN where nochmal[i] { linien[i].erneutVersuchen(); nochmal[i] = false }
+            for i in 0..<LINIEN where tonWartend[i] > 0 { tonRest[i] = tonWartend[i]; tonLaenge[i] = tonWartend[i]; tonWartend[i] = 0 }
             os_unfair_lock_unlock(&sperre)
         }
     }
@@ -529,6 +540,37 @@ final class Motor {
         return noErr
     }
 
+    /// Testton in den Rückweg mischen: 5 ms weich vom Gesang zum Ton und am Ende zurück (kein Knacks).
+    @inline(__always) func testtonMischen(_ i: Int, _ n: Int) {
+        let p = puffer[i]
+        let schritt = 2 * Double.pi * 1000 / rate
+        let rand = max(Int(rate * 0.005), 1)
+        for k in 0..<n {
+            let rest = tonRest[i]
+            if rest <= 0 { break }
+            let gespielt = tonLaenge[i] - rest
+            var g = 1.0
+            if gespielt < rand { g = Double(gespielt) / Double(rand) }
+            if rest < rand { g = min(g, Double(rest) / Double(rand)) }
+            p[k] = Float(Double(p[k]) * (1 - g) + 0.0316227766 * sin(tonPhase[i]) * g)     // −30 dBFS
+            tonPhase[i] += schritt
+            if tonPhase[i] > 2 * Double.pi { tonPhase[i] -= 2 * Double.pi }
+            tonRest[i] = rest - 1
+        }
+    }
+
+    /// Rückweg-Testton anfordern (Steuer-Faden). nil = läuft, sonst der Grund, warum nicht.
+    func testton(_ i: Int) -> String? {
+        guard (0..<LINIEN).contains(i) else { return "Diesen Kanal gibt es nicht." }
+        guard zustand == "laeuft" else { return "Der Ton läuft gerade nicht (X32 angeschlossen?)." }
+        guard geplant[i] && e.linien[i].an else { return "Der Kanal ist aus – erst oben bei „an“ einschalten." }
+        os_unfair_lock_lock(&sperre)
+        tonWartend[i] = Int(2.0 * rate)
+        os_unfair_lock_unlock(&sperre)
+        protokollieren("Rückweg-Testton: \(e.linien[i].name), USB \(e.linien[i].ausgang) (2 s, 1 kHz, −30 dBFS)", wer: "Bedienung")
+        return nil
+    }
+
     /// Die Eingänge in `puffer` bearbeiten und in die Ausgänge schreiben (live und in der Simulation gleich).
     @inline(__always) func bearbeiten(_ n: Int, _ liste: UnsafeMutableAudioBufferListPointer, _ beginn: UInt64) {
         for i in 0..<LINIEN {
@@ -536,6 +578,7 @@ final class Motor {
             if geplant[i] && (linien[i].e.an || linien[i].laut > 0) { linien[i].verarbeite(puffer[i], anzahl: n) }
             else { memset(puffer[i], 0, n * 4) }
         }
+        for i in 0..<LINIEN where tonRest[i] > 0 { testtonMischen(i, n) }
         // Zählschleife statt enumerated(): Die braucht beim ersten Mal eine Typ-Beschreibung von Swift (Speicher im Ton-Faden)
         for i in 0..<min(LINIEN, liste.count) {
             guard let d = liste[i].mData else { continue }
@@ -628,6 +671,7 @@ final class Motor {
             "rate": rate, "puffer": e.puffer, "linien": liste, "banner": banner, "banner_art": bannerArt,
             "rechenzeit": (rechenzeitMax * 1000).rounded() / 1000, "lesefehler": lesefehler, "neustarts": neustarts,
             "aussetzer": aussetzer, "aussetzer_10min": aussetzerZeiten.count,
+            "testton": (0..<LINIEN).map { tonRest[$0] > 0 },
             "ton_starts": tonStarts, "sicher": sicher,
             "warnungen": warnungen, "handy_an": e.handy_an, "gekoppelt": e.gekoppelt.count, "mikrofon": mikrofon,
         ].merging(sim?.stand() ?? [:]) { a, _ in a }

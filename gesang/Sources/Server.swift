@@ -265,6 +265,7 @@ final class Server {
         let handyText = "Show-Modus: Am Handy gehen nur Stumm, Clean, Effekte aus und EQ. Alles andere am Mac."
         let unterbrichtText = "Show-Modus: Das würde den Ton kurz unterbrechen. Erst am Mac im Setup den Show-Modus ausschalten."
         if a.pfad.hasPrefix("/api/datei") { return .fehler("Show-Modus: „Zuhause testen“ geht erst nach der Show.", status: 409) }
+        if a.pfad == "/api/testton" { return .fehler("Show-Modus: Kein Testton während der Show.", status: 409) }
         if a.pfad == "/api/setzen" {
             let j = a.json
             if let i = j["linie"] as? Int, (0..<LINIEN).contains(i), let werte = j["werte"] as? [String: Any] {
@@ -391,6 +392,10 @@ final class Server {
         case ("POST", "/api/datei"):
             probeBearbeiten(a, fertig: spaeter)
             return nil
+        case ("POST", "/api/testton"):
+            guard let i = a.json["linie"] as? Int else { return .fehler("Linie fehlt.") }
+            if let grund = m.testton(i) { return .fehler(grund, status: 409) }
+            return .json(["ok": true, "sekunden": 2])
         case ("POST", "/api/sicher_aus"):
             m.sicherheitsmodusBeenden()
             return .json(m.stand())

@@ -85,8 +85,11 @@ document.addEventListener("keydown", (ev) => {
   ev.preventDefault();
   rueckgaengig(Number(ansicht.slice(5)));
 });
-function meldenFehler(f) { const z = $("#zustand"); if (z) { z.textContent = f.message; z.className = "chip rot"; } }
-function meldenOk(text) { const z = $("#zustand"); if (z) { z.textContent = text; z.className = "chip gruen"; } }
+// Meldungen bleiben ein paar Sekunden stehen (früher überschrieb die Anzeige sie nach 0,2 s – man sah nie, warum
+// etwas nicht ging, zum Beispiel im Show-Modus am Handy)
+let meldungBis = 0;
+function meldenFehler(f) { const z = $("#zustand"); if (z) { z.textContent = f.message; z.className = "chip rot"; meldungBis = Date.now() + 6000; } }
+function meldenOk(text) { const z = $("#zustand"); if (z) { z.textContent = text; z.className = "chip gruen"; meldungBis = Date.now() + 2500; } }
 
 // --- Kopf, Banner, Reiter --------------------------------------------------------------------------------
 function reiterBauen() {
@@ -107,7 +110,7 @@ function kopfZeigen() {
   const texte = { laeuft: ["läuft", "gruen"], geraet_fehlt: ["Gerät fehlt", "rot"], fehler: ["Fehler", "rot"],
                   startet: ["startet …", "gelb"], ohne_geraet: ["ohne Ton-Gerät (Test)", "gelb"], beendet: ["beendet", "gelb"] };
   const [text, farbe] = texte[stand.zustand] || [stand.zustand, ""];
-  z.textContent = text; z.className = `chip ${farbe}`;
+  if (Date.now() >= meldungBis) { z.textContent = text; z.className = `chip ${farbe}`; }
   $("#info").textContent = `${stand.geraet} · ${stand.rate ? runden(stand.rate / 1000, 1) + " kHz" : ""} · Puffer ${stand.puffer} · v${stand.version}`;
   const show = !!(stand.show_modus ?? einst?.show_modus);
   if (einst) einst.show_modus = show;
@@ -621,7 +624,14 @@ function setup(wurzel) {
     };
     return el("tr", {}, el("td", {}, feld("an", "checkbox")), el("td", {}, feld("name", "text", { maxlength: 24, stil: { width: "120px" } })),
       el("td", {}, feld("eingang", "number", { min: 1, max: 32 })), el("td", {}, feld("ausgang", "number", { min: 1, max: 32 })),
-      el("td", {}, feld("ausgang_stereo", "checkbox")), el("td", {}, feld("clean_kanal", "text", { maxlength: 24, placeholder: "z. B. Kanal 1", stil: { width: "120px" } })));
+      el("td", {}, feld("ausgang_stereo", "checkbox")), el("td", {}, feld("clean_kanal", "text", { maxlength: 24, placeholder: "z. B. Kanal 1", stil: { width: "120px" } })),
+      el("td", {}, el("button.klein", { disabled: !!einst.show_modus, title: "2 s lang 1 kHz (leise, −30 dBFS) statt Gesang auf diesem Rückweg – so hört man am Pult, ob der Rückweg-Kanal stimmt.",
+        onclick: async (ev) => {
+          if (!confirm(`Testton auf dem Rückweg von „${l.name}“ (USB ${l.ausgang}): 2 Sekunden 1 kHz, leise, statt Gesang. Am Pult auf dem Rückweg-Kanal hören. Jetzt?`)) return;
+          const k = ev.currentTarget;
+          try { await api("/api/testton", { linie: i }); k.textContent = "♪ läuft …"; setTimeout(() => { k.textContent = "Testton"; }, 2000); }
+          catch (f) { meldenFehler(f); }
+        } }, "Testton")));
   });
 
   const kopplung = el("div");
@@ -709,7 +719,7 @@ function setup(wurzel) {
       // Am Handy ist die Tabelle breiter als der Bildschirm: seitlich wischen (sonst wären „Clean am Pult“ und
       // „+ Kanal danach“ abgeschnitten und nicht erreichbar)
       el("div.tabelle-rahmen", {}, el("table.tabelle", {}, el("tr", {}, el("th", {}, "an"), el("th", {}, "Name"), el("th", {}, "Eingang"),
-        el("th", {}, "Rückweg"), el("th", {}, "+ Kanal danach"), el("th", {}, "Clean am Pult")), ...zeilen)),
+        el("th", {}, "Rückweg"), el("th", {}, "+ Kanal danach"), el("th", {}, "Clean am Pult"), el("th", {}, "Prüfen")), ...zeilen)),
       el("p.klein.gelb-text", {}, "Achtung: Eingang, Rückweg, Gerät oder Puffer ändern startet den Ton kurz neu – alle Gesang-Kanäle sind dann einen Moment still. Kanal an/aus, „Stumm“, „Clean“, „Effekte aus“, EQ und Presets unterbrechen nichts."),
       el("p.leise.klein", {}, "Am X32: Routing → Card Out 1–8 = „Local 1–8“ legt die Mikros 1–8 auf USB 1–8. Rückweg: Routing → Inputs 25–32 = „Card 9–16“, dann kommt USB 9 auf Kanal 25 an (USB 10 auf 26 …). Den Original-Kanal stumm direkt daneben legen: Das ist der Clean-Kanal für den Notfall."))),
     el("section.fenster", {}, el("header", {}, "Handy / iPad"), el("div.inhalt", {}, kopplung)),

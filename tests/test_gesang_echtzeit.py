@@ -113,7 +113,10 @@ def test_ton_faden_ohne_speicher_und_rechtzeitig(sim):
         while laeuft[0]:
             i = rnd.randrange(4)
             try:
-                if rnd.random() < 0.8:
+                wurf = rnd.random()
+                if wurf < 0.03:
+                    sim.post("/api/testton", {"linie": i})                 # Rückweg-Testton mitten im Feuer
+                elif wurf < 0.8:
                     baender = [{"art": rnd.choice(["glocke", "tief", "hoch"]), "hz": rnd.uniform(30, 16000),
                                 "db": rnd.uniform(-18, 18), "q": rnd.uniform(0.3, 10)} for _ in range(6)]
                     sim.linie(i, baender=baender, komp_verhaeltnis=rnd.uniform(1, 20), eingang_db=rnd.uniform(-10, 10))
@@ -282,3 +285,32 @@ def test_protokoll_ueber_neustarts(gesang, tmp_path):
         assert "Station ausgelassen – Kompressor (rechnete Unsinn)" in text
     finally:
         s.ende()
+
+
+def test_rueckweg_testton(sim):
+    """Setup → Testton: 2 s 1 kHz −30 dBFS statt Gesang auf dem Rückweg, weich ein und aus; Kanal aus: abgelehnt."""
+    sim.post("/api/preset", {"linie": 1, "name": "Neutral"})
+    sim.linie(1, an=True, eingang=2, ausgang=10)
+    time.sleep(0.8)
+    assert sim.post("/api/testton", {"linie": 1})["sekunden"] == 2
+    werte = []
+    for _ in range(12):
+        time.sleep(0.1)
+        s = sim.stand()
+        werte.append((s["sim"]["aus_db"][1], s["sim"]["aus_hz"][1], s["testton"][1]))
+    pegel = sorted(w[0] for w in werte)
+    hz = sorted(w[1] for w in werte)
+    assert all(w[2] for w in werte), werte                       # läuft noch (2 s)
+    assert abs(pegel[len(pegel) // 2] - (-33.0)) < 1.5, werte      # Effektivwert eines −30-dBFS-Sinus
+    assert 600 < hz[len(hz) // 2] < 1500, werte
+    s = sim.warten_bis(lambda s: not s["testton"][1], 3)
+    assert not s["testton"][1]
+    time.sleep(0.3)
+    assert abs(sim.stand()["sim"]["aus_db"][1] - (-33.0)) > 2      # wieder Gesang
+    sim.linie(3, an=False)
+    time.sleep(0.3)
+    req = urllib.request.Request(f"http://127.0.0.1:{sim.port}/api/testton", data=json.dumps({"linie": 3}).encode(),
+                                 method="POST", headers={"Content-Type": "application/json"})
+    with pytest.raises(urllib.error.HTTPError) as fehler:
+        urllib.request.urlopen(req, timeout=5)
+    assert fehler.value.code == 409 and "aus" in json.loads(fehler.value.read())["fehler"]

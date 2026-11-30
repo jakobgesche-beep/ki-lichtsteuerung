@@ -27,6 +27,8 @@ final class Simulation {
     var langsamsterBlock = 0.0                          // Anteil der Block-Zeit (1 = gerade noch rechtzeitig)
     var haengenSekunden = 0.0                           // Test: Ton-Faden hängt so lange (Wachhund prüfen)
     var lesefehlerSimulieren = false                    // Test: Eingang lässt sich nicht lesen (wie AudioUnitRender-Fehler)
+    let ausPegel: UnsafeMutablePointer<Float>           // Test: Effektivwert des letzten Blocks pro Rückweg (was rausgeht)
+    let ausHz: UnsafeMutablePointer<Float>              // Test: Grundfrequenz grob aus Nulldurchgängen
     private var zaehlen: (@convention(c) (Int32) -> Void)?
     private var allokationen: (@convention(c) () -> Int)?
 
@@ -38,6 +40,8 @@ final class Simulation {
             let p = UnsafeMutablePointer<Float>.allocate(capacity: 4096); p.initialize(repeating: 0, count: 4096); return p
         }
         ausgabe = AudioBufferList.allocate(maximumBuffers: LINIEN)
+        ausPegel = .allocate(capacity: LINIEN); ausPegel.initialize(repeating: 0, count: LINIEN)
+        ausHz = .allocate(capacity: LINIEN); ausHz.initialize(repeating: 0, count: LINIEN)
         for i in 0..<LINIEN {
             ausgabe[i] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(n * 4), mData: UnsafeMutableRawPointer(ausPuffer[i]))
         }
@@ -49,6 +53,7 @@ final class Simulation {
 
     deinit {
         for p in ausPuffer { p.deallocate() }
+        ausPegel.deallocate(); ausHz.deallocate()
         ausgabe.unsafeMutablePointer.deallocate()
     }
 
@@ -70,7 +75,9 @@ final class Simulation {
 
     func stand() -> [String: Any] {
         ["sim": ["bloecke": bloecke, "verpasst": verpasst, "langsamster_block": (langsamsterBlock * 1000).rounded() / 1000,
-                 "allokationen": allokationen?() ?? -1, "puffer": n] as [String: Any]]
+                 "allokationen": allokationen?() ?? -1, "puffer": n,
+                 "aus_db": (0..<LINIEN).map { (20 * log10(Double(max(ausPegel[$0], 1e-9))) * 10).rounded() / 10 },
+                 "aus_hz": (0..<LINIEN).map { Double(ausHz[$0]).rounded() }] as [String: Any]]
     }
 
     /// Echtzeit-Vorrang wie der Ton-Faden von Core Audio (Periode = ein Block).
@@ -133,6 +140,14 @@ final class Simulation {
             motor.uebernehmen()
             for i in 0..<LINIEN where motor.geplant[i] { eingang(i, motor.linien[i].e.eingang, motor.puffer[i]) }
             motor.bearbeiten(n, ausgabe, beginn)
+            for i in 0..<LINIEN {
+                var summe: Float = 0
+                var durchgaenge = 0
+                let a = ausPuffer[i]
+                for k in 0..<n { summe += a[k] * a[k]; if k > 0 && (a[k - 1] < 0) != (a[k] < 0) { durchgaenge += 1 } }
+                ausPegel[i] = (summe / Float(n)).squareRoot()
+                ausHz[i] = Float(durchgaenge) / 2 / (Float(n) / Float(rate))
+            }
             probe &+= UInt64(n)
             bloecke &+= 1
             let jetzt = mach_absolute_time()
