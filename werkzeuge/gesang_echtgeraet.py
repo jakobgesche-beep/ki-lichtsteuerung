@@ -221,12 +221,12 @@ def ton_pruefen(geraet, rate, motor, ausfuehrlich=True):
         def noch_einmal():
             paar2 = spielen_und_aufnehmen(geraet, rate)
             if paar2 is None:
-                return -1
+                return -1, -1
             e2 = paar2[1]
-            return vergleich(e2[rest, 0], e2[rest, 8], versatz)[2] + vergleich(e2[rest, 2], e2[rest, 10], versatz)[2]
+            return vergleich(e2[rest, 0], e2[rest, 8], versatz)[2], vergleich(e2[rest, 2], e2[rest, 10], versatz)[2]
         print(f"  (Gesang-Lücken: Kanal 9 {eigene9}, Kanal 11 {eigene11} Stücke bei Versuch 1 – noch einmal messen)",
               flush=True)
-        eigene9, eigene11 = noch_einmal(), 0
+        eigene9, eigene11 = noch_einmal()          # beide Kanäle getrennt (früher stand die Summe bei Kanal 9)
     pruefe(abs(pegel(ein[rest, 0]) - pegel(aus[rest, 0])) < 0.3, f"Kabel allein Kanal 1 → 1: {pegel(ein[rest, 0]):.1f} dBFS (gespielt {pegel(aus[rest, 0]):.1f})")
     pruefe(abs(gesang9 - kabel1) < 0.1, f"Gesang Neutral 1 → 9: {gesang9:.2f} dBFS (Kabel {kabel1:.2f})")
     pruefe(eigene9 == 0 and eigene11 == 0, f"keine Lücke, die nur bei Gesang ist (Kanal 9: {eigene9}, Kanal 11: {eigene11} Stücke à 2,5 ms)")
