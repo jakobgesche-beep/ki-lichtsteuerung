@@ -1,10 +1,13 @@
 """Positionen einmessen (Pan-/Tilt-Versatz aus 2-3 angefahrenen Punkten) und Follow-Spot."""
+import math
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
 from lichtsteuerung import daten
 from lichtsteuerung.einmessen import versatz_berechnen
-from lichtsteuerung.pantilt import Montage, winkel_fuer_ziel
+from lichtsteuerung.pantilt import Montage, richtung, winkel_fuer_ziel
 from lichtsteuerung.server import erstelle_app
 from lichtsteuerung.show import Show
 
@@ -152,3 +155,72 @@ def test_ausrichtung_ueber_den_server(show):
         assert show.buehne.geraet(kopf["id"])["pan_umkehren"] is True
         assert client.post(f"/api/ausrichtung/{kopf['id']}", json={"aktion": "quatsch"}).status_code == 400
         assert client.post("/api/ausrichtung/gibtsnicht", json={"aktion": "drehen180"}).status_code == 400
+
+
+def _trifft(echt, eingetragen, ziel, ort):
+    """Wie viel Grad liegt der echte Strahl neben dem Ziel, wenn das Programm mit den eingetragenen Werten zielt?"""
+    zeigt = richtung(echt, *winkel_fuer_ziel(eingetragen, ziel, 540, 270))
+    soll = [z - o for z, o in zip(ziel, ort)]
+    laenge = math.sqrt(sum(s * s for s in soll))
+    return math.degrees(math.acos(max(-1.0, min(1.0, sum(z * s / laenge for z, s in zip(zeigt, soll))))))
+
+
+def test_spiegeln_nur_im_programm_trifft_wieder():
+    """Lichtprobe: Beide Köpfe sollen sich in der Mitte treffen, zeigen aber nach außen (Pan am Gerät andersherum).
+    „Links/rechts falsch“ dreht nur im Programm – danach treffen sie. Auch bei seitlich gedrehtem Kopf (90°), dort
+    zeigt sich derselbe Fehler als vorne/hinten verkehrt."""
+    from lichtsteuerung.pantilt import gespiegelt
+    mitte = (0.0, 3.0, 0.8)
+    for drehung, haengend, fehler in [(180, True, "x"), (0, False, "x"), (90, True, "y"), (270, False, "y")]:
+        for x in (-1.4, 1.4):
+            echt = Montage(x=x, y=2.0, z=3.9 if haengend else 0.8, haengend=haengend, drehung_grad=drehung,
+                           pan_umkehren=True)                                    # so läuft das Gerät wirklich
+            eingetragen = replace(echt, pan_umkehren=False)                      # so steht es im Programm
+            ort = (x, 2.0, echt.z)
+            assert _trifft(echt, eingetragen, mitte, ort) > 10                   # daneben
+            neu = replace(eingetragen, **gespiegelt({"drehung_grad": drehung}, fehler))
+            assert _trifft(echt, neu, mitte, ort) < 0.5, (drehung, haengend, fehler)
+    # Ganz verdreht (180°): beide Knöpfe nacheinander = um 180° drehen
+    echt = Montage(x=-1.4, y=2.0, z=3.9, haengend=True, drehung_grad=0)
+    eingetragen = replace(echt, drehung_grad=180)
+    ort = {"drehung_grad": 180}
+    ort.update(gespiegelt(ort, "x"))
+    ort.update(gespiegelt(ort, "y"))
+    neu = replace(eingetragen, drehung_grad=ort["drehung_grad"], pan_umkehren=ort["pan_umkehren"])
+    assert _trifft(echt, neu, mitte, (-1.4, 2.0, 3.9)) < 0.5
+
+
+def test_ausrichtungs_test_und_spiegeln_ueber_den_server(show):
+    koepfe = show.follow_spot.moegliche()
+    kopf = koepfe[0]
+    vorher = dict(show.buehne.geraet(kopf["id"]))
+    with TestClient(erstelle_app(show)) as client:
+        antwort = client.post("/api/ausrichtung_test", json={"richtung": "links"}).json()
+        assert antwort["test"] == "links" and antwort["dmx_ein"] is False
+        zustand = show.follow_spot.anwenden({})
+        for g in koepfe:
+            ort = show.buehne.geraet(g["id"])
+            m = Montage.aus_buehne(ort)
+            r = richtung(m, zustand[g["id"]].pan, zustand[g["id"]].tilt)
+            assert r[0] < -0.3 and r[2] < 0                                       # nach links, nach unten
+        client.post("/api/ausrichtung_test", json={"richtung": "hinten"})
+        zustand = show.follow_spot.anwenden({})
+        for g in koepfe:
+            r = richtung(Montage.aus_buehne(show.buehne.geraet(g["id"])), zustand[g["id"]].pan, zustand[g["id"]].tilt)
+            assert r[1] > 0.3                                                     # weg vom Publikum
+        client.post("/api/ausrichtung_test", json={"richtung": "mitte"})
+        assert show.follow_spot.an and not show.follow_spot.ziele
+        assert client.post("/api/ausrichtung_test", json={"richtung": "aus"}).json()["test"] is None
+        assert not show.follow_spot.an
+        assert client.post("/api/ausrichtung_test", json={"richtung": "quatsch"}).status_code == 400
+        # Spiegeln: zweimal = wie vorher; gespeichert
+        client.post(f"/api/ausrichtung/{kopf['id']}", json={"aktion": "spiegeln_x"})
+        einmal = show.buehne.geraet(kopf["id"])
+        assert einmal["pan_umkehren"] is not bool(vorher.get("pan_umkehren"))
+        assert daten.lese_json(show.pfade.stage)["geraete"][kopf["id"]]["pan_umkehren"] == einmal["pan_umkehren"]
+        client.post(f"/api/ausrichtung/{kopf['id']}", json={"aktion": "spiegeln_x"})
+        zweimal = show.buehne.geraet(kopf["id"])
+        assert round(zweimal["drehung_grad"]) % 360 == round(vorher.get("drehung_grad", 0)) % 360
+        assert zweimal["pan_umkehren"] is bool(vorher.get("pan_umkehren"))
+        client.post(f"/api/ausrichtung/{kopf['id']}", json={"aktion": "spiegeln_y"})
+        assert show.buehne.geraet(kopf["id"])["drehung_grad"] == (180 - vorher.get("drehung_grad", 0)) % 360

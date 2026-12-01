@@ -116,3 +116,24 @@ def winkel_zu_anteil(winkel: float, bereich: float) -> float:
 
 def anteil_zu_winkel(anteil: float, bereich: float) -> float:
     return (anteil - 0.5) * bereich
+
+
+def gespiegelt(ort: dict, verkehrt: str) -> dict:
+    """Der Kopf zeigt in echt spiegelverkehrt: nur im Programm umstellen, damit er wieder trifft.
+
+    verkehrt „x“: links und rechts vertauscht (vom Publikum aus), „y“: vorne und hinten vertauscht, „xy“: beides
+    (= um 180° gedreht). Gibt die geänderten Felder des Bühnen-Orts zurück (Drehung, Pan umkehren, Pan-Versatz).
+
+    Rechnung: Die Richtung auf dem Boden ist Drehung(d) · [Spiegel, falls hängend] · Pan-Anteil. Eine Spiegelung an
+    der Bühnen-x-Achse macht aus Drehung(d) die Drehung(-d) mal einen Spiegel – und der Spiegel ist genau „Pan
+    umkehren“ (dabei kehrt sich auch der Pan-Versatz aus dem Einmessen um). Vorne/hinten = beides plus 180°.
+    Tilt bleibt, wie er ist.
+    """
+    d = float(ort.get("drehung_grad", 0.0))
+    if verkehrt == "xy":
+        return {"drehung_grad": round((d + 180.0) % 360.0, 3)}
+    if verkehrt not in ("x", "y"):
+        raise ValueError("Unbekannte Richtung.")
+    neu = -d if verkehrt == "x" else 180.0 - d
+    return {"drehung_grad": round(neu % 360.0, 3), "pan_umkehren": not bool(ort.get("pan_umkehren")),
+            "pan_versatz_grad": -float(ort.get("pan_versatz_grad", 0.0))}

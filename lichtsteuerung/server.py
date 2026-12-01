@@ -6,6 +6,7 @@ Prüfungen wie alles andere. Es gibt hier keinen Weg an der Prüfung vorbei.
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 import webbrowser
@@ -28,6 +29,7 @@ from .katalog import KatalogFehler
 from . import adressierung, checkliste, daten, konzertcheck, showtasten, patchplan, sicherung
 from .befehle import Befehlszeile
 from .patch import FUNKTIONS_GRUPPEN, PatchFehler
+from .pantilt import gespiegelt
 from .probe import akzente_alle
 from .profile import pruefe_profil
 from .pult import EFFEKT_ARTEN, SONG_NUMMER, pruefe_effekt
@@ -406,10 +408,39 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
             elif aktion in ("pan_tauschen", "tilt_tauschen"):
                 feld = "pan_umkehren" if aktion == "pan_tauschen" else "tilt_umkehren"
                 show.buehne.setze_geraet(geraet_id, {feld: not bool(ort.get(feld))})
+            elif aktion in ("spiegeln_x", "spiegeln_y"):
+                # In echt links/rechts (oder vorne/hinten) verkehrt: nur im Programm spiegeln (Drehung + Pan umkehren)
+                show.buehne.setze_geraet(geraet_id, gespiegelt(ort, aktion[-1]))
+                logging.info("Ausrichtung %s: %s", geraet_id, "links/rechts gespiegelt" if aktion == "spiegeln_x"
+                             else "vorne/hinten gespiegelt")
             else:
                 raise ValueError("Unbekannte Änderung.")
             show.buehne.speichern()
         return {"koepfe": ausrichtung()}
+
+    @app.post("/api/ausrichtung_test")
+    def ausrichtung_test(auftrag: dict = Body(...)):
+        """Ausrichtung prüfen: „links“ = jeder Kopf ein Stück nach links (vom Publikum aus), „hinten“ = ein Stück nach
+        hinten, „mitte“ = alle auf die Bühnenmitte, „aus“ = Test vorbei. Weiß, volle Helligkeit (DMX muss an sein)."""
+        richtung = str(auftrag.get("richtung", ""))
+        with show.sperre:
+            masse = show.buehne.daten.get("buehne", {"breite_m": 8.0, "tiefe_m": 5.0, "hoehe_kante_m": 0.8})
+            if richtung == "aus":
+                show.follow_spot.aus()
+            elif richtung == "mitte":
+                show.follow_spot.setzen(0.0, masse["tiefe_m"] / 2)
+            elif richtung in ("links", "hinten"):
+                ziele = {}
+                for g in show.follow_spot.moegliche():
+                    ort = show.buehne.geraet(g["id"])
+                    y = max(0.5, min(masse["tiefe_m"] - 0.5, float(ort["y"])))      # nie Richtung Publikum
+                    boden = masse["hoehe_kante_m"]
+                    z = boden if ort.get("montage") == "haengend" else boden + 1.6
+                    ziele[g["id"]] = (float(ort["x"]) - 2.0, y, z) if richtung == "links" else (float(ort["x"]), y + 2.0, z)
+                show.follow_spot.einzeln_setzen(ziele)
+            else:
+                raise ValueError("Unbekannter Test.")
+        return {"test": None if richtung == "aus" else richtung, "dmx_ein": bool(show.ausgabe.eingeschaltet)}
 
     @app.post("/api/einmessen/{aktion}")
     def einmessen(aktion: str, auftrag: dict = Body(default={})):

@@ -168,6 +168,7 @@ class FollowSpot:
         self.punkt: Optional[tuple] = None
         self.geraete: list = []
         self.hell = 1.0
+        self.ziele: dict = {}                 # Ausrichtungs-Test: jeder Kopf ein eigenes Ziel
         self._winkel: dict = {}
 
     @property
@@ -192,10 +193,20 @@ class FollowSpot:
             raise ValueError("Es gibt keinen Moving Head mit Ort auf der Bühne (Setup → Patch).")
         if hell is not None:
             self.hell = max(0.1, min(1.0, float(hell)))
+        self.ziele = {}
         self.punkt = (round(x, 2), round(y, 2), buehne["hoehe_kante_m"] + KOPFHOEHE_M)
 
+    def einzeln_setzen(self, ziele: dict) -> None:
+        """Jeder Kopf zeigt auf sein eigenes Ziel (Ausrichtungs-Test: „alle ein Stück nach links“). ziele: {id: (x, y, z)}"""
+        moegliche = {g["id"] for g in self.moegliche()}
+        ziele = {g: tuple(p) for g, p in ziele.items() if g in moegliche}
+        if not ziele:
+            raise ValueError("Es gibt keinen Moving Head mit Ort auf der Bühne (Setup → Patch).")
+        self.ziele, self.geraete, self.hell = ziele, list(ziele), 1.0
+        self.punkt = next(iter(ziele.values()))
+
     def aus(self) -> None:
-        self.punkt, self._winkel = None, {}
+        self.punkt, self.ziele, self._winkel = None, {}, {}
 
     def anwenden(self, zustand: dict) -> dict:
         if self.punkt is None:
@@ -204,7 +215,8 @@ class FollowSpot:
         for geraet_id in self.geraete:
             try:
                 geraet = self.show.patch.geraet(geraet_id)
-                pan, tilt = zeige_auf(geraet, self.punkt, self.show.patch, self.show.buehne, self._winkel.get(geraet_id))
+                pan, tilt = zeige_auf(geraet, self.ziele.get(geraet_id, self.punkt), self.show.patch, self.show.buehne,
+                                      self._winkel.get(geraet_id))
             except Exception:
                 continue                                           # dieser Kopf kommt nicht hin: er bleibt, wie er ist
             self._winkel[geraet_id] = (pan, tilt)
