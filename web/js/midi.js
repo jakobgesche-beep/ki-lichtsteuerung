@@ -1,4 +1,5 @@
-// Setup → MIDI: echte Fader und Tasten (zum Beispiel Akai APC mini) und der Takt vom Schlagzeug (MIDI-Clock).
+// Setup → MIDI: echte Fader und Tasten (zum Beispiel Akai APC mini oder ein Keyboard wie das Akai LPK25)
+// und der Takt vom Schlagzeug (MIDI-Clock). Jede Taste ist frei belegbar: Aufgabe und Art (Drücken, Halten, Umschalten).
 import { api, senden, t } from "./api.js";
 
 // "cc:*:48" -> "Regler 48", "note:1:5" -> "Taste 5 (Kanal 1)", bei Keyboards mit Notenname: "Taste 48 (C)"
@@ -10,24 +11,50 @@ function reglerText(regler) {
   return `${name} ${nummer}${note}${kanal === "*" ? "" : ` (Kanal ${kanal})`}`;
 }
 
-// Kurze Beschriftung für den Tastenplan
+const FARBE = { rot: "#ff3b30", orange: "#ff8000", gelb: "#ffd60a", gruen: "#34c759", cyan: "#32d2f5", blau: "#2f6bff",
+                lila: "#8e5cf7", pink: "#ff2d92", weiss: "#ffffff", warmweiss: "#ffd9a0" };
+const GRUPPE_KLASSE = { "Looks": "k-look", "Halten und Not": "k-halten", "Show": "k-show", "Gesang": "k-gesang",
+                        "Moving Heads": "k-spot", "Farben": "k-farbe", "Fader": "k-fader" };
+const MODUS_KURZ = { halten: "halten", umschalten: "an/aus" };
+const MODUS_HILFE = { druecken: "Einmal auslösen, wenn du drückst.",
+                      halten: "Gilt nur, solange die Taste unten ist. Loslassen = wieder wie vorher.",
+                      umschalten: "Erster Druck an, nächster Druck aus." };
+
+// Kurze Beschriftung für das Tastenbild
 function kurzName(aufgabe, name) {
+  if (!aufgabe) return "";
   if (aufgabe.startsWith("look:") && aufgabe !== "look:aus") return name.replace(/^Look (\d): /, "$1\n");
+  if (aufgabe.startsWith("gesang:szene:")) return "Szene\n" + aufgabe.slice(13);
+  if (aufgabe === "gesang:alle_stumm") return "Gesang\nalle stumm";
+  if (aufgabe.startsWith("gesang:")) return name.replace(/^Gesang /, "").replace(": ", "\n");
+  if (aufgabe.startsWith("spot:") && aufgabe !== "spot:aus") return "Spot\n" + aufgabe.slice(5);
+  if (/^farbe[12]:/.test(aufgabe)) return name.replace(": ", "\n");
+  if (/^(go|zurueck|flash|aus):\d+$/.test(aufgabe)) return name.replace(" Fader ", "\nFader ");
   return { "look:aus": "Look aus", "halten:flash": "Weiß", "halten:strobo": "Strobo", "halten:dunkel": "Dunkel",
-           "tap": "Tap", "go:haupt": "Go+", "teil_zurueck": "◀ Teil", "teil_vor": "Teil ▶", "blackout": "Black­out" }[aufgabe] ?? name;
+           "tap": "Tap", "go:haupt": "Go+", "teil_zurueck": "◀ Teil", "teil_vor": "Teil ▶", "blackout": "Black­out",
+           "override:warmweiss": "Warm­weiß", "override:strobo_aus": "Strobo sperren", "override:pause": "Auto­matik halt",
+           "spot:aus": "Spot aus", "seite:+": "Seite ▶", "seite:-": "◀ Seite", "song:los": "Song\nlos",
+           "song:vorschlag": "Song\nerkannt ▶", "song:stopp": "Song\nstopp" }[aufgabe] ?? name;
 }
 
-// Tastenplan Akai LPK25: 15 weiße, 10 schwarze Tasten, mit dem, was jede tut
-function lpk25Plan(plan) {
-  const weiss = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24];
-  const schwarzNach = { 1: 0, 3: 1, 6: 3, 8: 4, 10: 5, 13: 7, 15: 8, 18: 10, 20: 11, 22: 12 };   // Abstand → nach weißer Taste Nr.
-  const was = new Map(plan.map((p) => [p.abstand, p]));
-  const beschriftung = (a) => (was.has(a) ? t(kurzName(was.get(a).aufgabe, was.get(a).name)) : "");
-  const art = (a) => "k-" + ((was.get(a)?.aufgabe ?? "frei").split(":")[0] || "frei");   // eigene Namen (kein Stil-Konflikt)
-  return `<div class="lpk25-rahmen"><div class="lpk25">` +
-    weiss.map((a) => `<div class="w ${art(a)}">${beschriftung(a)}</div>`).join("") +
-    Object.entries(schwarzNach).map(([a, w]) => `<div class="s ${art(Number(a))}" style="left:calc(${(w + 1) / 15 * 100}% - 3.3%)">${beschriftung(Number(a))}</div>`).join("") +
-    `</div></div>`;
+// Das Tastenbild: weiße Tasten nebeneinander, schwarze darüber. Jede Taste zeigt, was sie tut; anklicken = belegen.
+function tastenBild(tasten, gewaehlt) {
+  const WEISS = new Set([0, 2, 4, 5, 7, 9, 11]);
+  const anzahlWeiss = tasten.filter((k) => WEISS.has(k.nummer % 12)).length || 1;
+  let weisseDavor = 0;
+  const teile = tasten.map((k) => {
+    const weiss = WEISS.has(k.nummer % 12);
+    const klassen = [weiss ? "w" : "s", GRUPPE_KLASSE[k.gruppe] ?? "k-frei", k.regler === gewaehlt ? "gewaehlt" : "",
+                     k.unten ? "unten" : ""].join(" ");
+    const farbe = /^farbe[12]:/.test(k.aufgabe ?? "") ? FARBE[k.aufgabe.split(":")[1]] : null;
+    const stil = [weiss ? "" : `left:calc(${weisseDavor / anzahlWeiss * 100}% - 3.3%)`,
+                  farbe ? `box-shadow:inset 0 -7px 0 ${farbe}` : ""].filter(Boolean).join(";");
+    if (weiss) weisseDavor += 1;
+    const art = MODUS_KURZ[k.modus] ? `<small>${MODUS_KURZ[k.modus]}</small>` : "";
+    return `<div class="${klassen}" data-regler="${t(k.regler)}" title="${t(reglerText(k.regler) + (k.name ? ": " + k.name : " – frei"))}"
+      ${stil ? `style="${stil}"` : ""}><span>${t(kurzName(k.aufgabe, k.name ?? ""))}</span>${art}</div>`;
+  });
+  return `<div class="lpk25-rahmen"><div class="lpk25 tastenbild">${teile.join("")}</div></div>`;
 }
 
 export function midiSeite(wurzel) {
@@ -35,15 +62,17 @@ export function midiSeite(wurzel) {
     <div class="spalten">
       <div>
         <div class="kasten"><h2>MIDI-Gerät</h2>
-          <p class="leise">Ein MIDI-Controller am USB, zum Beispiel ein Akai APC mini (etwa 70 €): echte Fader und Tasten.
-            Im Dunkeln ist das sicherer als die Maus.</p>
+          <p class="leise">Ein MIDI-Controller am USB, zum Beispiel ein Akai APC mini (echte Fader und Tasten) oder ein
+            kleines Keyboard wie das Akai LPK25. Im Dunkeln ist das sicherer als die Maus.</p>
           <label>Gerät <select id="midi-geraet"></select></label>
           <p id="midi-status" class="leise"></p>
-          <p class="leise">Zuletzt am Gerät: <b id="midi-zuletzt">–</b></p>
+          <p class="leise zeile">Zuletzt am Gerät: <b id="midi-zuletzt">–</b>
+            <button class="klein" id="midi-zuletzt-belegen" hidden>Diese Taste belegen</button></p>
+          <p id="midi-meldung" class="leise" hidden></p>
         </div>
         <div class="kasten"><h2>Fertige Belegung</h2>
           <p class="leise">Für diese Geräte gibt es eine Belegung zum Anfangen. Sie ist ohne Gerät gebaut: einmal alles
-            ausprobieren und was nicht passt neu lernen.</p>
+            ausprobieren und was nicht passt neu belegen.</p>
           <p class="zeile"><select id="midi-vorlage"></select> <button id="midi-vorlage-laden">Laden</button>
             <button id="midi-alles-weg" class="gefahr">Alles löschen</button></p>
           <p class="leise">APC mini: Fader 1–8 und rechts der Grand Master. Raster unten: Go+, darüber Flash, darüber Aus.
@@ -51,7 +80,8 @@ export function midiSeite(wurzel) {
           <p class="leise">Akai LPK25 (Mini-Keyboard): weiße Tasten = Looks und Show-Tasten, schwarze = halten (Weiß voll,
             Strobo, Dunkel). Passt die Belegung nicht (das Keyboard kann auf einer anderen Oktave stehen):
             <button class="klein" id="midi-tiefste">Tiefste Taste festlegen</button> und dann die Taste ganz links drücken.
-            Am Keyboard <b>ARP aus</b> lassen und die Oktav-Tasten nicht benutzen (beide zusammen = zurück auf normal).</p>
+            Eigene Belegungen wandern dabei mit. Am Keyboard <b>ARP aus</b> lassen und die Oktav-Tasten nicht benutzen
+            (beide zusammen = zurück auf normal).</p>
           <p id="midi-tiefste-status" class="ok-text" hidden></p>
         </div>
         <div class="kasten"><h2>Takt vom Schlagzeug (MIDI-Clock)</h2>
@@ -62,10 +92,26 @@ export function midiSeite(wurzel) {
         </div>
       </div>
       <div>
-        <div class="kasten" id="midi-lpk25-kasten" hidden><div id="midi-lpk25"></div></div>
+        <div class="kasten" id="midi-tastatur-kasten">
+          <h2>Tastatur</h2>
+          <div id="midi-tastatur"></div>
+          <p class="leise" id="midi-tastatur-hilfe">Taste anklicken (oder am Keyboard drücken und „Diese Taste belegen“),
+            dann wählen, was sie tun soll. Die Taste, die du gerade drückst, leuchtet blau.</p>
+          <p class="zeile"><button class="klein" id="midi-tastatur-an">Tastenbild zeigen (Keyboard)</button>
+            <button class="klein" id="midi-tastatur-aus">Tastenbild aus</button></p>
+        </div>
+        <div class="kasten midi-editor" id="midi-editor" hidden>
+          <h2 id="ed-titel">Taste belegen</h2>
+          <label>Was soll sie tun? <select id="ed-aufgabe"></select></label>
+          <div id="ed-modi" class="ed-modi"></div>
+          <p id="ed-hilfe" class="leise"></p>
+          <p class="zeile"><button class="klein" id="ed-leer">Leer machen</button>
+            <button class="klein" id="ed-zu">Fertig</button></p>
+        </div>
         <div class="kasten"><h2>Belegung</h2>
           <p class="leise">„Lernen“ drücken, dann am Gerät den Regler bewegen oder die Taste drücken. Ein echter Fader
-            übernimmt erst, wenn er am Wert der Software vorbeikommt: So springt nach einem Seitenwechsel nichts.</p>
+            übernimmt erst, wenn er am Wert der Software vorbeikommt: So springt nach einem Seitenwechsel nichts.
+            Auf eine belegte Taste klicken = Art ändern (Drücken, Halten, Umschalten).</p>
           <div class="tabelle-huelle"><table class="midi-tabelle" id="midi-tabelle"></table></div>
         </div>
       </div>
@@ -73,8 +119,12 @@ export function midiSeite(wurzel) {
   const feld = (id) => wurzel.querySelector("#" + id);
   let stand = "";
   let geraeteStand = "";
+  let editorStand = "";
+  let letzter = null;            // letzter Zustand vom Server
+  let bearbeiten = null;         // Regler, der gerade belegt wird (z. B. "note:*:52")
 
   function zeigen(z) {
+    letzter = z;
     const geraete = JSON.stringify([z.geraete, z.geraet]);
     if (geraete !== geraeteStand && !feld("midi-geraet").matches(":focus")) {
       geraeteStand = geraete;
@@ -92,30 +142,121 @@ export function midiSeite(wurzel) {
     feld("midi-status").textContent = status;
     feld("midi-status").className = z.verbunden ? "ok-text" : "leise";
     feld("midi-zuletzt").textContent = z.zuletzt ? z.zuletzt.text : "–";
+    feld("midi-zuletzt-belegen").hidden = !z.zuletzt;
+    const meldung = z.meldung && z.meldung.vor_s < 10 ? z.meldung : null;
+    feld("midi-meldung").hidden = !meldung;
+    if (meldung) {
+      feld("midi-meldung").textContent = meldung.text;
+      feld("midi-meldung").className = meldung.ok ? "ok-text" : "meldung gelb";
+    }
     const tiefsteLernt = z.lernen === "@tiefste";
     feld("midi-tiefste").textContent = tiefsteLernt ? "Abbrechen" : "Tiefste Taste festlegen";
     feld("midi-tiefste").classList.toggle("an", tiefsteLernt);
     feld("midi-tiefste-status").hidden = !tiefsteLernt;
     feld("midi-tiefste-status").textContent = "Jetzt am Keyboard die Taste ganz links drücken …";
-    const planText = z.lpk25?.tiefste != null ? `<p><b>Tastenplan LPK25</b> <span class="leise">(ganz links = Taste ${z.lpk25.tiefste})</span></p>` + lpk25Plan(z.lpk25.plan) : "";
-    if (feld("midi-lpk25").dataset.stand !== planText) { feld("midi-lpk25").innerHTML = planText; feld("midi-lpk25").dataset.stand = planText; }
-    feld("midi-lpk25-kasten").hidden = !planText;
+    // Tastenbild
+    const bild = z.tastatur ? `<p class="leise">ganz links = Taste ${z.tastatur.tiefste} (${NOTEN[z.tastatur.tiefste % 12]})</p>` +
+      tastenBild(z.tastatur.tasten, bearbeiten) : `<p class="leise">Für ein Keyboard (zum Beispiel Akai LPK25): Tastenbild
+      zeigen, dann jede Taste anklicken und frei belegen.</p>`;
+    if (feld("midi-tastatur").dataset.stand !== bild) { feld("midi-tastatur").innerHTML = bild; feld("midi-tastatur").dataset.stand = bild; }
+    feld("midi-tastatur-an").hidden = !!z.tastatur;
+    feld("midi-tastatur-aus").hidden = !z.tastatur;
+    feld("midi-tastatur-hilfe").hidden = !z.tastatur;
     if (!feld("midi-clock").matches(":focus")) feld("midi-clock").checked = z.clock.an;
     feld("midi-clock-status").textContent = !z.clock.an ? "Aus." : z.clock.bpm ? `Clock kommt an: ${z.clock.bpm} BPM ✓` : "Kein Clock da (dann gilt das gehörte Tempo).";
-    const neu = JSON.stringify([z.belegung, z.lernen]);
+    editorZeigen(z);
+    const neu = JSON.stringify([z.belegung, z.lernen, z.aufgaben.length]);
     if (neu === stand) return;
     stand = neu;
     const belegt = new Map();
-    for (const b of z.belegung) belegt.set(b.aufgabe, [...(belegt.get(b.aufgabe) ?? []), b.regler]);
+    for (const b of z.belegung) belegt.set(b.aufgabe, [...(belegt.get(b.aufgabe) ?? []), b]);
+    let gruppe = null;
     feld("midi-tabelle").innerHTML = `<tr><th>Aufgabe</th><th>am Gerät</th><th></th></tr>` + z.aufgaben.map((a) => {
+      const kopf = a.gruppe !== gruppe ? `<tr class="gruppe"><th colspan="3">${t(a.gruppe)}</th></tr>` : "";
+      gruppe = a.gruppe;
       const regler = belegt.get(a.schluessel) ?? [];
       const lernt = z.lernen === a.schluessel;
-      return `<tr class="${lernt ? "lernt" : ""}"><td>${t(a.name)}</td>
-        <td>${lernt ? "<b>Jetzt am Gerät bewegen oder drücken …</b>" : regler.map(reglerText).join(", ") || `<span class="leise">–</span>`}</td>
+      const amGeraet = regler.map((b) => `<a href="#" data-bearbeiten="${t(b.regler)}">${t(reglerText(b.regler))}${MODUS_KURZ[b.modus] ? ` · ${MODUS_KURZ[b.modus]}` : ""}</a>`).join(", ");
+      return kopf + `<tr class="${lernt ? "lernt" : ""}"><td>${t(a.name)}</td>
+        <td>${lernt ? "<b>Jetzt am Gerät bewegen oder drücken …</b>" : amGeraet || `<span class="leise">–</span>`}</td>
         <td class="zeile" style="flex-wrap:nowrap"><button class="klein ${lernt ? "an" : ""}" data-lernen="${t(a.schluessel)}">${lernt ? "Abbrechen" : "Lernen"}</button>
           ${regler.length ? `<button class="klein" data-weg="${t(a.schluessel)}" title="Belegung löschen">×</button>` : ""}</td></tr>`;
     }).join("");
   }
+
+  // --- Eine Taste belegen ------------------------------------------------------------------
+  function eintragVon(z, regler) {
+    return z.belegung.find((b) => b.regler === regler) ?? null;
+  }
+
+  function editorZeigen(z) {
+    feld("midi-editor").hidden = !bearbeiten;
+    if (!bearbeiten) { editorStand = ""; return; }
+    const b = eintragVon(z, bearbeiten);
+    const neu = JSON.stringify([bearbeiten, b, z.aufgaben.length]);
+    if (neu === editorStand || feld("ed-aufgabe").matches(":focus")) return;
+    editorStand = neu;
+    feld("ed-titel").textContent = `${reglerText(bearbeiten)} belegen`;
+    const istRegler = bearbeiten.startsWith("cc:");
+    let gruppe = null;
+    let optionen = `<option value="">– nichts –</option>`;
+    for (const a of z.aufgaben) {
+      if (a.gruppe !== gruppe) { optionen += `${gruppe ? "</optgroup>" : ""}<optgroup label="${t(a.gruppe)}">`; gruppe = a.gruppe; }
+      optionen += `<option value="${t(a.schluessel)}" ${b && b.aufgabe === a.schluessel ? "selected" : ""}>${t(a.name)}</option>`;
+    }
+    if (b && !z.aufgaben.some((a) => a.schluessel === b.aufgabe)) {      // z. B. Gesang-Szene, wenn Gesang gerade nicht läuft
+      optionen += `</optgroup><option value="${t(b.aufgabe)}" selected>${t(b.name)}</option>`;
+    }
+    feld("ed-aufgabe").innerHTML = optionen + (gruppe ? "</optgroup>" : "");
+    const modi = b && !(istRegler && b.art === "regler") ? b.modi : [];      // Fader auf einem Regler folgt ihm einfach
+    feld("ed-modi").innerHTML = modi.length > 1 ? `<span class="leise">Art:</span> ` + modi.map((m) =>
+      `<label class="schalter"><input type="radio" name="ed-modus" value="${m}" ${b.modus === m ? "checked" : ""}> ${t(z.modi[m])}</label>`).join(" ") : "";
+    const hinweise = [];
+    if (b && istRegler && b.art === "regler") hinweise.push("Der Fader folgt dem Regler am Gerät (fängt erst, wenn er am Wert vorbeikommt).");
+    else if (b && b.art === "regler") hinweise.push(b.modus === "halten" ? "100 %, solange die Taste unten ist – beim Loslassen zurück auf den Wert von vorher."
+                                                                         : "Ein Druck 100 %, der nächste zurück auf den Wert von vorher.");
+    else if (b) hinweise.push(MODUS_HILFE[b.modus]);
+    if (b && b.aufgabe.startsWith("halten:")) hinweise.push("Weiß, Strobo und Dunkel gehen aus Sicherheit nach 20 s von selbst aus.");
+    if (b && b.aufgabe.startsWith("gesang:")) hinweise.push("Schaltet im Gesang-Programm (es muss laufen). Was passiert ist, steht links unter „Zuletzt am Gerät“.");
+    if (b && b.aufgabe.startsWith("spot:")) hinweise.push("Alle Moving Heads zeigen weiß auf diese Position (wie der Finger in der Draufsicht).");
+    if (b && b.aufgabe.startsWith("look:") && b.modus !== "druecken") hinweise.push("Beim Ausschalten kommt der Look von vorher zurück.");
+    feld("ed-hilfe").textContent = hinweise.join(" ");
+    feld("ed-leer").hidden = !b;
+  }
+
+  // Welcher Regler wird belegt? Gibt es die Taste schon (fester Kanal oder alle Kanäle), genau den – sonst „alle Kanäle“.
+  function reglerZumBelegen(z, regler) {
+    if (z.belegung.some((b) => b.regler === regler)) return regler;
+    const [art, , nummer] = regler.split(":");
+    return `${art}:*:${nummer}`;
+  }
+
+  async function belegen(aufgabe, modus) {
+    try { zeigen(await senden("/midi/belegen", { regler: bearbeiten, aufgabe: aufgabe || null, modus: modus || null })); }
+    catch { editorStand = ""; if (letzter) editorZeigen(letzter); /* Meldung kommt von senden() */ }
+  }
+
+  feld("ed-aufgabe").onchange = () => belegen(feld("ed-aufgabe").value, null);
+  feld("ed-modi").addEventListener("change", (e) => {
+    if (e.target.name === "ed-modus") belegen(feld("ed-aufgabe").value, e.target.value);
+  });
+  feld("ed-leer").onclick = () => belegen(null, null);
+  feld("ed-zu").onclick = () => { bearbeiten = null; if (letzter) zeigen(letzter); };
+  feld("midi-tastatur").addEventListener("click", (e) => {
+    const taste = e.target.closest("[data-regler]");
+    if (!taste || !letzter) return;
+    bearbeiten = taste.dataset.regler;
+    zeigen(letzter);
+    feld("midi-editor").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+  feld("midi-zuletzt-belegen").onclick = () => {
+    if (!letzter?.zuletzt) return;
+    bearbeiten = reglerZumBelegen(letzter, letzter.zuletzt.regler);
+    zeigen(letzter);
+    feld("midi-editor").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+  feld("midi-tastatur-an").onclick = async () => zeigen(await senden("/midi/tastatur", { tiefste: 48 }));
+  feld("midi-tastatur-aus").onclick = async () => { bearbeiten = null; zeigen(await senden("/midi/tastatur", { tiefste: null })); };
 
   async function laden() {
     try { zeigen(await api("/midi")); } catch { /* Meldung kommt von api() */ }
@@ -133,6 +274,14 @@ export function midiSeite(wurzel) {
     zeigen(await senden("/midi/lernen", { aufgabe: feld("midi-tiefste").classList.contains("an") ? null : "@tiefste" }));
   feld("midi-clock").onchange = async () => zeigen(await senden("/midi/clock", { an: feld("midi-clock").checked }));
   feld("midi-tabelle").addEventListener("click", async (ereignis) => {
+    const verweis = ereignis.target.closest("a[data-bearbeiten]");
+    if (verweis) {
+      ereignis.preventDefault();
+      bearbeiten = verweis.dataset.bearbeiten;
+      if (letzter) zeigen(letzter);
+      feld("midi-editor").scrollIntoView({ block: "nearest", behavior: "smooth" });
+      return;
+    }
     const knopf = ereignis.target.closest("button");
     if (!knopf) return;
     if (knopf.dataset.lernen) {
@@ -143,7 +292,7 @@ export function midiSeite(wurzel) {
   });
 
   laden();
-  const uhr = setInterval(laden, 700);
+  const uhr = setInterval(laden, 500);
   return () => {
     clearInterval(uhr);
     senden("/midi/lernen", { aufgabe: null }).catch(() => {});

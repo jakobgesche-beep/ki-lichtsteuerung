@@ -1,7 +1,9 @@
-"""Gesang (eigenes Programm, siehe gesang/): Die Lichtsteuerung zeigt nur an, was es tut.
+"""Gesang (eigenes Programm, siehe gesang/): Die Lichtsteuerung zeigt an, was es tut.
 
-Einstellen geht nur im Gesang-Programm selbst (Fenster am Mac, Handy oder iPad über dessen eigene Kopplung). So
-bleiben beide unabhängig: Stürzt die Lichtsteuerung ab, läuft der Gesang weiter, und umgekehrt.
+Einstellen geht im Gesang-Programm selbst (Fenster am Mac, Handy oder iPad über dessen eigene Kopplung). Dazu kommen
+nur ein paar Schalter über MIDI-Tasten (stumm, Clean, Effekte aus, Hall, Echo, Szene laden): Die gehen als Auftrag an
+einen eigenen Faden, der Gesang über 127.0.0.1:8771 fragt – eine MIDI-Taste wartet also nie auf Gesang. Beide Programme
+bleiben unabhängig: Stürzt die Lichtsteuerung ab, läuft der Gesang weiter, und umgekehrt.
 
 Ein Hintergrund-Faden fragt zweimal pro Sekunde http://127.0.0.1:8771/api/stand. Wer den Stand braucht (Mac-Seite,
 iPad, Konzert-Check), liest nur den zuletzt geholten Wert und wartet nie. Lief Gesang in dieser Sitzung schon und
@@ -12,10 +14,12 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Optional
@@ -26,6 +30,12 @@ ADRESSE = "http://127.0.0.1:8771"
 ABSTAND_S = 0.5
 ANTWORT_S = 1.0      # so lange darf eine Antwort dauern (bei viel Last auf dem Mac)
 WEG_NACH_S = 3.0     # so lange ohne Antwort = „Gesang weg“ (2 s gaben unter Volllast schon Fehlalarme)
+BEFEHL_S = 1.5       # so lange darf ein Schalt-Befehl (MIDI-Taste) dauern
+SZENEN_S = 10.0      # so oft wird die Liste der Gesang-Szenen geholt (für die MIDI-Belegung)
+LINIEN = 4
+# MIDI-Schalter: (Feld in den Gesang-Einstellungen, Name für Menschen)
+SCHALTER = {"stumm": ("stumm", "Stumm"), "clean": ("clean", "Clean"), "bypass": ("bypass", "Effekte aus"),
+            "hall": ("hall_an", "Hall"), "echo": ("echo_an", "Echo"), "tonhoehe": ("tonhoehe_an", "Tonhöhe")}
 
 
 def app_pfad() -> Optional[Path]:
@@ -51,6 +61,11 @@ class Gesang:
         self._verfuegbar = (-99.0, False)     # (wann geprüft, gibt es Gesang.app?) – nicht bei jedem Live-Takt nachsehen
         self._faden: Optional[threading.Thread] = None
         self._halt = threading.Event()
+        self.szenen_namen: list = []          # Gesang-Szenen (für die MIDI-Belegung), alle 10 s neu geholt
+        self._szenen_zeit = -99.0
+        self._befehle: queue.Queue = queue.Queue(maxsize=32)
+        self._befehl_faden: Optional[threading.Thread] = None
+        self._befehl_sperre = threading.Lock()
 
     def starten(self) -> None:
         if self._faden is None:
@@ -63,6 +78,12 @@ class Gesang:
     def _schleife(self) -> None:
         while not self._halt.wait(ABSTAND_S):
             self.holen()
+            if self.laeuft and time.monotonic() - self._szenen_zeit > SZENEN_S:
+                self._szenen_zeit = time.monotonic()
+                try:
+                    self.szenen_namen = list(self._anfrage("GET", "/api/szenen").get("namen") or [])
+                except ValueError:
+                    pass
 
     def holen(self) -> Optional[dict]:
         try:
@@ -99,6 +120,91 @@ class Gesang:
         return {"laeuft": False, "weg": weg, "verfuegbar": self.verfuegbar(), "linien": [],
                 "banner": "GESANG-PROGRAMM ANTWORTET NICHT – AM PULT AUF DIE CLEAN-KANÄLE WECHSELN" if weg else "",
                 "banner_art": "rot" if weg else ""}
+
+    # --- Schalten über MIDI-Tasten --------------------------------------------------
+
+    def linien_namen(self) -> Optional[list]:
+        """Namen der 4 Linien, wenn Gesang läuft (für die MIDI-Belegung), sonst None."""
+        if not self.laeuft:
+            return None
+        return [l.get("name") or f"Linie {i + 1}" for i, l in enumerate((self.stand or {}).get("linien", [])[:LINIEN])]
+
+    def _anfrage(self, methode: str, pfad: str, inhalt: Optional[dict] = None) -> dict:
+        """Eine Anfrage an Gesang. Fehler kommen als ValueError mit einem Satz für Menschen."""
+        daten_roh = json.dumps(inhalt).encode() if inhalt is not None else None
+        anfrage = urllib.request.Request(self.adresse + pfad, data=daten_roh, method=methode,
+                                         headers={"Content-Type": "application/json"} if daten_roh else {})
+        try:
+            with urllib.request.urlopen(anfrage, timeout=BEFEHL_S) as antwort:
+                return json.load(antwort)
+        except urllib.error.HTTPError as fehler:
+            try:
+                text = json.load(fehler).get("fehler") or ""
+            except Exception:
+                text = ""
+            raise ValueError(text or f"Gesang sagt Nein ({fehler.code}).") from None
+        except (OSError, ValueError):
+            raise ValueError("Gesang antwortet nicht (läuft das Gesang-Programm?).") from None
+
+    def schalten(self, art: str, ziel: str = "", an: Optional[bool] = None) -> str:
+        """art „linie“ (ziel z. B. „stumm:1“), „alle_stumm“ oder „szene“ (ziel = Name). an: True/False, None = umschalten.
+        Wartet auf Gesang (bis 1,5 s) – darum nur aus dem Befehls-Faden aufrufen, nie aus MIDI oder dem Bild-Takt."""
+        if art == "szene":
+            self._anfrage("POST", "/api/szene/laden", {"name": ziel})
+            return f"Gesang: Szene „{ziel}“ geladen"
+        linien = (self._anfrage("GET", "/api/einstellungen").get("linien") or [])[:LINIEN]
+        if not linien:
+            raise ValueError("Gesang hat keine Linien.")
+        if art == "alle_stumm":
+            aktive = [i for i, l in enumerate(linien) if l.get("an")] or list(range(len(linien)))
+            neu = (not all(linien[i].get("stumm") for i in aktive)) if an is None else bool(an)
+            for i in range(len(linien)):
+                if bool(linien[i].get("stumm")) != neu:
+                    self._anfrage("POST", "/api/setzen", {"linie": i, "werte": {"stumm": neu}})
+            return "Gesang: alle Linien stumm" if neu else "Gesang: alle Linien wieder an"
+        schalter, _, nummer = ziel.partition(":")
+        if art != "linie" or schalter not in SCHALTER or not nummer.isdigit() or not 1 <= int(nummer) <= len(linien):
+            raise ValueError("Diesen Gesang-Schalter gibt es nicht.")
+        i = int(nummer) - 1
+        feld, name = SCHALTER[schalter]
+        alt = bool(linien[i].get(feld))
+        neu = (not alt) if an is None else bool(an)
+        if neu != alt:
+            self._anfrage("POST", "/api/setzen", {"linie": i, "werte": {feld: neu}})
+        was = ("Effekte aus" if neu else "Effekte wieder an") if schalter == "bypass" else f"{name} {'an' if neu else 'aus'}"
+        return f"Gesang {linien[i].get('name') or f'Linie {i + 1}'}: {was}"
+
+    def befehl(self, art: str, ziel: str = "", an: Optional[bool] = None, fertig=None) -> None:
+        """Für MIDI-Tasten: kommt in eine Warteschlange, ein eigener Faden schickt es an Gesang. fertig(ok, text)."""
+        with self._befehl_sperre:
+            if self._befehl_faden is None or not self._befehl_faden.is_alive():
+                self._befehl_faden = threading.Thread(target=self._befehle_abarbeiten, name="Gesang-Befehle", daemon=True)
+                self._befehl_faden.start()
+        try:
+            self._befehle.put_nowait((art, ziel, an, fertig))
+        except queue.Full:
+            if fertig:
+                fertig(False, "Gesang: zu viele Tastendrücke auf einmal – kurz warten.")
+
+    def _befehle_abarbeiten(self) -> None:
+        while not self._halt.is_set():
+            try:
+                art, ziel, an, fertig = self._befehle.get(timeout=1.0)
+            except queue.Empty:
+                continue
+            try:
+                ok, text = True, self.schalten(art, ziel, an)
+                logging.info("MIDI → %s", text)
+            except ValueError as fehler:
+                ok, text = False, f"Gesang: {fehler}"
+            except Exception as fehler:                    # nie den Faden verlieren
+                logging.exception("Gesang-Befehl")
+                ok, text = False, f"Gesang: {fehler}"
+            if fertig:
+                try:
+                    fertig(ok, text)
+                except Exception:
+                    logging.exception("Gesang-Befehl: Rückmeldung")
 
     def oeffnen(self) -> None:
         """Gesang-Programm starten (eigener Prozess, nicht an die Lichtsteuerung gebunden)."""

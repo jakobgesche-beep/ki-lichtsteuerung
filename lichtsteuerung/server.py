@@ -1017,6 +1017,19 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         show.midi.clock_setzen(bool(auftrag.get("an")))
         return show.midi.zustand()
 
+    @app.post("/api/midi/belegen")
+    def midi_belegen(auftrag: dict = Body(...)):
+        """Eine Taste frei belegen: {"regler": "note:*:52", "aufgabe": "gesang:stumm:1" oder null, "modus": "halten"}."""
+        show.midi.belegen(str(auftrag.get("regler", "")), auftrag.get("aufgabe") or None, auftrag.get("modus") or None)
+        return show.midi.zustand()
+
+    @app.post("/api/midi/tastatur")
+    def midi_tastatur(auftrag: dict = Body(...)):
+        """Tastenbild an ({"tiefste": 48}) oder aus ({"tiefste": null})."""
+        tiefste = auftrag.get("tiefste")
+        show.midi.tastatur_setzen(int(tiefste) if isinstance(tiefste, (int, float)) and not isinstance(tiefste, bool) else None)
+        return show.midi.zustand()
+
     @app.get("/api/rueckblick")
     def rueckblick_lesen(tag: str = ""):
         """Rückblick: Logbuch eines Tages mit Zusammenfassung und Hinweisen zum Üben."""

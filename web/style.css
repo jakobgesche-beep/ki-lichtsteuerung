@@ -403,6 +403,24 @@ label.datei-knopf:hover { background: var(--kachel-hover); }
 .lpk25 .s.k-halten { background: #3a2c10; color: #ffd36b; }
 .lpk25 .w.k-blackout { background: #f3c4c0; }
 .lpk25 .w.k-look { background: #fff; }
+/* Tastenbild zum Belegen: Farbe nach Gruppe, gewählte Taste gelb umrandet, gedrückte blau */
+.lpk25.tastenbild > .w, .lpk25.tastenbild > .s { cursor: pointer; flex-direction: column; justify-content: flex-end; align-items: center; }
+.tastenbild small { display: block; font-size: 8.5px; opacity: .75; }
+.tastenbild .w.k-frei { background: #c9c9c9; color: #666; }
+.tastenbild .w.k-halten { background: #f6dfa6; }
+.tastenbild .w.k-gesang { background: #c7ebd2; }
+.tastenbild .w.k-spot { background: #ddd0f7; }
+.tastenbild .w.k-show, .tastenbild .w.k-fader, .tastenbild .w.k-farbe { background: #ececec; }
+.tastenbild .s.k-gesang { background: #123a22; color: #9be7b4; }
+.tastenbild .s.k-spot { background: #2a1f45; color: #cdb8ff; }
+.tastenbild .s.k-look { background: #102a45; color: #a9cfff; }
+.tastenbild .s.k-frei { background: #2a2a2a; color: #777; }
+.tastenbild .gewaehlt { outline: 3px solid var(--auswahl); outline-offset: -3px; }
+.tastenbild .s.gewaehlt { z-index: 3; }
+.tastenbild .unten { background: var(--blau) !important; color: #fff !important; }
+.midi-tabelle tr.gruppe th { padding-top: 10px; color: var(--text, #e3e3e3); border-bottom: 1px solid var(--linie); }
+.midi-editor select { max-width: 100%; }
+.ed-modi { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin: 8px 0 2px; }
 .ok-text { color: #7fdc9c; font-size: 12px; }
 
 /* Rückblick (Logbuch der Show) */

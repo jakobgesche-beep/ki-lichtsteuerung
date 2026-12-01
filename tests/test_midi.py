@@ -171,3 +171,309 @@ def test_lpk25_vorlage_und_tiefste_taste(show):
 def showtasten_looks():
     from lichtsteuerung import showtasten
     return [look["id"] for look in showtasten.LOOKS]
+
+
+# --- Freie Belegung: Art pro Taste, Gesang, Spot, Farben, Tastenbild (2.5.14) ------------------------------------
+
+def test_art_pro_taste_drucken_halten_umschalten(show):
+    m, pult = show.midi, show.pult
+    m.belegen("note:*:60", "halten:strobo", "umschalten")
+    m.verarbeiten(note(60), 1.0)
+    m.verarbeiten(note(60, an=False), 1.2)
+    assert pult.halten.get("strobo")                       # Loslassen lässt es an
+    m.verarbeiten(note(60), 2.0)
+    assert not pult.halten.get("strobo")
+    m.belegen("note:*:61", "blackout", "halten")
+    m.verarbeiten(note(61), 3.0)
+    assert show.overrides.blackout
+    m.verarbeiten(note(61, an=False), 3.5)
+    assert not show.overrides.blackout
+    # Look halten: danach wieder der Look von vorher
+    pult.look_druecken("ruhig", 4.0)
+    m.belegen("note:*:62", "look:ballade", "halten")
+    m.verarbeiten(note(62), 4.1)
+    assert pult.look == "ballade"
+    m.verarbeiten(note(62, an=False), 4.5)
+    assert pult.look == "ruhig"
+    # Look umschalten: zweiter Druck = zurück
+    m.belegen("note:*:63", "look:solo", "umschalten")
+    m.verarbeiten(note(63), 5.0)
+    m.verarbeiten(note(63, an=False), 5.1)
+    assert pult.look == "solo"
+    m.verarbeiten(note(63), 6.0)
+    assert pult.look == "ruhig"
+    # Umschalten richtet sich nach dem echten Stand: Blackout von woanders aus, Taste schaltet wieder an
+    m.belegen("note:*:64", "override:warmweiss")           # übliche Art: Umschalten
+    m.verarbeiten(note(64), 7.0)
+    assert show.overrides.warmweiss
+    show.overrides.setzen("warmweiss", False)
+    m.verarbeiten(note(64), 8.0)
+    assert show.overrides.warmweiss
+    # gespeichert, nur die unüblichen Arten
+    neu = midi.Midi(show)
+    assert neu.modus == {"note:*:60": "umschalten", "note:*:61": "halten", "note:*:62": "halten", "note:*:63": "umschalten"}
+    assert neu.belegung["note:*:64"] == "override:warmweiss"
+    # Ungültiges
+    for regler, aufgabe, modus in [("note:*:65", "tap", "halten"), ("note:*:65", "grand", "druecken"),
+                                   ("quatsch", "tap", None), ("note:*:65", "gibt_es_nicht", None),
+                                   ("note:*:128", "tap", None), ("note:17:5", "tap", None)]:
+        with pytest.raises(ValueError):
+            m.belegen(regler, aufgabe, modus)
+    m.belegen("cc:*:20", "grand")                          # Fader auf einen Regler geht
+    m.belegen("note:*:60", None)                           # leer machen
+    assert "note:*:60" not in m.belegung and "note:*:60" not in m.modus
+
+
+def test_belegen_fuer_alle_kanaele_ersetzt_gelernte_taste(show):
+    m = show.midi
+    m.lernen_starten("tap")
+    m.verarbeiten(note(70, kanal=2), 1.0)
+    assert m.belegung == {"note:2:70": "tap"}
+    m.belegen("note:*:70", "look:aus")
+    assert m.belegung == {"note:*:70": "look:aus"}
+
+
+def test_farben_spot_und_fehler_als_meldung(show):
+    m, pult = show.midi, show.pult
+    m.belegen("note:*:40", "farbe1:blau")
+    m.belegen("note:*:41", "farbe2:pink")
+    m.verarbeiten(note(40), 1.0)
+    m.verarbeiten(note(41), 1.1)
+    assert (pult.farbe_1, pult.farbe_2) == ("blau", "pink")
+    m.belegen("note:*:42", "spot:Sänger links")            # übliche Art: Umschalten
+    m.verarbeiten(note(42), 2.0)
+    p = show.positionen["Sänger links"]
+    assert show.follow_spot.an and show.follow_spot.punkt[:2] == (round(p["x"], 2), round(p["y"], 2))
+    m.verarbeiten(note(42), 3.0)
+    assert not show.follow_spot.an
+    m.belegen("note:*:43", "spot:Mitte", "halten")
+    m.verarbeiten(note(43), 4.0)
+    assert show.follow_spot.an
+    m.verarbeiten(note(43, an=False), 4.5)
+    assert not show.follow_spot.an
+    # Position gelöscht: keine Ausnahme, sondern eine Meldung
+    m.belegen("note:*:44", "spot:Gibt es bald nicht")
+    m.verarbeiten(note(44), 5.0)
+    assert m.meldung and not m.meldung["ok"] and "gibt es nicht mehr" in m.meldung["text"]
+    m.belegen("note:*:45", "flash:7")
+    m.verarbeiten(note(45), 6.0)                           # auf Fader 7 liegt nichts
+    assert "Fader 7" in m.meldung["text"]
+    m.belegen("note:*:46", "song:vorschlag")
+    m.verarbeiten(note(46), 7.0)                           # kein Song erkannt: Meldung statt Absturz
+    assert "keinen erkannten Song" in m.meldung["text"]
+    m.belegen("note:*:47", "song:stopp")
+    m.verarbeiten(note(47), 8.0)                           # läuft keiner: tut nichts
+
+
+def test_tastenbild_und_tiefste_taste_verschiebt_eigene_belegung(show):
+    m = show.midi
+    assert m.zustand()["tastatur"] is None
+    m.vorlage_laden("lpk25")
+    m.belegen("note:*:50", "gesang:stumm:1")               # eigene Belegung (D, statt Look 2)
+    m.belegen("note:*:49", "halten:strobo", "umschalten")
+    m.lernen_starten(midi.TIEFSTE_LERNEN)
+    m.verarbeiten(note(60), 1.0)                           # Keyboard eine Oktave höher
+    assert m.tastatur_tiefste == 60
+    assert m.belegung["note:*:62"] == "gesang:stumm:1" and m.modus == {"note:*:61": "umschalten"}
+    assert "note:*:50" not in m.belegung
+    m.verarbeiten(note(62), 2.0)
+    z = m.zustand()
+    tasten = z["tastatur"]["tasten"]
+    assert len(tasten) == 25 and tasten[0]["nummer"] == 60
+    assert tasten[2]["aufgabe"] == "gesang:stumm:1" and tasten[2]["unten"] and tasten[2]["gruppe"] == "Gesang"
+    assert tasten[1]["modus"] == "umschalten" and tasten[1]["modi"] == ["halten", "umschalten"]
+    m.verarbeiten(note(62, an=False), 2.5)
+    assert not m.zustand()["tastatur"]["tasten"][2]["unten"]
+    assert midi.Midi(show).tastatur_tiefste == 60          # gespeichert
+    m.tastatur_setzen(None)
+    assert m.zustand()["tastatur"] is None and m.belegung["note:*:62"] == "gesang:stumm:1"
+    with pytest.raises(ValueError):
+        m.tastatur_setzen(120)                             # 25 Tasten passen nicht mehr
+
+
+def test_belegung_aus_2_5_13_zeigt_weiter_das_tastenbild(show):
+    daten.schreibe_json(show.midi.pfad, {"geraet": None, "clock": True, "belegung": midi._lpk25(36)})
+    assert midi.Midi(show).tastatur_tiefste == 36
+
+
+def test_katalog_hat_gruppen_und_arten(show):
+    katalog = show.midi.katalog()
+    schluessel = {a["schluessel"]: a for a in katalog}
+    assert len(schluessel) == len(katalog)                 # nichts doppelt
+    assert schluessel["look:ruhig"]["modi"] == ["druecken", "halten", "umschalten"]
+    assert schluessel["tap"]["modi"] == ["druecken"]
+    assert schluessel["gesang:hall:2"]["gruppe"] == "Gesang" and schluessel["gesang:hall:2"]["name"] == "Gesang Linie 2: Hall"
+    assert schluessel["gesang:tonhoehe:4"]["modi"] == ["umschalten", "halten"]
+    assert "spot:Rednerpult" in schluessel and schluessel["grand"]["art"] == "regler"
+    assert {a["gruppe"] for a in katalog} == {"Looks", "Halten und Not", "Show", "Gesang", "Moving Heads", "Farben", "Fader"}
+
+
+def test_belegen_ueber_den_server(show):
+    with TestClient(erstelle_app(show)) as client:
+        z = client.post("/api/midi/tastatur", json={"tiefste": 48}).json()
+        assert z["tastatur"]["tiefste"] == 48 and z["modi"]["umschalten"] == "Umschalten"
+        z = client.post("/api/midi/belegen", json={"regler": "note:*:48", "aufgabe": "gesang:alle_stumm", "modus": "halten"}).json()
+        assert z["tastatur"]["tasten"][0]["name"] == "Gesang: alle stumm" and z["tastatur"]["tasten"][0]["modus"] == "halten"
+        assert client.post("/api/midi/belegen", json={"regler": "note:*:48", "aufgabe": "tap", "modus": "halten"}).status_code == 400
+        z = client.post("/api/midi/belegen", json={"regler": "note:*:48", "aufgabe": None}).json()
+        assert "aufgabe" not in z["tastatur"]["tasten"][0]
+        assert client.post("/api/midi/tastatur", json={"tiefste": None}).json()["tastatur"] is None
+
+
+# --- Gesang über MIDI-Tasten (gegen ein nachgebautes Gesang-Programm) -------------------------------------------
+
+@pytest.fixture
+def gesang_attrappe():
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    zustand = {"linien": [{"name": n, "an": i < 2, "stumm": False, "clean": False, "bypass": False, "hall_an": False,
+                           "echo_an": False} for i, n in enumerate(["Lead", "Chor", "Kanal", "Kanal"])],
+               "posts": []}
+
+    class Antwort(BaseHTTPRequestHandler):
+        def _json(self, inhalt, code=200):
+            roh = json.dumps(inhalt).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
+
+        def do_GET(self):
+            if self.path == "/api/stand":
+                self._json({"zustand": "laeuft", "linien": [{"nummer": i + 1, "name": l["name"], "an": l["an"]}
+                                                           for i, l in enumerate(zustand["linien"])]})
+            elif self.path == "/api/einstellungen":
+                self._json({"linien": zustand["linien"]})
+            elif self.path == "/api/szenen":
+                self._json({"namen": ["Ballade", "Rock"]})
+            else:
+                self._json({"fehler": "Gibt es nicht."}, 404)
+
+        def do_POST(self):
+            inhalt = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            zustand["posts"].append((self.path, inhalt))
+            if self.path == "/api/setzen":
+                zustand["linien"][inhalt["linie"]].update(inhalt["werte"])
+                self._json({"einstellungen": {}})
+            elif self.path == "/api/szene/laden":
+                if inhalt["name"] not in ("Ballade", "Rock"):
+                    self._json({"fehler": "Szene gibt es nicht."}, 400)
+                else:
+                    self._json({"einstellungen": {}})
+            else:
+                self._json({"fehler": "Gibt es nicht."}, 404)
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Antwort)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    zustand["adresse"] = f"http://127.0.0.1:{server.server_address[1]}"
+    yield zustand
+    server.shutdown()
+
+
+def warten_bis(bedingung, sekunden=3.0):
+    ende = time.monotonic() + sekunden
+    while time.monotonic() < ende:
+        if bedingung():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_gesang_tasten(show, gesang_attrappe):
+    from lichtsteuerung.gesang import Gesang
+    show.gesang = Gesang(gesang_attrappe["adresse"])
+    show.gesang.holen()
+    m, linien = show.midi, gesang_attrappe["linien"]
+    assert {a["name"] for a in m.katalog()} >= {"Gesang Lead: Stumm", "Gesang Chor: Hall"}
+    m.belegen("note:*:50", "gesang:stumm:2")               # übliche Art: Umschalten
+    m.verarbeiten(note(50), 1.0)
+    m.verarbeiten(note(50, an=False), 1.1)
+    assert warten_bis(lambda: linien[1]["stumm"])
+    assert warten_bis(lambda: m.meldung and m.meldung["text"] == "Gesang Chor: Stumm an")
+    m.verarbeiten(note(50), 2.0)
+    assert warten_bis(lambda: not linien[1]["stumm"])
+    # Halten: alle stumm, solange gedrückt („Husten-Taste“)
+    m.belegen("note:*:51", "gesang:alle_stumm", "halten")
+    m.verarbeiten(note(51), 3.0)
+    assert warten_bis(lambda: all(l["stumm"] for l in linien))
+    m.verarbeiten(note(51, an=False), 3.5)
+    assert warten_bis(lambda: not any(l["stumm"] for l in linien))
+    # Hall, Effekte aus, Clean
+    for n, aufgabe, feld in [(52, "gesang:hall:1", "hall_an"), (53, "gesang:bypass:1", "bypass"), (54, "gesang:clean:1", "clean")]:
+        m.belegen(f"note:*:{n}", aufgabe)
+        m.verarbeiten(note(n), 4.0)
+        assert warten_bis(lambda: linien[0][feld]), aufgabe
+    # Szene laden; unbekannte Szene gibt eine Meldung
+    m.belegen("note:*:55", "gesang:szene:Rock")
+    m.verarbeiten(note(55), 5.0)
+    assert warten_bis(lambda: ("/api/szene/laden", {"name": "Rock"}) in gesang_attrappe["posts"])
+    m.belegen("note:*:56", "gesang:szene:Weg")
+    m.verarbeiten(note(56), 6.0)
+    assert warten_bis(lambda: m.meldung and not m.meldung["ok"] and "Szene gibt es nicht" in m.meldung["text"])
+
+
+def test_gesang_taste_ohne_gesang_wartet_nicht(show):
+    from lichtsteuerung.gesang import Gesang
+    show.gesang = Gesang("http://127.0.0.1:9")             # dort antwortet niemand
+    m = show.midi
+    m.belegen("note:*:50", "gesang:stumm:1")
+    vorher = time.monotonic()
+    m.verarbeiten(note(50), 1.0)
+    assert time.monotonic() - vorher < 0.05                # die MIDI-Taste wartet nie auf Gesang
+    assert warten_bis(lambda: m.meldung and not m.meldung["ok"] and "antwortet nicht" in m.meldung["text"])
+
+
+def test_fader_und_grand_master_auf_einer_taste(show):
+    """Wie beim Nutzer (LPK25, selbst gelernt): Fader 1 und Grand Master auf Klaviertasten. Früher stand der Fader
+    nach dem ersten Loslassen auf 0 – beim Grand Master war dann die Bühne dunkel."""
+    m, pult = show.midi, show.pult
+    m.lernen_starten("grand")
+    m.verarbeiten(note(72), 1.0)
+    m.lernen_starten("fader:1")
+    m.verarbeiten(note(48), 1.1)
+    assert m.belegung == {"note:1:72": "grand", "note:1:48": "fader:1"}
+    m.verarbeiten(note(72), 2.0)
+    m.verarbeiten(note(72, an=False), 2.2)
+    assert pult.grand == 1.0                               # Halten: bleibt hell
+    pult.executor(1).fader = 0.3
+    m.verarbeiten(note(48), 3.0)
+    assert pult.executor(1).fader == 1.0
+    m.verarbeiten(note(48, an=False), 3.3)
+    assert abs(pult.executor(1).fader - 0.3) < 1e-9        # zurück auf den Wert von vorher
+    # Umschalten: ein Druck 100 %, der nächste zurück
+    m.belegen("note:1:48", "fader:1", "umschalten")
+    m.verarbeiten(note(48), 4.0)
+    m.verarbeiten(note(48, an=False), 4.1)
+    assert pult.executor(1).fader == 1.0
+    m.verarbeiten(note(48), 5.0)
+    assert abs(pult.executor(1).fader - 0.3) < 1e-9
+    # Grand Master umschalten = aus / wieder an
+    m.belegen("note:1:72", "grand", "umschalten")
+    m.verarbeiten(note(72), 6.0)
+    assert pult.grand == 0.0
+    m.verarbeiten(note(72), 7.0)
+    assert pult.grand == 1.0
+    # Ein echter Regler folgt weiter (Fangen), Art spielt dort keine Rolle
+    m.belegen("cc:*:20", "fader:2", "umschalten")
+    pult.executor(2).fader = 0.0
+    m.verarbeiten(cc(20, 0), 8.0)
+    m.verarbeiten(cc(20, 64), 8.1)
+    assert abs(pult.executor(2).fader - 64 / 127) < 1e-6
+
+
+def test_selbst_gelernte_lpk25_belegung_bekommt_das_tastenbild(show):
+    belegung = {"note:1:48": "fader:1", "note:1:49": "look:ruhig", "note:1:71": "blackout", "note:1:72": "grand"}
+    daten.schreibe_json(show.midi.pfad, {"geraet": "LPK25", "clock": True, "belegung": belegung})
+    m = midi.Midi(show)
+    assert m.tastatur_tiefste == 48
+    tasten = m.zustand()["tastatur"]["tasten"]
+    assert tasten[0]["regler"] == "note:1:48" and tasten[0]["aufgabe"] == "fader:1" and tasten[0]["modus"] == "halten"
+    assert tasten[24]["aufgabe"] == "grand" and tasten[24]["modi"] == ["halten", "umschalten"]
+    daten.schreibe_json(show.midi.pfad, {"geraet": "APC mini", "clock": True, "belegung": belegung})
+    assert midi.Midi(show).tastatur_tiefste is None        # kein Keyboard: kein Tastenbild von selbst

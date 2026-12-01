@@ -371,3 +371,31 @@ def test_einpegeln_misst_und_empfiehlt(sim):
     with pytest.raises(urllib.error.HTTPError) as fehler:
         urllib.request.urlopen(req, timeout=5)
     assert fehler.value.code == 409
+
+
+def test_lichtsteuerung_schaltet_gesang_auch_im_show_modus(sim):
+    """MIDI-Tasten der Lichtsteuerung schalten das echte Gesang: stumm, Hall, Echo, Effekte aus, Clean, alle stumm,
+    Szene laden – auch im Show-Modus (die Lichtsteuerung läuft auf demselben Mac)."""
+    from lichtsteuerung.gesang import Gesang
+    g = Gesang(f"http://127.0.0.1:{sim.port}")
+    sim.linie(0, name="Lead", an=True)
+    sim.post("/api/szene/speichern", {"name": "Grundklang"})
+    sim.post("/api/setzen", {"global": {"show_modus": True}})
+    einst = lambda: g._anfrage("GET", "/api/einstellungen")["linien"]
+    assert g.schalten("linie", "stumm:1") == "Gesang Lead: Stumm an" and einst()[0]["stumm"]
+    assert g.schalten("linie", "stumm:1") == "Gesang Lead: Stumm aus" and not einst()[0]["stumm"]
+    for schalter, feld in [("hall", "hall_an"), ("echo", "echo_an"), ("tonhoehe", "tonhoehe_an"), ("bypass", "bypass"),
+                           ("clean", "clean")]:
+        g.schalten("linie", f"{schalter}:1", True)
+        assert einst()[0][feld], schalter
+    g.schalten("alle_stumm", an=True)
+    assert all(l["stumm"] for l in einst())
+    g.schalten("alle_stumm")                                # umschalten: alle wieder an
+    assert not any(l["stumm"] for l in einst())
+    assert g.schalten("szene", "Grundklang") == "Gesang: Szene „Grundklang“ geladen"
+    l = einst()[0]
+    assert not (l["hall_an"] or l["echo_an"]) and l["bypass"] and l["clean"]   # Szene: nur der Klang, Schalter bleiben
+    import pytest as _pytest
+    with _pytest.raises(ValueError, match="Szene"):
+        g.schalten("szene", "Gibt es nicht")
+    assert sim.p.poll() is None and sim.stand()["show_modus"] is True
