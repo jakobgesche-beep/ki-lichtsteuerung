@@ -116,3 +116,58 @@ def test_ueber_den_server(show):
         assert any(b["aufgabe"] == "fader:1" for b in belegung)
         assert client.post("/api/midi/loeschen", json={"alles": True}).json()["belegung"] == []
         assert client.post("/api/midi/clock", json={"an": False}).json()["clock"]["an"] is False
+
+
+def test_sanfter_tastendruck_zaehlt(show):
+    """Anschlagdynamische Tasten (Keyboard): sanft gedrückt = gedrückt. Früher zählte erst Anschlag über 63."""
+    m = show.midi
+    m.lernen_starten("look:ballade")
+    m.verarbeiten([0x90, 60, 12], 1.0)                    # ganz sanft
+    assert m.belegung == {"note:1:60": "look:ballade"}
+    m.verarbeiten([0x90, 60, 12], 2.0)
+    assert show.pult.look == "ballade"
+    m.lernen_starten("halten:strobo")
+    m.verarbeiten([0x90, 61, 20], 3.0)
+    m.verarbeiten([0x90, 61, 20], 3.5)
+    assert show.pult.halten.get("strobo")
+    m.verarbeiten([0x80, 61, 40], 4.0)                     # Loslassen als echte Note-Off (mit Wert)
+    assert not show.pult.halten.get("strobo")
+
+
+def test_lpk25_vorlage_und_tiefste_taste(show):
+    m = show.midi
+    m.vorlage_laden("lpk25")
+    assert m.lpk25_tiefste() == midi.LPK25_TIEFSTE == 48
+    m.verarbeiten(note(48), 1.0)                          # ganz links: Look 1
+    assert show.pult.look == showtasten_looks()[0]
+    m.verarbeiten(note(49), 2.0)                          # erste schwarze Taste: Weiß voll halten
+    assert show.pult.halten.get("flash")
+    m.verarbeiten(note(49, an=False), 2.5)
+    assert not show.pult.halten.get("flash")
+    m.verarbeiten(note(72), 3.0)                          # ganz rechts: Blackout
+    assert show.overrides.blackout
+    m.verarbeiten(note(72), 3.5)
+    assert not show.overrides.blackout
+    # Keyboard steht eine Oktave tiefer: tiefste Taste festlegen, dann passt alles wieder
+    m.lernen_starten(midi.TIEFSTE_LERNEN)
+    m.verarbeiten([0xB0, 64, 127], 4.0)                    # ein Regler zählt nicht
+    assert m.lernen == midi.TIEFSTE_LERNEN
+    m.verarbeiten(note(36), 4.5)
+    assert m.lernen is None and m.lpk25_tiefste() == 36
+    m.verarbeiten(note(36 + 14), 5.0)                     # D der oberen Oktave: Look 9
+    assert show.pult.look == showtasten_looks()[8]
+    assert midi.Midi(show).lpk25_tiefste() == 36           # gespeichert
+    # Eine einzelne Taste umlernen: dann ist es keine reine LPK25-Belegung mehr
+    m.lernen_starten("tap")
+    m.verarbeiten(note(100), 6.0)
+    assert m.lpk25_tiefste() is None
+    with TestClient(erstelle_app(show)) as client:
+        z = client.get("/api/midi").json()
+        assert z["lpk25"]["tiefste"] is None and len(z["lpk25"]["plan"]) == 21
+        assert any(v["id"] == "lpk25" for v in z["vorlagen"])
+        assert client.post("/api/midi/lernen", json={"aufgabe": "@tiefste"}).json()["lernen"] == "@tiefste"
+
+
+def showtasten_looks():
+    from lichtsteuerung import showtasten
+    return [look["id"] for look in showtasten.LOOKS]

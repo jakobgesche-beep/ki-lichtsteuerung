@@ -391,6 +391,18 @@ label.datei-knopf:hover { background: var(--kachel-hover); }
 .midi-tabelle th { text-align: left; color: var(--leise); font-weight: 600; padding: 3px 6px; border-bottom: 1px solid var(--linie); }
 .midi-tabelle td { padding: 3px 6px; border-bottom: 1px solid #26282b; }
 .midi-tabelle tr.lernt td { background: #2c2a14; }
+/* Tastenplan Akai LPK25 */
+.lpk25-rahmen { overflow-x: auto; }
+.lpk25 { position: relative; display: flex; height: 130px; min-width: 600px; margin: 6px 0 4px; user-select: none; white-space: pre-line; }
+.lpk25 .w { flex: 1; background: #e8e8e8; color: #111; border: 1px solid #555; border-radius: 0 0 4px 4px;
+            font-size: 10px; line-height: 1.15; padding: 0 1px 5px; display: flex; align-items: flex-end;
+            justify-content: center; text-align: center; overflow: hidden; }
+.lpk25 .s { position: absolute; top: 0; width: 6.6%; height: 62%; background: #1b1b1b; color: #f0f0f0;
+            border: 1px solid #000; border-radius: 0 0 3px 3px; font-size: 10px; line-height: 1.1; padding: 0 1px 3px;
+            display: flex; align-items: flex-end; justify-content: center; text-align: center; overflow: hidden; z-index: 1; }
+.lpk25 .s.k-halten { background: #3a2c10; color: #ffd36b; }
+.lpk25 .w.k-blackout { background: #f3c4c0; }
+.lpk25 .w.k-look { background: #fff; }
 .ok-text { color: #7fdc9c; font-size: 12px; }
 
 /* Rückblick (Logbuch der Show) */

@@ -93,11 +93,34 @@ def _xtouch_mini() -> dict:
     return belegung
 
 
+LPK25_TIEFSTE = 48                          # vermutlich C ganz links ab Werk; sonst „Tiefste Taste festlegen“
+
+
+def lpk25_plan() -> list:
+    """Akai LPK25 (25 Tasten): (Abstand zur tiefsten Taste, Aufgabe). Weiße Tasten links Looks 1–7, rechts Looks 8/9,
+    Look aus, Tap, Go+, Teil zurück, Nächster Teil, ganz rechts allein Blackout. Schwarze Tasten: Halten
+    (Weiß voll, Strobo, Dunkel) – in beiden Oktaven, damit jede Hand sie erreicht."""
+    looks = [look["id"] for look in showtasten.LOOKS]
+    weiss_unten = [0, 2, 4, 5, 7, 9, 11]
+    plan = [(abstand, f"look:{looks[i]}") for i, abstand in enumerate(weiss_unten)]
+    plan += [(12, f"look:{looks[7]}"), (14, f"look:{looks[8]}"), (16, "look:aus"), (17, "tap"), (19, "go:haupt"),
+             (21, "teil_zurueck"), (23, "teil_vor"), (24, "blackout")]
+    for start in (0, 12):
+        plan += [(start + 1, "halten:flash"), (start + 3, "halten:strobo"), (start + 6, "halten:dunkel")]
+    return sorted(plan)
+
+
+def _lpk25(tiefste: int = LPK25_TIEFSTE) -> dict:
+    return {f"note:*:{tiefste + abstand}": aufgabe for abstand, aufgabe in lpk25_plan() if 0 <= tiefste + abstand <= 127}
+
+
 VORLAGEN = {
     "apc_mini": ("Akai APC mini (mk1 und mk2)", _apc_mini),
     "nanokontrol2": ("Korg nanoKONTROL2", _nanokontrol2),
     "xtouch_mini": ("Behringer X-Touch Mini", _xtouch_mini),
+    "lpk25": ("Akai LPK25 (Mini-Keyboard)", _lpk25),
 }
+TIEFSTE_LERNEN = "@tiefste"                   # besondere Lern-Aufgabe: nächste Taste = tiefste Taste der LPK25-Belegung
 
 
 class MidiClock:
@@ -247,7 +270,7 @@ class Midi:
         self._speichern()
 
     def lernen_starten(self, aufgabe: Optional[str]) -> None:
-        if aufgabe and aufgabe not in {a["schluessel"] for a in aufgaben()}:
+        if aufgabe and aufgabe != TIEFSTE_LERNEN and aufgabe not in {a["schluessel"] for a in aufgaben()}:
             raise ValueError("Diese Aufgabe gibt es nicht.")
         self.lernen = aufgabe or None
 
@@ -296,7 +319,9 @@ class Midi:
             text = f"Regler {nummer} (CC, Kanal {kanal}): {wert}"
         elif art in (0x90, 0x80):
             regler = f"note:{kanal}:{nummer}"
-            wert = wert if art == 0x90 else 0
+            # Eine Taste ist gedrückt oder nicht – wie fest, ist egal. Anschlagdynamische Tasten (Keyboards wie das
+            # LPK25) schicken bei sanftem Druck kleine Werte; früher zählte erst über der Hälfte als „gedrückt“.
+            wert = 127 if art == 0x90 and wert > 0 else 0
             text = f"Taste {nummer} (Note, Kanal {kanal}): {'gedrückt' if wert else 'losgelassen'}"
         else:
             return
@@ -304,6 +329,13 @@ class Midi:
         if self.lernen:
             if art == 0x80 or (art == 0x90 and wert == 0):
                 return                                   # Loslassen zählt nicht als Lernen
+            if self.lernen == TIEFSTE_LERNEN:
+                if art != 0x90:
+                    return                               # hier zählt nur eine Taste
+                self.lernen = None
+                self.belegung, self._gefangen = _lpk25(nummer), {}
+                self._speichern()
+                return
             aufgabe, self.lernen = self.lernen, None
             self.belegung = {r: a for r, a in self.belegung.items() if a != aufgabe and r != regler}
             self.belegung[regler] = aufgabe
@@ -381,7 +413,19 @@ class Midi:
                 "verbunden": self.verbunden, "fehler": self.fehler, "lernen": self.lernen, "zuletzt": self.zuletzt,
                 "belegung": [{"regler": r, "aufgabe": a, "name": namen.get(a, a)} for r, a in sorted(self.belegung.items())],
                 "aufgaben": aufgaben(), "vorlagen": [{"id": k, "name": v[0]} for k, v in VORLAGEN.items()],
+                "lpk25": {"tiefste": self.lpk25_tiefste(),
+                          "plan": [{"abstand": a, "aufgabe": g, "name": namen.get(g, g)} for a, g in lpk25_plan()]},
                 "clock": {"an": self.clock_an, "bpm": self.clock.bpm(jetzt), "laeuft": self.clock.laeuft}}
+
+    def lpk25_tiefste(self) -> Optional[int]:
+        """Ist die LPK25-Belegung geladen? Dann die tiefste Taste (für den Tastenplan), sonst None."""
+        erste = showtasten.LOOKS[0]["id"]
+        for regler, aufgabe in self.belegung.items():
+            if aufgabe == f"look:{erste}" and regler.startswith("note:*:"):
+                tiefste = int(regler.split(":")[2])
+                if all(self.belegung.get(r) == a for r, a in _lpk25(tiefste).items()):
+                    return tiefste
+        return None
 
     def kurz(self) -> dict:
         """Für die Live-Daten (40-mal pro Sekunde): nur das Nötigste."""
