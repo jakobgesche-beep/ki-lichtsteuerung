@@ -124,6 +124,19 @@ def test_ohne_internet_passiert_nichts(show, ohne_certifi):
     assert show.baue_bild(0.0)
 
 
+def test_ohne_internet_nur_einmal_ins_logbuch(show, webserver, ohne_certifi, caplog):
+    """3.12.: Ohne Internet stand jede halbe Stunde eine Zeile im Logbuch. Jetzt nur der Wechsel."""
+    a = Aktualisierer(show, "http://127.0.0.1:9/")
+    with caplog.at_level("INFO"):
+        for _ in range(3):
+            a.pruefen()
+        assert caplog.text.count("nicht erreichbar") == 1
+        veroeffentlichen(webserver[0], "0.0.1")
+        a.basis_url = webserver[1]
+        a.pruefen()
+    assert "wieder erreichbar" in caplog.text
+
+
 def test_kein_update_waehrend_die_dmx_ausgabe_laeuft(show):
     a = show.update
     a.zustand, a.zip = "bereit", show.pfade.wurzel / "x.zip"

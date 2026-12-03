@@ -111,6 +111,7 @@ class Aktualisierer:
         self.text = ""
         self.zip: Optional[Path] = None
         self.beenden = None       # setzt start.py: beendet die App sauber
+        self._offline = False     # Update-Server war beim letzten Mal nicht erreichbar (nur Wechsel ins Logbuch)
 
     def status(self) -> dict:
         return {"zustand": self.zustand, "neu": self.neu, "text": self.text,
@@ -168,6 +169,9 @@ class Aktualisierer:
         try:
             with self._oeffnen("latest.json") as antwort:
                 manifest = json.load(antwort)
+            if self._offline:
+                logging.info("Update-Server wieder erreichbar")
+                self._offline = False
             if not ist_neuer(manifest["version"]):
                 self.zustand = "ruht"
                 self.text = f"Version {VERSION} ist aktuell."
@@ -187,7 +191,10 @@ class Aktualisierer:
             self.zustand = "ruht"
             self.text = str(grund)
         except Exception as fehler:
-            logging.info("Update nicht möglich: %s", fehler)
+            # Ohne Internet (Schul-Router, Show) kommt das alle 30 Minuten: nur einmal ins Logbuch, nicht jedes Mal
+            if not self._offline:
+                logging.info("Update-Server nicht erreichbar (ohne Internet normal): %s", fehler)
+            self._offline = True
             self.zustand = "ruht"
             self.text = "Keine Verbindung zum Update-Server. Die Show läuft trotzdem."
 
