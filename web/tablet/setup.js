@@ -20,6 +20,11 @@ export function setupAnsicht(wurzel) {
     merken("groesse", id); groesseAnwenden(id); for (const b of groessen.children) b.classList.toggle("an", b.dataset.groesse === id);
   })));
   for (const b of groessen.children) b.classList.toggle("an", b.dataset.groesse === erinnern("groesse", "auto"));
+  const FADER_ARTEN = { relativ: "Relativ (springt nie)", absolut: "Absolut mit Fangen" };
+  const faderArt = el("div.zeile", {}, Object.entries(FADER_ARTEN).map(([id, name]) => tippen(el("button.taste", { data: { art: id } }, name), () => {
+    merken("fader-art", id); for (const b of faderArt.children) b.classList.toggle("an", b.dataset.art === id);
+  })));
+  for (const b of faderArt.children) b.classList.toggle("an", b.dataset.art === erinnern("fader-art", "relativ"));
   const liste = el("div.geraete-liste");
   const dmx = el("div.zeile");
   const ton = el("div.ton-info");
@@ -49,6 +54,8 @@ export function setupAnsicht(wurzel) {
 
   wurzel.replaceChildren(el("div.setupseite", {},
     el("section.fenster", {}, el("header", {}, "Größe der Bedienung"), groessen,
+      el("header", {}, "Fader"), faderArt,
+      el("p.leise", {}, "Relativ: Der Fader bewegt sich so weit wie der Finger, egal wo du anfasst. Absolut: Der Fader steht, wo der Finger ist – er fängt aber erst, wenn der Finger an seinem Wert vorbeikommt (gelber Strich = dein Finger). So springt nie etwas."),
       el("header", {}, "Geräte, Adressen und DIP-Schalter"), el("p.leise", {}, "So stellt man jedes Gerät ein: DIP-Schalter (Hebel oben = an) oder Display. Bei Geräten ohne Eintrag steht beides – was dein Gerät hat, steht in seinem Handbuch. „Aufblitzen“ (halten) zeigt, welches Licht es ist."), liste),
     el("section.fenster", {}, el("header", {}, "DMX"), dmx, el("header", {}, "Ton"), ton,
       el("header", {}, "Verbindung"), verbindung,

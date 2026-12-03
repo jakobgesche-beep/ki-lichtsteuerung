@@ -126,6 +126,9 @@ button { font: inherit; color: inherit; }
 .fader.sanft .fader-kappe { transition: bottom 0.12s linear; } .fader.sanft .fader-fuellung { transition: height 0.12s linear; }
 .fader.zieht .fader-kappe { background: linear-gradient(#7a7f88, #4a4e55); }
 .fader-wert { text-align: center; font-size: 0.78em; color: var(--leise); font-weight: 700; }
+.fader-geist { display: none; position: absolute; left: 0; right: 0; height: 2px; background: var(--gelb); pointer-events: none; }
+.fader.faengt .fader-geist { display: block; }
+.fader.faengt .fader-kappe { outline: 2px dashed var(--gelb); outline-offset: 1px; }
 .fader.gesperrt { opacity: 0.35; }
 .fader.grand .fader-kappe { background: linear-gradient(#e2584e, #a8281f); }
 .fader.grand .fader-fuellung { background: var(--programmer); }
