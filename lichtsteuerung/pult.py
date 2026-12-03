@@ -1078,8 +1078,9 @@ class Pult:
             raise ValueError(f"Cue {nummer} gibt es in „{name}“ nicht.")
         return copy.deepcopy(sequenz)
 
-    def cue_aendern(self, name: str, nummer: int, felder: dict) -> dict:
-        """Name, Überblendzeit und Folgen-Zeit eines Cues ändern (wie im Sequence Sheet)."""
+    def cue_aendern(self, name: str, nummer: int, felder: dict, zusammen: bool = False) -> dict:
+        """Name, Überblendzeit und Folgen-Zeit eines Cues ändern (wie im Sequence Sheet).
+        zusammen: gehört zum Oops-Schritt davor (zum Beispiel Store … Delay 1)."""
         sequenz = self._sequenz_mit_cue(name, nummer)
         cue = sequenz["cues"][nummer - 1]
         if "name" in felder:
@@ -1113,7 +1114,7 @@ class Pult:
             davor = sequenz["cues"][nummer - 2] if nummer >= 2 else None
             if davor is not None:
                 davor.pop("folgen_s", None)       # alter Auslöser am Cue davor: der neue ersetzt ihn
-        self.sequenz_speichern(sequenz)
+        self.sequenz_speichern(sequenz, zusammen=zusammen)
         return sequenz
 
     def cue_loeschen(self, name: str, nummer: int) -> dict:
@@ -1389,14 +1390,14 @@ class Pult:
         self.zaehler += 1
         executor.reihenfolge = self.zaehler
 
-    def sequenz_speichern(self, sequenz: dict, merken: bool = True) -> None:
+    def sequenz_speichern(self, sequenz: dict, merken: bool = True, zusammen: bool = False) -> None:
         fehler = pruefe_sequenz(sequenz, self.show.patch, self.show.positionen)
         if not fehler:
             nummern_ordnen(sequenz)
         if fehler:
             raise ValueError(" ".join(fehler))
         if merken:
-            self.merke_sequenz(sequenz["name"])
+            self.merke_sequenz(sequenz["name"], zusammen=zusammen)
         self.sequenzen.schreiben(sequenz)
         self._sequenz_auffrischen(sequenz)
 

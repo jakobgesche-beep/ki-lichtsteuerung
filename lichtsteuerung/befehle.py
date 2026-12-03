@@ -8,9 +8,15 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     auf voll / auf aus       At Full / At 0
     Farbe Rot / Farbe 3      Color 3                 Position Mitte, Gobo 3, Effekt Kreis
     Leeren                   Clear                   Auswahl und Programmer leeren (ein Druck)
+    auf +10 / auf -10        At +10 / At -10         Helligkeit jedes Geräts 10 % heller / dunkler
     Speichern                Store                   Programmer als neuen Cue in die gewählte Sequenz
     Speichern Cue 3          Store Cue 3             Cue 3 überschreiben
+    Speichern Cue 2,5        Store Cue 2.5           neuer Cue zwischen 2 und 3
     Speichern Fader 5        Store Exec 5            auf Fader 5 (leer: neue Sequenz)
+    Speichern Fader 5 Cue 3 Zeit 2 Verzögerung 1     Store Exec 5 Cue 3 Fade 2 Delay 1
+    … Zusammenführen / Überschreiben / Einfügen     … Merge / Overwrite / Insert (wenn es den Cue schon gibt)
+    Kopieren Cue 3 auf 5     Copy Cue 3 At 5         Kopie im gewählten Fader (… Überschreiben)
+    Bewegen Cue 3 auf 5      Move Cue 3 At 5         Cue bekommt die Nummer 5 (auch: Copy Fader 2 Cue 3 At 5)
     Update                   Update Exec 5           Programmer in den laufenden Cue einarbeiten
     Zuweisen Sequenz Show auf Fader 3                Assign Sequence Show At Exec 3
     Zuweisen Gruppe Spots auf Fader 4                Gruppen-Master
@@ -49,7 +55,13 @@ WOERTER = {
     "label": "label", "beschriften": "label", "oops": "oops", "undo": "oops", "rückgängig": "oops",
     "rueckgaengig": "oops", "page": "seite", "seite": "seite", "highlight": "highlight",
     "hervorheben": "highlight", "grandmaster": "grand", "grand": "grand", "gm": "grand", "tempo": "tempo",
+    "copy": "kopieren", "kopieren": "kopieren", "kopiere": "kopieren", "move": "bewegen", "bewegen": "bewegen",
+    "fade": "zeit", "zeit": "zeit", "delay": "verzoegerung", "verzögerung": "verzoegerung",
+    "verzoegerung": "verzoegerung", "merge": "zusammenfuehren", "zusammenführen": "zusammenfuehren",
+    "zusammenfuehren": "zusammenfuehren", "overwrite": "ueberschreiben", "überschreiben": "ueberschreiben",
+    "ueberschreiben": "ueberschreiben", "insert": "einfuegen", "einfügen": "einfuegen", "einfuegen": "einfuegen",
 }
+STORE_ARTEN = ("zusammenfuehren", "ueberschreiben", "einfuegen")
 DEUTSCHE_FARBEN = {"red": "rot", "green": "gruen", "grün": "gruen", "blue": "blau", "white": "weiss",
                    "weiß": "weiss", "yellow": "gelb", "warm": "warmweiss", "warmweiß": "warmweiss"}
 # Wörter, die einen Namen beenden ("Zuweisen Sequenz Rote Show auf Fader 3")
@@ -96,6 +108,10 @@ class Befehlszeile:
                 gruppe = self._finde(name, self.show.patch.gruppen(), "Gruppe")
                 pult.waehlen([g["id"] for g in self.show.patch.in_gruppe(gruppe)], "setzen")
                 antworten.append(f"Gruppe {gruppe} gewählt")
+                continue
+            if wort == "auf" and i + 1 < len(teile) and (teile[i + 1] == "+" or teile[i + 1].startswith("-")):
+                delta, i = self._relativ(teile, i + 1)
+                antworten.append(self._heller(delta))
                 continue
             if wort == "auf":
                 wert, i = self._wert(teile, i + 1)
@@ -163,6 +179,10 @@ class Befehlszeile:
                 sequenz = pult.aktualisieren(nummer)
                 cue = sequenz["cues"][pult.executor(nummer).index]
                 antworten.append(f"Update: {sequenz['name']}, Cue {nr_text(cue['nr'])}")
+                continue
+            if wort in ("kopieren", "bewegen"):
+                i, antwort = self._kopieren(teile, i + 1, bewegen=wort == "bewegen")
+                antworten.append(antwort)
                 continue
             if wort == "zuweisen":
                 i, antwort = self._zuweisen(teile, i + 1)
@@ -370,13 +390,14 @@ class Befehlszeile:
         return f"Effekt {EFFEKT_ARTEN[art]}"
 
     def _speichern(self, teile: list, i: int) -> tuple:
+        """Store [Fader n | Sequenz Name] [Cue 2.5] [Zeit 3] [Verzögerung 1] [Zusammenführen|Überschreiben|Einfügen].
+        Gibt es den Cue schon und steht keine Art dabei, wird er überschrieben."""
         pult = self.show.pult
         ziel = self._wort(teile[i]) if i < len(teile) else None
+        fader = None
         if ziel == "fader":
-            nummer, i = self._fader_nummer(teile, i + 1)
-            sequenz = pult.speichern_auf(nummer)
-            return i, f"Gespeichert auf Fader {nummer}: {sequenz['name']}, Cue {len(sequenz['cues'])}"
-        if ziel == "sequenz":
+            fader, i = self._fader_nummer(teile, i + 1)
+        elif ziel == "sequenz":
             name, i = self._name_bis_befehl(teile, i + 1)
             namen = pult.sequenzen.namen()
             try:
@@ -389,11 +410,104 @@ class Befehlszeile:
         if i < len(teile) and self._wort(teile[i]) == "cue":
             nr = self._cue_nr(teile[i + 1] if i + 1 < len(teile) else "")
             i += 2
-        name = self.sequenz or "Show"
-        vorhanden = pult.sequenzen.lesen(name) or {"cues": []}
-        gibt_es = nr is not None and index_von_nr(vorhanden, nr) is not None
-        ergebnis = pult.speichern({"sequenz": name}, art="ueberschreiben" if gibt_es else None, nr=nr)
-        return i, f"Gespeichert in {name}, Cue {nr_text(ergebnis['nr'])}"
+        zeit = verzoegerung = art = None
+        while i < len(teile):
+            wort = self._wort(teile[i])
+            if wort in ("zeit", "verzoegerung"):
+                wert = self._sekunden(teile[i + 1] if i + 1 < len(teile) else "", wort)
+                zeit, verzoegerung = (wert, verzoegerung) if wort == "zeit" else (zeit, wert)
+                i += 2
+            elif wort in STORE_ARTEN:
+                art, i = wort, i + 1
+            else:
+                break
+        if fader is not None:
+            executor = pult.executor(fader)
+            name = executor.sequenz["name"] if executor.sequenz else None
+            ziel = {"fader": fader}
+        else:
+            name = self.sequenz or "Show"
+            ziel = {"sequenz": name}
+        if art is None and nr is not None and name:
+            if index_von_nr(pult.sequenzen.lesen(name) or {"cues": []}, nr) is not None:
+                art = "ueberschreiben"
+        ergebnis = pult.speichern(ziel, art=art, nr=nr, zeit_s=zeit)
+        felder = {}
+        if verzoegerung is not None:
+            felder["verzoegerung_s"] = verzoegerung
+        if zeit is not None and art == "zusammenfuehren":
+            felder["zeit_s"] = zeit                     # Zusammenführen behält sonst die alte Zeit
+        if felder:
+            pult.cue_aendern(ergebnis["sequenz"]["name"], ergebnis["index"] + 1, felder, zusammen=True)
+        wo = f"auf Fader {fader}: {ergebnis['sequenz']['name']}" if fader is not None else f"in {ergebnis['sequenz']['name']}"
+        extra = "".join([f", Zeit {zeit:g} s" if zeit is not None else "",
+                         f", Verzögerung {verzoegerung:g} s" if verzoegerung is not None else ""])
+        return i, f"Gespeichert {wo}, Cue {nr_text(ergebnis['nr'])}{extra}"
+
+    def _kopieren(self, teile: list, i: int, bewegen: bool) -> tuple:
+        """Kopieren Cue 3 auf 5 [Überschreiben] / Bewegen Cue 3 auf 5, wahlweise mit Fader n davor."""
+        pult = self.show.pult
+        beispiel = "Bewegen Cue 3 auf 5 (Move Cue 3 At 5)" if bewegen else "Kopieren Cue 3 auf 5 (Copy Cue 3 At 5)"
+        nummer, i = self._optionaler_fader(teile, i)
+        executor = pult.executor(nummer)
+        name = executor.sequenz["name"] if executor.sequenz else self.sequenz
+        if not name:
+            raise BefehlsFehler("Auf dem gewählten Fader liegt keine Sequenz.")
+        if i + 1 >= len(teile) or self._wort(teile[i]) != "cue":
+            raise BefehlsFehler(f"So geht es: {beispiel}")
+        von = self._cue_nr(teile[i + 1])
+        i += 2
+        if i < len(teile) and self._wort(teile[i]) == "auf":
+            i += 1
+        if i < len(teile) and self._wort(teile[i]) == "cue":
+            i += 1
+        if i >= len(teile):
+            raise BefehlsFehler(f"Wohin? So geht es: {beispiel}")
+        nach = self._cue_nr(teile[i])
+        i += 1
+        ueberschreiben = i < len(teile) and self._wort(teile[i]) == "ueberschreiben"
+        if ueberschreiben:
+            i += 1
+        if bewegen:
+            pult.cue_bewegen(name, von, nach)
+            return i, f"{name}: Cue {nr_text(von)} ist jetzt Cue {nr_text(nach)}"
+        pult.cue_kopieren(name, von, nach, ueberschreiben)
+        return i, f"{name}: Cue {nr_text(von)} kopiert nach Cue {nr_text(nach)}"
+
+    @staticmethod
+    def _sekunden(text: str, wort: str) -> float:
+        try:
+            wert = float(text.lower().rstrip("s").replace(",", "."))
+        except ValueError:
+            wert = -1.0
+        if not 0 <= wert <= 600:
+            raise BefehlsFehler(f"{'Zeit' if wort == 'zeit' else 'Verzögerung'} in Sekunden, zum Beispiel: "
+                                f"{'Zeit 3' if wort == 'zeit' else 'Verzögerung 1'}")
+        return round(wert, 2)
+
+    def _relativ(self, teile: list, i: int) -> tuple:
+        """auf +10 / auf -10 / auf - 10 → Änderung als Anteil (0.1 / -0.1)."""
+        vorzeichen = 1.0 if teile[i] == "+" else -1.0
+        text = teile[i][1:] if teile[i] not in ("+", "-") else (teile[i + 1] if i + 1 < len(teile) else "")
+        i += 1 if teile[i] not in ("+", "-") else 2
+        text = text.rstrip("%").replace(",", ".")
+        if not re.fullmatch(r"\d+(\.\d+)?", text) or float(text) > 100:
+            raise BefehlsFehler("So geht es: auf +10 oder auf -10 (Prozent)")
+        return vorzeichen * float(text) / 100, i
+
+    def _heller(self, delta: float) -> str:
+        """Jedes gewählte Gerät relativ zu seiner jetzigen Helligkeit (wie ein Encoder)."""
+        pult = self.show.pult
+        if not pult.auswahl:
+            raise BefehlsFehler("Zuerst Geräte wählen, zum Beispiel: Gruppe Spots")
+        pult.merke_programmer()
+        for geraet_id in pult.auswahl:
+            jetzt = pult.programmer.werte.get(geraet_id, {}).get("helligkeit")
+            if jetzt is None:
+                live = self.show.letzter_zustand.get(geraet_id)
+                jetzt = live.helligkeit if live is not None else 0.0
+            pult.programmer.setzen([geraet_id], {"helligkeit": round(max(0.0, min(1.0, jetzt + delta)), 4)})
+        return f"Helligkeit {'+' if delta > 0 else '−'}{round(abs(delta) * 100)} %"
 
     def _zuweisen(self, teile: list, i: int) -> tuple:
         """Zuweisen Sequenz X auf Fader 3 / Zuweisen Gruppe Spots auf Fader 4 / Zuweisen Tempo auf Fader 10."""

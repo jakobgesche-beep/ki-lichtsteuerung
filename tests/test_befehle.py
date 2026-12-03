@@ -126,3 +126,52 @@ def test_cue_nummern_mit_komma(zeile):
     assert [c["nr"] for c in zeile.show.pult.sequenzen.lesen("Show")["cues"]] == [1, 2.5, 3]
     zeile.ausfuehren("Gerät 3 auf 10")
     assert "Cue 4" in zeile.ausfuehren("Speichern")                          # hinten dran: nächste ganze Zahl
+
+
+def test_store_mit_zeit_verzoegerung_und_art(zeile):
+    """Store Exec 5 Cue 3 Fade 2 Delay 1 wie am grandMA, Merge/Overwrite/Insert als Wort."""
+    pult = zeile.show.pult
+    antwort = zeile.ausfuehren("Gerät 1 auf 50 Store Exec 5 Cue 3 Fade 2 Delay 1")
+    assert "Fader 5" in antwort and "Cue 3" in antwort and "Zeit 2 s" in antwort
+    cue = pult.executor(5).sequenz["cues"][0]
+    assert (cue["nr"], cue["zeit_s"], cue["verzoegerung_s"]) == (3, 2.0, 1.0)
+    zeile.ausfuehren("Oops")                                       # Store und Verzögerung: ein Schritt
+    assert pult.executor(5).sequenz is None
+    zeile.ausfuehren("Gerät 1 auf 50 Speichern Fader 5 Cue 1 Zeit 4")
+    zeile.ausfuehren("Gerät 2 auf 70 Speichern Fader 5 Cue 1 Zusammenführen Zeit 1,5")
+    cue = pult.executor(5).sequenz["cues"][0]
+    assert {w["geraet"] for w in cue["werte"]} == {"par-1", "par-2"} and cue["zeit_s"] == 1.5
+    zeile.ausfuehren("Gerät 3 auf 20 Store Exec 5 Cue 1 Insert")
+    assert [c["nr"] for c in pult.executor(5).sequenz["cues"]] == [0.5, 1]
+    with pytest.raises(BefehlsFehler, match="Zeit in Sekunden"):
+        zeile.ausfuehren("Gerät 1 auf 10 Store Fade schnell")
+
+
+def test_auf_plus_minus_relativ(zeile):
+    pult = zeile.show.pult
+    zeile.ausfuehren("Gerät 1 auf 50")
+    zeile.ausfuehren("Gerät 1 + 2 auf +10")
+    assert pult.programmer.werte["par-1"]["helligkeit"] == pytest.approx(0.6)
+    assert pult.programmer.werte["par-2"]["helligkeit"] == pytest.approx(0.1)   # war dunkel
+    assert "−20 %" in zeile.ausfuehren("At -20")
+    assert pult.programmer.werte["par-1"]["helligkeit"] == pytest.approx(0.4)
+    zeile.ausfuehren("auf - 90")
+    assert pult.programmer.werte["par-1"]["helligkeit"] == 0.0
+    zeile.ausfuehren("Oops")
+    assert pult.programmer.werte["par-1"]["helligkeit"] == pytest.approx(0.4)
+
+
+def test_cue_kopieren_und_bewegen(zeile):
+    pult = zeile.show.pult
+    for nr in (1, 2):
+        zeile.ausfuehren(f"Gerät 1 auf {nr * 30} Speichern Fader 1 Cue {nr}")
+    assert "kopiert nach Cue 5" in zeile.ausfuehren("Copy Cue 1 At 5")
+    assert [c["nr"] for c in pult.executor(1).sequenz["cues"]] == [1, 2, 5]
+    with pytest.raises(ValueError):
+        zeile.ausfuehren("Kopieren Cue 2 auf 5")                     # gibt es schon
+    zeile.ausfuehren("Kopieren Fader 1 Cue 2 auf Cue 5 Überschreiben")
+    assert pult.executor(1).sequenz["cues"][2]["werte"][0]["helligkeit"] == 0.6
+    assert "jetzt Cue 1.5" in zeile.ausfuehren("Move Cue 5 At 1.5")
+    assert [c["nr"] for c in pult.executor(1).sequenz["cues"]] == [1, 1.5, 2]
+    with pytest.raises(BefehlsFehler, match="So geht es"):
+        zeile.ausfuehren("Copy 3 At 5")
