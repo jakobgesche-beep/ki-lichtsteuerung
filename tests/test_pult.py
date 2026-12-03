@@ -892,3 +892,20 @@ def test_ipad_laesst_temp_beim_abbruch_los(show):
     assert show.pult.executor(1).index == 0 and sitzung.temps == {1}
     aktionen.loslassen(show, sitzung)
     assert show.pult.executor(1).index == -1
+
+
+def test_blende_zeigt_wie_weit_die_ueberblendung_ist(show, monkeypatch):
+    """Für den Balken unter dem Cue (Mac und iPad): 0 bis 1, steht bei Pause."""
+    from lichtsteuerung import pult as pult_modul
+    _zwei_cues(show, zeit=4.0)
+    p = show.pult
+    uhr = [0.0]
+    monkeypatch.setattr(pult_modul.time, "monotonic", lambda: uhr[0])
+    p.go(1, 0.0)
+    assert p.executor_info(p.executor(1))["blende"] == 1.0          # Cue a hat Zeit 0
+    p.go(1, 1.0)
+    uhr[0] = 2.0
+    assert p.executor_info(p.executor(1))["blende"] == 0.25
+    p.taste(1, "pause", 2.0)
+    uhr[0] = 9.0
+    assert p.executor_info(p.executor(1))["blende"] == 0.25          # Pause: Balken steht

@@ -1755,6 +1755,10 @@ class Pult:
         if 0 <= executor.index < len(cues):
             info["cue"] = cues[executor.index]["name"]
             info["cue_nr"] = nr_text(cues[executor.index].get("nr", executor.index + 1))
+            # Wie weit die Überblendung ist (Balken unter dem Cue). Verzögerung: 0, Pause: Balken steht.
+            dauer = float(cues[executor.index].get("zeit_s") or 0)
+            uhr = executor.pause_seit if executor.pause_seit is not None else time.monotonic()
+            info["blende"] = 1.0 if dauer <= 0 else round(max(0.0, min(1.0, (uhr - executor.start) / dauer)), 2)
         if cues:
             stelle = executor.index + 1 if executor.index + 1 < len(cues) else 0
             info["naechster"] = cues[stelle]["name"]

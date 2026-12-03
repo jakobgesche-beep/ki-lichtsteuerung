@@ -124,6 +124,7 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       <div class="ex" data-ex="${e.nummer}">
         <div class="ex-kopf" data-ziel="${e.nummer}" title="Klick: wählen · Rechtsklick: Einstellungen"><span class="ex-nr">${e.nummer}</span><span class="ex-name"></span><span class="ex-art"></span></div>
         <div class="ex-cue"></div>
+        <div class="ex-blende" hidden><i></i></div>
         <div class="ex-next"></div>
         <div class="ex-mitte">${reglerHtml(e.nummer)}<div class="ex-wert"></div></div>
         <div class="ex-tasten">
@@ -181,6 +182,11 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       [go, zurueck, flash, aus].forEach((knopf) => (knopf.disabled = leer));
       flash.classList.toggle("an", e.flash);
     }
+    // Überblendung läuft: dünner Balken unter dem Cue (wie weit sie ist)
+    const blende = element.querySelector(".ex-blende");
+    const zeigt = e.art === "sequenz" && e.index >= 0 && (e.blende ?? 1) < 1;
+    if (blende.hidden === zeigt) blende.hidden = !zeigt;
+    if (zeigt) blende.firstChild.style.width = `${Math.round(e.blende * 100)}%`;
     const wert = element.querySelector(".ex-wert");
     const text = e.art === "tempo" ? faktorText(e.faktor) : e.art ? String(prozent(e.fader)) : "";
     if (wert.textContent !== text) wert.textContent = text;

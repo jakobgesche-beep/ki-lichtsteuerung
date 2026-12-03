@@ -208,6 +208,9 @@ td input[type=number] { width: 66px; }
 .ex-art { font-size: 9px; color: var(--leise); letter-spacing: .04em; }
 .ex-cue, .ex-next { font-size: 11px; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 14px; cursor: pointer; }
 .ex.laeuft .ex-cue { color: #b8f0c8; }
+.ex-blende { height: 3px; margin: 1px 0 -4px; background: var(--linie); border-radius: 2px; overflow: hidden; }
+.ex-blende i { display: block; height: 100%; width: 0; background: var(--gruen); }
+.ex.pausiert .ex-blende i { background: var(--auswahl); }
 .ex-mitte { display: flex; align-items: stretch; gap: 4px; flex: 1; min-height: 0; }
 .ex-wert { align-self: flex-end; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 26px; text-align: right; color: var(--text); }
 .ex-tasten { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
