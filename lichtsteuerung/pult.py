@@ -108,9 +108,36 @@ def pruefe_cue(cue: dict, patch, positionen: dict) -> list:
         wert = cue.get(feld)
         if wert is not None and not (isinstance(wert, (int, float)) and wert >= 0):
             fehler.append(f"{feld} darf nicht negativ sein.")
+    for feld in ("verzoegerung_s", "warten_s"):
+        wert = cue.get(feld)
+        if wert is not None and not (isinstance(wert, (int, float)) and 0 <= wert <= 600):
+            fehler.append(f"{feld} muss zwischen 0 und 600 s liegen.")
+    if "ausloeser" in cue and cue["ausloeser"] not in AUSLOESER:
+        fehler.append("Auslöser ist go, folgen oder zeit.")
     if "nr" in cue and not ist_nr(cue["nr"]):
         fehler.append("Die Cue-Nummer muss eine Zahl über 0 sein (zum Beispiel 2 oder 2.5).")
     return fehler
+
+
+AUSLOESER = {"go": "Go (von Hand)", "folgen": "Folgen (wenn der Cue davor fertig ist)",
+             "zeit": "Zeit (nach dem Start des Cues davor)"}
+
+
+def naechster_ausloeser(sequenz: dict, index: int) -> tuple:
+    """Wann kommt nach Cue `index` der nächste von selbst? ("go", 0): gar nicht, nur mit Go.
+
+    Wie am grandMA steht der Auslöser am Cue, der ausgelöst wird (ausloeser + warten_s). Ältere Cues haben
+    folgen_s am Cue davor („nach x s weiter“) – das gilt weiter, wenn der nächste Cue keinen Auslöser hat."""
+    cues = sequenz.get("cues", []) if sequenz else []
+    if not 0 <= index < len(cues):
+        return "go", 0.0
+    naechster = cues[(index + 1) % len(cues)]
+    art = naechster.get("ausloeser")
+    if art in ("folgen", "zeit") and len(cues) > 1:
+        return art, float(naechster.get("warten_s") or 0.0)
+    if art is None and cues[index].get("folgen_s") is not None:
+        return "folgen", float(cues[index]["folgen_s"])
+    return "go", 0.0
 
 
 def pruefe_sequenz(sequenz: dict, patch, positionen: dict) -> list:
@@ -438,13 +465,14 @@ class Executor:
             neu = 0                   # nach dem letzten Cue geht es wieder von vorn los
         if neu < 0:
             return False
-        self.vorher = dict(self.zuletzt)
-        self.index, self.start, self.aus_seit, self.sofort = neu, jetzt, None, False
+        self.gehe_zu(neu, jetzt)
         return True
 
     def gehe_zu(self, index: int, jetzt: float) -> None:
+        """Zu Cue `index`. Hat er eine Verzögerung, beginnt die Überblendung erst danach."""
+        verzoegerung = (self.sequenz["cues"][index].get("verzoegerung_s") or 0.0) if self.sequenz else 0.0
         self.vorher = dict(self.zuletzt)
-        self.index, self.start, self.aus_seit, self.sofort = index, jetzt, None, False
+        self.index, self.start, self.aus_seit, self.sofort = index, jetzt + verzoegerung, None, False
 
     def aus(self, jetzt: float) -> None:
         if self.index >= 0:
@@ -927,6 +955,25 @@ class Pult:
         if "folgen_s" in felder:
             wert = felder["folgen_s"]
             cue["folgen_s"] = None if wert in (None, "") else max(0.0, min(600.0, float(wert)))
+        for feld in ("verzoegerung_s", "warten_s"):
+            if feld in felder:
+                wert = felder[feld]
+                if wert in (None, "", 0):
+                    cue.pop(feld, None)
+                else:
+                    cue[feld] = round(max(0.0, min(600.0, float(wert))), 2)
+        if "ausloeser" in felder:
+            art = felder["ausloeser"] or "go"
+            if art not in AUSLOESER:
+                raise ValueError("Auslöser ist go, folgen oder zeit.")
+            if art == "go":
+                cue.pop("ausloeser", None)
+                cue.pop("warten_s", None)
+            else:
+                cue["ausloeser"] = art
+            davor = sequenz["cues"][nummer - 2] if nummer >= 2 else None
+            if davor is not None:
+                davor.pop("folgen_s", None)       # alter Auslöser am Cue davor: der neue ersetzt ihn
         self.sequenz_speichern(sequenz)
         return sequenz
 
@@ -1293,10 +1340,12 @@ class Pult:
             for effekt in effekte:
                 ziel = self.effekte.anwenden(effekt, ziel)
             zeit = cue.get("zeit_s") or 0.0
-            folgen = cue.get("folgen_s")
+            art, warten = naechster_ausloeser(executor.sequenz, executor.index)
+            # folgen: wenn dieser Cue fertig ist (Verzögerung + Zeit) und noch warten_s. zeit: warten_s nach Go.
+            faellig = zeit + warten if art == "folgen" else warten - (cue.get("verzoegerung_s") or 0.0)
             # Läuft die Sequenz nach der Zeit (Song-Start, Probe ansehen), bestimmt nur die Stelle im Song
             # den Cue. Ein Akzent darf dort nicht "Go" auslösen: Im Song-Modus hieße das "nächster Teil".
-            if folgen is not None and not executor.zeitcode and jetzt - executor.start >= zeit + folgen:
+            if art != "go" and not executor.zeitcode and jetzt - executor.start >= faellig:
                 if executor is self.tasten:
                     executor.go(jetzt)          # Show-Tasten: zum Beispiel vom weißen Schlag in den Drop
                 else:
@@ -1306,7 +1355,12 @@ class Pult:
             if executor.aus_seit is not None and jetzt - executor.aus_seit >= executor.aus_zeit_s:
                 executor.aus_seit, executor.vorher = None, {}
                 return zustand
-        anteil = 1.0 if zeit <= 0 or executor.sofort else min(1.0, (jetzt - executor.start) / zeit)
+        if executor.sofort:
+            anteil = 1.0
+        elif jetzt < executor.start:
+            anteil = 0.0                      # Verzögerung läuft noch
+        else:
+            anteil = 1.0 if zeit <= 0 else min(1.0, (jetzt - executor.start) / zeit)
         if cue is None:
             anteil = min(1.0, (jetzt - executor.aus_seit) / executor.aus_zeit_s)
         bild = {}

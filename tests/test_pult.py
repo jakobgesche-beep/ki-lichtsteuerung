@@ -415,6 +415,50 @@ def test_store_mit_nummer_im_song_nicht_einfuegen(show):
     sequenz = show.pult.cue_speichern("Song", "b neu", 1.0, None, nr=2)          # überschreiben geht
     assert len(sequenz["cues"]) == 2 and sequenz["cues"][1]["name"] == "b neu" and sequenz["cues"][1]["nr"] == 2
 
+
+def test_verzoegerung_pro_cue(show):
+    sequenz_anlegen(show, [dict(cue("A", [{"geraet": "par-1", "helligkeit": 1}], zeit=2.0), verzoegerung_s=1.0)])
+    show.pult.go(1, 0.0)
+    assert show.baue_bild(0.9)[DIMMER] == 0                    # Verzögerung läuft noch
+    assert abs(show.baue_bild(2.0)[DIMMER] - 128) <= 1        # 1 s Verzögerung + halbe Zeit
+    assert show.baue_bild(3.1)[DIMMER] == 255
+
+
+def test_ausloeser_folgen_und_zeit(show):
+    werte = [{"geraet": "par-1", "helligkeit": 1}]
+    sequenz_anlegen(show, [cue("A", werte, zeit=1.0),
+                           dict(cue("B", [{"geraet": "par-1", "farbe": "blau"}]), ausloeser="folgen", warten_s=0.5),
+                           dict(cue("C", [{"geraet": "par-1", "farbe": "rot"}]), ausloeser="zeit", warten_s=2.0),
+                           cue("D", [{"geraet": "par-1", "farbe": "gruen"}])])
+    show.pult.go(1, 0.0)
+    show.baue_bild(1.4)
+    assert show.pult.executor(1).index == 0                    # A: 1 s Zeit + 0,5 s warten
+    show.baue_bild(1.6)
+    assert show.pult.executor(1).index == 1
+    show.baue_bild(3.5)
+    assert show.pult.executor(1).index == 1                    # C: 2 s nach dem Start von B
+    show.baue_bild(3.7)
+    assert show.pult.executor(1).index == 2
+    show.baue_bild(20.0)
+    assert show.pult.executor(1).index == 2                    # D hat keinen Auslöser: wartet auf Go
+
+
+def test_alter_folgen_eintrag_gilt_weiter_und_wird_ersetzt(show):
+    werte = [{"geraet": "par-1", "helligkeit": 1}]
+    sequenz_anlegen(show, [cue("A", werte, folgen=1.0), cue("B", [{"geraet": "par-1", "farbe": "blau"}])])
+    show.pult.go(1, 0.0)
+    show.baue_bild(1.1)
+    assert show.pult.executor(1).index == 1
+    sequenz = show.pult.cue_aendern("Show", 2, {"ausloeser": "zeit", "warten_s": 3, "verzoegerung_s": 0.5})
+    assert "folgen_s" not in sequenz["cues"][0] or sequenz["cues"][0]["folgen_s"] is None
+    assert sequenz["cues"][1]["ausloeser"] == "zeit" and sequenz["cues"][1]["warten_s"] == 3
+    assert sequenz["cues"][1]["verzoegerung_s"] == 0.5
+    sequenz = show.pult.cue_aendern("Show", 2, {"ausloeser": "go", "verzoegerung_s": 0})
+    assert "ausloeser" not in sequenz["cues"][1] and "warten_s" not in sequenz["cues"][1]
+    assert "verzoegerung_s" not in sequenz["cues"][1]
+    with pytest.raises(ValueError):
+        show.pult.cue_aendern("Show", 2, {"ausloeser": "quatsch"})
+
 # --- Automatik-Fader ---------------------------------------------------------------
 
 def test_automatik_fader_startet_bei_0(pfade):
