@@ -141,6 +141,7 @@ function start() {
   const chat = el("aside.chat-huelle");
   const banner = el("div.banner", {}, "Keine Verbindung zum MacBook – das Licht läuft dort weiter. Verbinde neu …");
   const gesangBanner = el("div.gesang-banner", { hidden: true });
+  const rechnerBanner = el("div.gesang-banner.rechner-banner", { hidden: true });
   const quer = el("div.quer-hinweis", {}, "Bitte das iPad quer halten.");
   const abgelehnt = abgelehntFenster();
   let aufraeumen = null;
@@ -154,7 +155,7 @@ function start() {
     aufraeumen = eintrag[2](inhalt);
   }
   const chatSteuerung = chatLeiste(chat);
-  document.body.replaceChildren(el("div.rahmen", {}, kopf.element, el("div.mitte", {}, inhalt, master), banner, gesangBanner),
+  document.body.replaceChildren(el("div.rahmen", {}, kopf.element, el("div.mitte", {}, inhalt, master), banner, gesangBanner, rechnerBanner),
     chat, el("div.toasts", { id: "toasts" }), quer, abgelehnt);
   masterSpalte(master, { chatOeffnen: () => chatSteuerung.oeffnen() });
   wechseln(erinnern("ansicht", "wing"));
@@ -162,6 +163,11 @@ function start() {
     if (teile.includes("verbunden")) document.body.classList.toggle("getrennt", !s.verbunden);
     if (teile.includes("abgelehnt")) abgelehnt.hidden = !s.abgelehnt;
     if (teile.includes("meld")) for (const text of s.z.meld || []) meldung(text, "hinweis");
+    if (teile.includes("show")) {
+      const warnung = s.z.show?.rechner_warnung || "";
+      if (rechnerBanner.textContent !== warnung) rechnerBanner.textContent = warnung;
+      rechnerBanner.hidden = !warnung;
+    }
     if (teile.includes("gesang")) {
       // Großes Banner, wenn das Gesang-Programm Hilfe am Pult braucht (rot) oder etwas ausgelassen hat (gelb)
       const g = s.z.gesang;

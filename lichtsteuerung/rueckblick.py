@@ -226,6 +226,10 @@ class Rueckblick:
         if schlaf:
             hinweise.append(f"Der Mac hat {len(schlaf)}-mal geschlafen ({', '.join(schlaf[:5])}). Dann bleibt das Licht "
                             "stehen und das Mikrofon ist aus: Deckel offen lassen und das Netzteil anstecken.")
+        akku = [e["zeit"][:5] for e in ereignisse if e["art"] == "rechner" and e.get("zustand") in ("akku", "deckel_zu")]
+        if akku:
+            hinweise.append(f"Der Mac lief auf Akku oder der Deckel war zu ({', '.join(akku[:5])}). Netzteil direkt in den "
+                            "Mac stecken (nicht über den Hub mit dem Enttec), Deckel offen lassen.")
         dmx_weg = [e["zeit"][:5] for e in ereignisse if e["art"] == "dmx_weg"]
         if dmx_weg:
             hinweise.append(f"DMX war {len(dmx_weg)}-mal weg ({', '.join(dmx_weg[:5])}). USB-Kabel des Enttec prüfen (nicht über einen Hub).")
@@ -263,6 +267,9 @@ class Rueckblick:
             text = f"Ton wieder da (nach {e.get('nach_s', '?')} s)"
         elif art == "schlaf":
             text = f"Der Mac hat geschlafen (etwa {e.get('minuten', '?')} Minuten)"
+        elif art == "rechner":
+            text = {"akku": "Mac läuft auf Akku", "netzteil": "Mac wieder am Netzteil", "deckel_zu": "MacBook-Deckel zu",
+                    "deckel_offen": "MacBook-Deckel wieder offen"}.get(e.get("zustand"), "Rechner")
         elif art == "dmx_weg":
             text = "DMX weg: Das Enttec antwortet nicht"
         elif art == "dmx_da":

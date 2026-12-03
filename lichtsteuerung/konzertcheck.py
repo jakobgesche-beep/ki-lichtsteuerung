@@ -127,9 +127,11 @@ def pruefen(show) -> list:
         punkt("Rechner", "problem", "Der MacBook-Deckel ist zu: Der Mac schläft gleich ein und das eingebaute Mikrofon "
                                     "ist aus. Deckel offen lassen (Bildschirm darf dunkel sein).")
     if mac["netzteil"] is False:
-        punkt("Rechner", "problem", "Der Mac läuft auf Akku. Netzteil anstecken, sonst kann er einschlafen.")
+        punkt("Rechner", "problem", "Der Mac läuft auf Akku. Netzteil direkt in den Mac stecken (nicht über den Hub "
+                                    "mit dem Enttec), sonst kann er einschlafen.")
     if wachhalten.aktiv:
-        punkt("Rechner", "ok", "Der Laptop schläft nicht ein, solange das Programm läuft. Netzteil anstecken, Deckel offen lassen.")
+        punkt("Rechner", "ok", "Der Laptop schläft nicht ein, solange das Programm läuft. Netzteil direkt in den Mac, "
+                               "Enttec und X-USB an einen eigenen Hub, Deckel offen lassen.")
     else:
         punkt("Rechner", "hinweis", "Ruhezustand und Bildschirmschoner selbst ausschalten, Netzteil anstecken.")
     zuletzt = sicherung.von_hand_zuletzt(show.pfade.wurzel)

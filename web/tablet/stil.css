@@ -294,6 +294,7 @@ body.getrennt .inhalt .taste, body.getrennt .master .taste, body.getrennt .fader
                  animation: gPochen 1.2s ease-in-out infinite; pointer-events: none; }
 .gesang-banner[hidden], body.getrennt .gesang-banner { display: none; }
 .gesang-banner.gelb { background: #4a3b05; color: #ffe08a; font-size: 0.95em; animation: none; }
+.rechner-banner { top: calc(112px * var(--masz)); }
 @keyframes gPochen { 50% { filter: brightness(1.35); } }
 .kopf .chip.rot { animation: gPochen 1s ease-in-out infinite; }
 .gesangseite { display: flex; flex-direction: column; gap: 6px; height: 100%; overflow: auto; }

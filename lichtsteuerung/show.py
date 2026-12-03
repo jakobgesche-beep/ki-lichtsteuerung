@@ -46,6 +46,7 @@ from .regie import KiRegie
 from .midi import Midi
 from .zwischenlicht import Zwischenlicht
 from .tonwunsch import TonWunsch
+from .stromwache import Stromwache
 from .pult import Executor, Pult
 from .profile import Profile, RUHE_PROFIL, strobo_grenzen
 from .pruefung import Pruefer, Vorgaben
@@ -117,6 +118,7 @@ class Show:
         self.audio_sperre = threading.RLock()
         self.audio_notloesung: Optional[dict] = None    # in der Not gewählt, solange das Wunsch-Gerät fehlt
         self.tonwunsch = TonWunsch(self)
+        self.stromwache = Stromwache(self)              # Akku/Deckel während der Show (rot oben, Logbuch)
         self.profile = Profile(self.pfade.profile)
         self.profil = RUHE_PROFIL
         self.overrides = Overrides()
@@ -792,6 +794,7 @@ class Show:
             werte = self.audio.aktuell()
             return {"geraete": self.simulator.lies(self.letztes_bild),
                     "dmx_ein": self.ausgabe.eingeschaltet, "dmx": self.ausgabe.status(),
+                    "rechner_warnung": self.stromwache.warnung(),
                     "meldungen": sorted(set(self.meldungen)),
                     "gesang": self.gesang.zustand(),
                     "profil": self.profil["name"], "engine": self.engine.zustand_text,
@@ -837,6 +840,7 @@ class Show:
         self._thread.start()
         threading.Thread(target=self._audio_wiederherstellen, name="Ton wieder öffnen", daemon=True).start()
         self.tonwunsch.starten()
+        self.stromwache.starten()
         threading.Thread(target=self.fernbedienung.automatisch_starten, name="Netz-Server", daemon=True).start()
         threading.Thread(target=self._erkennen_schleife, name="Song-Erkennung", daemon=True).start()
 
@@ -854,7 +858,7 @@ class Show:
             self._stopp.set()
             schritte = [("Bild-Takt", lambda: self._thread is not None and self._thread.join(timeout=1.0)),
                         ("DMX aus (Blackout)", self.ausgabe.ausschalten),
-                        ("Ton-Wunsch", self.tonwunsch.stoppen), ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("KI-Regie", self.regie.stoppen),
+                        ("Ton-Wunsch", self.tonwunsch.stoppen), ("Stromwache", self.stromwache.stoppen), ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("KI-Regie", self.regie.stoppen),
                         ("Fernbedienung", self.fernbedienung.ausschalten)]
             for name, schritt in schritte:
                 try:

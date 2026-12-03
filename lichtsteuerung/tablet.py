@@ -104,6 +104,7 @@ def stand(show, mit_buehne: bool) -> dict:
                   "staerke": _r(werte.intensitaet if werte else 0.0, 2), "stufe": show.engine.stufe,
                   "look": show.engine.look.name if show.automatik_an else None, "engine": show.engine.zustand_text},
         "show": {"automatik": show.automatik_an, "profil": show.profil["name"], "regie": show.regie.an,
+                 "rechner_warnung": show.stromwache.warnung(),
                  "look": tasten["look"], "farbe_1": tasten["farbe_1"], "farbe_2": tasten["farbe_2"],
                  "halten": tasten["halten"], "tap": tasten["tempo_getippt"], "tempo_quelle": tasten["tempo_quelle"],
                  "song": song if song.get("laeuft") else None, "erkennung": show.song.erkennung_zustand(),
