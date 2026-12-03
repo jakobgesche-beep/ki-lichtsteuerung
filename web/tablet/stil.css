@@ -70,6 +70,7 @@ button { font: inherit; color: inherit; }
   text-align: left; font-weight: 600; display: flex; flex-direction: column; justify-content: center; }
 .kachel.gewaehlt { border-color: var(--auswahl); } .kachel.programmer span { color: var(--programmer); }
 .kachel.leise { color: var(--leise); }
+.kachel.mehrere.an { color: var(--text); border-color: var(--auswahl); background: color-mix(in srgb, var(--auswahl) 18%, transparent); }
 .pool { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(92px * var(--masz)), 1fr)); gap: 5px; padding: 6px; }
 
 /* --- Wing --- */
@@ -318,3 +319,5 @@ a.taste { display: inline-flex; align-items: center; justify-content: center; pa
 .kopf > .kopf-musik { flex-shrink: 1; min-width: 0; overflow: hidden; }
 @media (max-width: 1260px) { .kopf { gap: 8px; } .reiter { margin-left: 4px; } .reiter button { padding-left: 9px; padding-right: 9px; } }
 
+.taste.pultkey.voll { background: #5a1f1b; border-color: var(--programmer); color: #fff; animation: clear-blinken 1.2s steps(2) infinite; }
+@keyframes clear-blinken { 50% { background: #2a1210; } }

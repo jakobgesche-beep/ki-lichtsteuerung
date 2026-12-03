@@ -575,9 +575,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     @app.post("/api/programmer/leeren")
     def programmer_leeren():
         with show.sperre:
-            if not show.pult.programmer.ist_leer():
-                show.pult.merke_programmer()
-            show.pult.programmer.leeren()
+            show.pult.clear()
         return show.pult.status()
 
     @app.post("/api/programmer/blind")

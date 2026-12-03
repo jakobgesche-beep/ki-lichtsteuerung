@@ -77,8 +77,9 @@ def test_ueber_den_server(show):
         client.post("/api/programmer/werte", json={"werte": {"helligkeit": 0.4}})
         status = client.post("/api/presets", json={"name": "Halb", "art": "dimmer"}).json()
         assert status["presets"][0]["name"] == "Halb"
-        client.post("/api/programmer/leeren")
-        client.post("/api/programmer/leeren")
+        client.post("/api/programmer/leeren")                 # Clear: Auswahl und Programmer leer
+        assert client.post("/api/presets/0/anwenden").status_code == 400     # ohne Auswahl kein Preset
+        client.post("/api/auswahl", json={"geraete": [a]})
         assert client.post("/api/presets/0/anwenden").json()["programmer"]["werte"][a]["helligkeit"] == 0.4
         assert client.post("/api/presets/7/anwenden").status_code == 400
         assert client.delete("/api/presets/0").json()["presets"] == []

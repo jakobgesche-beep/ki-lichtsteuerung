@@ -126,9 +126,12 @@ export function programmierenAnsicht(wurzel) {
   let editor = null, buehne = null;
 
   function poolsBauen() {
-    gruppen.replaceChildren(...(fest().gruppen || []).map((g) => tippen(el("button.kachel", { data: { gruppe: g } }, g), () => befehl("auswahl", { gruppe: g, art: "setzen" }).catch(() => {}))),
+    // Gruppe tippen ersetzt die Auswahl (wie am Mac). Mit „Mehrere“ kommen Gruppen dazu (am Mac: ⇧-Klick).
+    const mehrere = tippen(el("button.kachel.leise.mehrere", {}, "＋ Mehrere"), () => { merken("mehrere", !erinnern("mehrere", false)); auswahlZeigen(); });
+    gruppen.replaceChildren(...(fest().gruppen || []).map((g) => tippen(el("button.kachel", { data: { gruppe: g } }, g),
+      () => befehl("auswahl", { gruppe: g, art: erinnern("mehrere", false) ? "umschalten" : "setzen" }).catch(() => {}))),
       tippen(el("button.kachel.leise", {}, "Alle"), () => befehl("auswahl", { geraete: (fest().geraete || []).filter((g) => g.dimmer || g.farbe).map((g) => g.id) }).catch(() => {})),
-      tippen(el("button.kachel.leise", {}, "Keine"), () => befehl("auswahl", { geraete: [] }).catch(() => {})));
+      tippen(el("button.kachel.leise", {}, "Keine"), () => befehl("auswahl", { geraete: [] }).catch(() => {})), mehrere);
     geraete.replaceChildren(...(fest().geraete || []).filter((g) => g.dimmer || g.farbe || g.beweglich).map((g) =>
       tippen(el("button.kachel.geraet", { data: { id: g.id } }, el("i.lampe"), el("span", {}, g.name), el("small", {}, g.beweglich ? "Moving Head" : g.farbe ? "Farbe" : "")),
         () => befehl("auswahl", { geraete: [g.id], art: "umschalten" }).catch(() => {}))));
@@ -142,6 +145,11 @@ export function programmierenAnsicht(wurzel) {
   function auswahlZeigen() {
     const auswahl = new Set(stand.z.prog?.auswahl || []);
     const imProgrammer = new Set(Object.keys(stand.z.prog?.werte || {}));
+    for (const k of gruppen.querySelectorAll("[data-gruppe]")) {
+      const ids = (fest().gruppen_geraete || {})[k.dataset.gruppe] || [];
+      k.classList.toggle("gewaehlt", ids.length > 0 && ids.every((id) => auswahl.has(id)));
+    }
+    gruppen.querySelector(".mehrere")?.classList.toggle("an", erinnern("mehrere", false));
     for (const k of geraete.children) {
       k.classList.toggle("gewaehlt", auswahl.has(k.dataset.id));
       k.classList.toggle("programmer", imProgrammer.has(k.dataset.id));
@@ -151,6 +159,9 @@ export function programmierenAnsicht(wurzel) {
     const w = (stand.z.prog?.werte || {})[erster] || {};
     encoderListe[0].zeigen(w.helligkeit); encoderListe[1].zeigen(w.pan); encoderListe[2].zeigen(w.tilt);
     wurzel.querySelector(".prog-blind")?.classList.toggle("an", Boolean(stand.z.prog?.blind));
+    // Clear leuchtet, solange der Programmer Werte hat (dann liegt er über allem) – wie am Mac
+    const voll = Object.keys(stand.z.prog?.werte || {}).length > 0 || (stand.z.prog?.effekte || []).length > 0;
+    wurzel.querySelector('[data-taste="Clear"]')?.classList.toggle("voll", voll);
   }
   function streifenBauen() {
     const seite = erinnern("seite", 1), pro = fest().pro_seite || 10;

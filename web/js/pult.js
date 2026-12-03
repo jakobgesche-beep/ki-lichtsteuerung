@@ -54,7 +54,7 @@ export function pultSeite(wurzel) {
       <div class="pp-oben">
         <div class="pp-links">
           <section class="fenster pp-pools">
-            <div class="pool-zeile"><span class="pool-titel">Gruppen</span><div class="pool klein" id="gruppen"></div></div>
+            <div class="pool-zeile"><span class="pool-titel" title="Klick: nur diese Gruppe · ⇧-Klick: dazu oder weg">Gruppen <span class="leise">⇧ = dazu</span></span><div class="pool klein" id="gruppen"></div></div>
             <div class="pool-zeile"><span class="pool-titel">Geräte <span class="leise" id="auswahl-text"></span></span><div class="pool klein" id="geraete"></div></div>
             <div class="pool-zeile"><span class="pool-titel">Sequenzen</span><div class="pool klein" id="sequenzen"></div></div>
           </section>
@@ -616,7 +616,8 @@ export function pultSeite(wurzel) {
         return pultAnnehmen(await senden("/presets", { name: name.trim(), art: d.presetNeu }));
       }
       if (d.geraet) return pultAnnehmen(await senden("/auswahl", { geraete: [d.geraet], art: "umschalten" }));
-      if (d.gruppe) return pultAnnehmen(await senden("/auswahl", { gruppe: d.gruppe, art: "umschalten" }));
+      // Gruppe: Klick ersetzt die Auswahl (wie am iPad), ⇧-Klick nimmt sie dazu oder wieder weg
+      if (d.gruppe) return pultAnnehmen(await senden("/auswahl", { gruppe: d.gruppe, art: ereignis.shiftKey ? "umschalten" : "setzen" }));
       if (d.alle) {
         const alle = info.geraete.every((g) => pult.auswahl.includes(g.id));
         return pultAnnehmen(await senden("/auswahl", { geraete: alle ? [] : info.geraete.map((g) => g.id), art: "setzen" }));

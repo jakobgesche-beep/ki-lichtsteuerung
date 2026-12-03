@@ -1031,9 +1031,7 @@ class Pult:
                 executor.fader = 1.0
             self.belegung_speichern()
         if self.einstellungen["store_leeren"] if leeren is None else leeren:
-            self.merke_programmer(zusammen=True)
-            self.programmer.leeren()
-            self.auswahl = []
+            self.clear(zusammen=True)
         index = index_von_nr(sequenz, ziel_nr)
         return {"sequenz": sequenz, "nr": ziel_nr, "index": index, "cue": sequenz["cues"][index]}
 
@@ -1335,6 +1333,16 @@ class Pult:
             if seit is not None and jetzt - seit > showtasten.HALTEN_MAX_S:
                 self.halten[art] = None
         return {art: seit is not None for art, seit in self.halten.items()}
+
+    def clear(self, zusammen: bool = False) -> bool:
+        """Clear wie am Pult, mit einem Druck: Auswahl und Programmer leer (ein Oops-Schritt holt beides zurück).
+        Gibt zurück, ob etwas zu leeren war."""
+        if self.programmer.ist_leer() and not self.auswahl:
+            return False
+        self.merke_programmer(zusammen=zusammen)
+        self.programmer.leeren()
+        self.auswahl = []
+        return True
 
     def waehlen(self, geraete: list, art: str = "setzen") -> None:
         """art: setzen (nur diese), dazu, umschalten (an/aus) oder weg."""

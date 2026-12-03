@@ -41,12 +41,15 @@ def test_gruppe_farbe_position_gobo_effekt(zeile):
     assert zeile.show.pult.programmer.effekte[0]["art"] == "kreis"
 
 
-def test_leeren_erst_auswahl_dann_programmer(zeile):
+def test_clear_leert_alles_mit_einem_druck(zeile):
+    """Seit 3.0: Clear leert Auswahl und Programmer mit einem Druck – Oops holt beides zurück."""
     zeile.ausfuehren("Gerät 1 auf 50")
-    zeile.ausfuehren("Leeren")
-    assert zeile.show.pult.auswahl == [] and zeile.show.pult.programmer.werte
     zeile.ausfuehren("Clear")
-    assert zeile.show.pult.programmer.ist_leer()
+    assert zeile.show.pult.auswahl == [] and zeile.show.pult.programmer.ist_leer()
+    zeile.show.pult.rueckgaengig()
+    assert zeile.show.pult.auswahl and zeile.show.pult.programmer.werte
+    zeile.ausfuehren("Leeren")
+    assert zeile.show.pult.programmer.ist_leer() and not zeile.show.pult.clear()   # nichts mehr zu leeren
 
 
 def test_speichern_und_go(zeile):

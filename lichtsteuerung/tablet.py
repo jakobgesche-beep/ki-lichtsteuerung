@@ -62,7 +62,9 @@ def fest(show) -> dict:
                             "einstellen": adressierung.info_fuer(typ.daten)})
         presets = [{"nummer": i, "name": p["name"], "art": p["art"]} for i, p in enumerate(show.pult.presets)]
         aufbau = show.buehnen_aufbau()
-    return {"version": VERSION, "protokoll": PROTOKOLL, "geraete": geraete, "gruppen": show.patch.gruppen(),
+    gruppen = show.patch.gruppen()
+    return {"version": VERSION, "protokoll": PROTOKOLL, "geraete": geraete, "gruppen": gruppen,
+            "gruppen_geraete": {name: [g["id"] for g in show.patch.in_gruppe(name)] for name in gruppen},
             "presets": presets, "positionen": sorted(show.positionen), "sequenzen": show.pult.sequenzen.namen(),
             "looks": [{"id": l["id"], "name": l["name"], "taste": l.get("taste")} for l in showtasten.LOOKS],
             "farben": showtasten.FARBEN, "halten": showtasten.HALTEN, "effekte": list(EFFEKT_ARTEN),

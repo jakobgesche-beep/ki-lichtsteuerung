@@ -7,7 +7,7 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     auf 80                   At 80                   Helligkeit 80 % für die Auswahl
     auf voll / auf aus       At Full / At 0
     Farbe Rot / Farbe 3      Color 3                 Position Mitte, Gobo 3, Effekt Kreis
-    Leeren                   Clear                   erst Auswahl, dann Programmer leeren
+    Leeren                   Clear                   Auswahl und Programmer leeren (ein Druck)
     Speichern                Store                   Programmer als neuen Cue in die gewählte Sequenz
     Speichern Cue 3          Store Cue 3             Cue 3 überschreiben
     Speichern Fader 5        Store Exec 5            auf Fader 5 (leer: neue Sequenz)
@@ -107,14 +107,8 @@ class Befehlszeile:
                 antworten.append(getattr(self, "_" + wort)(name))
                 continue
             if wort == "leeren":
-                if pult.auswahl:
-                    pult.auswahl = []
-                    antworten.append("Auswahl geleert")
-                else:
-                    if not pult.programmer.ist_leer():
-                        pult.merke_programmer()
-                    pult.programmer.leeren()
-                    antworten.append("Programmer geleert")
+                pult.clear()
+                antworten.append("Auswahl und Programmer geleert")
                 i += 1
                 continue
             if wort == "speichern":

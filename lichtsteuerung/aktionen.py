@@ -211,9 +211,7 @@ def effekt_weg(show, d, sitzung):
 
 def leeren(show, d, sitzung):
     with show.sperre:
-        if not show.pult.programmer.ist_leer():
-            show.pult.merke_programmer()
-        show.pult.programmer.leeren()
+        show.pult.clear()
 
 
 def blind(show, d, sitzung):
