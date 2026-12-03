@@ -39,6 +39,9 @@ const TASTEN = [
   ["edit", "Edit"], ["oops", "Oops"], ["clear", "Clear"], ["highlight", "Highlight"], ["blind", "Blind"],
 ];
 const AUSLOESER = { go: "Go", folgen: "Folgen", zeit: "Zeit" };
+// Tastenkürzel im Pult (nicht B, W, P, S, D: das sind Not-Tasten und Drop; Ziffern gehen in die Befehlszeile)
+const KUERZEL = { store: "r", update: "u", assign: "a", delete: "x", label: "n", edit: "e", oops: "z", clear: "c",
+  highlight: "h", blind: "v" };
 const HINWEIS = {
   store: "Store: Fader antippen (leerer Fader = neue Sequenz), eine Sequenz im Pool oder einen Cue in der Liste.",
   update: "Update: Fader antippen. Der Programmer kommt in den laufenden Cue.",
@@ -115,7 +118,8 @@ export function pultSeite(wurzel) {
 
   // --- Tasten wie am Pult -------------------------------------------------------
 
-  feld("tasten").innerHTML = TASTEN.map(([id, text]) => `<button data-pulttaste="${id}">${text}</button>`).join("")
+  feld("tasten").innerHTML = TASTEN.map(([id, text]) =>
+    `<button data-pulttaste="${id}" title="Taste ${KUERZEL[id].toUpperCase()}${id === "oops" ? " oder ⌘Z" : ""}">${text}<kbd>${KUERZEL[id].toUpperCase()}</kbd></button>`).join("")
     + `<span class="pp-modus" id="modus-text"></span>
       <label class="schalter klein pp-schalter" title="Nach Store ist der Programmer wieder leer (wie am grandMA)">
         <input type="checkbox" id="store-leeren"> Clear nach Store</label>
@@ -814,9 +818,17 @@ export function pultSeite(wurzel) {
       .catch(() => {});
   });
 
-  // Tastatur: Esc bricht eine wartende Taste ab
+  // Tastatur: Esc bricht eine wartende Taste ab. Kürzel wie auf den Tasten (R Store, U Update, C Clear, Z Oops …)
   const tasten = (ereignis) => {
-    if (ereignis.key === "Escape" && modus) { modusSetzen(null); ereignis.preventDefault(); }
+    if (ereignis.key === "Escape" && modus) { modusSetzen(null); ereignis.preventDefault(); return; }
+    if (ereignis.target.closest?.("input, textarea, select, [contenteditable]") || ereignis.repeat || ereignis.altKey) return;
+    const taste = ereignis.key.toLowerCase();
+    if (ereignis.metaKey || ereignis.ctrlKey) {
+      if (taste === "z" && !ereignis.shiftKey) { ereignis.preventDefault(); pultTaste("oops").catch(() => {}); }
+      return;
+    }
+    const id = Object.keys(KUERZEL).find((k) => KUERZEL[k] === taste);
+    if (id) { ereignis.preventDefault(); pultTaste(id).catch(() => {}); }
   };
   document.addEventListener("keydown", tasten);
 
