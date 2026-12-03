@@ -4,7 +4,7 @@
 //   Tempo            Fader = Tempo aller Effekte (Mitte normal). Learn: im Takt tippen. 1×: zurück.
 //   Automatik        Fader = wie viel vom Musik-Licht zu sehen ist (startet bei 0). Auch rechts neben Grand als „Auto“.
 // Die Fader sind selbst gebaut (kein Browser-Schieberegler): So sehen sie auf Mac und Windows gleich aus.
-import { senden, t } from "./api.js";
+import { api, senden, t, meldung } from "./api.js";
 
 const ART_KURZ = { sequenz: "SEQ", gruppe: "GRP", tempo: "TEMPO", automatik: "AUTO" };
 
@@ -122,7 +122,7 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     const von = (seite - 1) * pult.pro_seite;
     reihe.innerHTML = pult.executoren.slice(von, von + pult.pro_seite).map((e) => `
       <div class="ex" data-ex="${e.nummer}">
-        <div class="ex-kopf" data-ziel="${e.nummer}"><span class="ex-nr">${e.nummer}</span><span class="ex-name"></span><span class="ex-art"></span></div>
+        <div class="ex-kopf" data-ziel="${e.nummer}" title="Klick: wählen · Rechtsklick: Einstellungen"><span class="ex-nr">${e.nummer}</span><span class="ex-name"></span><span class="ex-art"></span></div>
         <div class="ex-cue"></div>
         <div class="ex-next"></div>
         <div class="ex-mitte">${reglerHtml(e.nummer)}<div class="ex-wert"></div></div>
@@ -251,9 +251,102 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     }
   });
 
+  // --- Rechtsklick auf einen Fader: Einstellungen wie am Pult (Name, Farbe, Fader-Funktion, Aus-Zeit, Tasten) ---
+
+  let menue = null;
+  let auswahlListen = null;          // Farben, Tastenarten, Fader-Funktionen (einmal vom Server)
+  const menueZu = () => { menue?.remove(); menue = null; };
+  const ausserhalb = (ereignis) => { if (menue && !menue.contains(ereignis.target)) menueZu(); };
+  const esc = (ereignis) => { if (ereignis.key === "Escape") menueZu(); };
+  document.addEventListener("pointerdown", ausserhalb, true);
+  document.addEventListener("keydown", esc);
+
+  function menueBauen(e) {
+    const { executor_farben: farben, tasten_arten: tastenArten, mischungen } = auswahlListen;
+    const tastenWahl = (platz) => `<label>${platz[0].toUpperCase() + platz.slice(1)}
+      <select data-menue-taste="${platz}">${Object.entries(tastenArten).map(([k, v]) =>
+        `<option value="${k}" ${e.tasten?.[platz] === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>`;
+    return `<div class="em-kopf"><b>Fader ${e.nummer}</b> · ${t(e.name || "")}<button class="klein" data-menue-zu>×</button></div>
+      <label>Name <input data-menue-label value="${t(e.label || "")}" placeholder="${t(e.sequenz || e.gruppe || e.name || "")}"></label>
+      <div class="em-farben"><span>Farbe</span><button class="em-farbe ${e.farbe ? "" : "an"}" data-menue-farbe="">–</button>${farben.map((f) =>
+        `<button class="em-farbe ${e.farbe === f ? "an" : ""}" data-menue-farbe="${f}" style="background:${f}" title="${f}"></button>`).join("")}</div>
+      ${e.art === "sequenz" ? `
+        <div class="em-gruppe"><span>Fader-Funktion</span>${Object.entries(mischungen).map(([k, v]) =>
+          `<label class="schalter"><input type="radio" name="mischung-${e.nummer}" data-menue-mischung="${k}" ${e.mischung === k ? "checked" : ""}> ${v}</label>`).join("")}
+          <p class="leise">${e.mischung === "master" ? "Fader regelt nur die Helligkeit, die hellste gewinnt. Farbe und Position kommen vom zuletzt gestarteten Fader."
+            : "Fader blendet alles gegen das darunter über (gut für Songs aus der Probe)."}</p></div>
+        <label>Aus-Zeit <input type="number" min="0" max="60" step="0.5" data-menue-aus="1" value="${e.aus_zeit_s ?? 1}"> s</label>
+        <label class="schalter"><input type="checkbox" data-menue-eins ${e.go_auf_eins ? "checked" : ""}> Go auf die Eins (wartet auf den Taktanfang)</label>` : ""}
+      <div class="em-gruppe"><span>Tasten (iPad, MIDI)</span>${["oben", "mitte", "unten"].map(tastenWahl).join("")}
+        <button class="klein" data-menue-tasten-standard>Standard</button></div>`;
+  }
+
+  async function menueOeffnen(nummer, x, y) {
+    const e = pultStand?.executoren[nummer - 1];
+    if (!e?.art) return meldung(`Auf Fader ${nummer} liegt nichts. Erst Store oder Assign.`);
+    if (!auswahlListen) auswahlListen = await api("/pult");
+    menueZu();
+    menue = document.createElement("div");
+    menue.className = "ex-menue";
+    menue.dataset.nr = nummer;
+    menue.innerHTML = menueBauen(e);
+    document.body.append(menue);
+    const breite = menue.offsetWidth, hoehe = menue.offsetHeight;
+    menue.style.left = `${Math.max(8, Math.min(x, innerWidth - breite - 8))}px`;
+    menue.style.top = `${Math.max(8, Math.min(y - hoehe, innerHeight - hoehe - 8))}px`;
+    menue.addEventListener("click", menueKlick);
+    menue.addEventListener("change", menueAenderung);
+  }
+
+  async function menueSenden(pfad, daten) {
+    const nummer = Number(menue.dataset.nr);
+    const status = await senden(`/executor/${nummer}/${pfad}`, daten);
+    zeigen(status);
+    const e = status.executoren[nummer - 1];
+    if (menue && e) {
+      const fokus = document.activeElement?.dataset?.menueLabel !== undefined;
+      if (!fokus) { menue.innerHTML = menueBauen(e); }
+    }
+  }
+
+  function menueKlick(ereignis) {
+    const k = ereignis.target.closest("button");
+    if (!k) return;
+    if (k.dataset.menueZu !== undefined) return menueZu();
+    if (k.dataset.menueFarbe !== undefined) return menueSenden("farbe", { farbe: k.dataset.menueFarbe || null }).catch(() => {});
+    if (k.dataset.menueTastenStandard !== undefined) return menueSenden("tasten", {}).catch(() => {});
+  }
+
+  function menueAenderung(ereignis) {
+    const el = ereignis.target;
+    const d = el.dataset;
+    let anfrage = null;
+    if (d.menueLabel !== undefined) anfrage = menueSenden("label", { label: el.value });
+    else if (d.menueMischung) anfrage = menueSenden("einstellungen", { mischung: d.menueMischung });
+    else if (d.menueAus) anfrage = menueSenden("einstellungen", { aus_zeit_s: Number(el.value) });
+    else if (d.menueEins !== undefined) anfrage = menueSenden("einstellungen", { go_auf_eins: el.checked });
+    else if (d.menueTaste) {
+      const tasten = Object.fromEntries([...menue.querySelectorAll("[data-menue-taste]")].map((s) => [s.dataset.menueTaste, s.value]));
+      anfrage = menueSenden("tasten", { tasten });
+    }
+    anfrage?.catch(() => {});
+  }
+
+  huelle.addEventListener("contextmenu", (ereignis) => {
+    const streifen = ereignis.target.closest("[data-ex]");
+    if (!streifen) return;
+    ereignis.preventDefault();
+    menueOeffnen(Number(streifen.dataset.ex), ereignis.clientX, ereignis.clientY).catch(() => {});
+  });
+
   return {
     zeigen,
     laden() {},              // früher: Sequenzen für die Auswahl; jetzt kommt alles über die Live-Daten
-    abbauen() { window.removeEventListener("blur", flashLos); },
+    abbauen() {
+      window.removeEventListener("blur", flashLos);
+      document.removeEventListener("pointerdown", ausserhalb, true);
+      document.removeEventListener("keydown", esc);
+      menueZu();
+    },
   };
 }

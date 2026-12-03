@@ -523,3 +523,17 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .g-balken i { display: block; height: 100%; background: linear-gradient(90deg, #2fbf55, #e0a800 78%, #ff453a); }
 .g-balken.g-reduktion i { background: var(--auswahl); margin-left: auto; }
 
+
+/* Rechtsklick auf einen Fader: Einstellungen */
+.ex-menue { position: fixed; z-index: 50; width: 320px; max-height: calc(100vh - 16px); overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: #1b1d21; border: 1px solid var(--linie); border-top: 3px solid var(--blau); border-radius: 4px; box-shadow: 0 8px 24px #000a; font-size: 13px; }
+.ex-menue label { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.ex-menue input[data-menue-label] { flex: 1; }
+.ex-menue input[type=number] { width: 70px; }
+.ex-menue .em-kopf { display: flex; align-items: center; gap: 6px; }
+.ex-menue .em-kopf button { margin-left: auto; }
+.ex-menue .em-farben { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ex-menue .em-farben span, .ex-menue .em-gruppe > span { width: 100%; color: var(--leise); font-size: 12px; }
+.ex-menue .em-farbe { width: 22px; height: 22px; min-width: 0; padding: 0; border-radius: 3px; border: 2px solid transparent; font-size: 11px; }
+.ex-menue .em-farbe.an { border-color: #fff; }
+.ex-menue .em-gruppe { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; border-top: 1px solid var(--linie); padding-top: 8px; }
+.ex-menue .em-gruppe p { margin: 0; font-size: 12px; }

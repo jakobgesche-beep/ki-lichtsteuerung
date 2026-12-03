@@ -32,7 +32,8 @@ from .patch import FUNKTIONS_GRUPPEN, PatchFehler
 from .pantilt import gespiegelt
 from .probe import akzente_alle
 from .profile import pruefe_profil
-from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, SONG_NUMMER, STORE_ARTEN, CueExistiert, pruefe_effekt
+from .pult import (AUTOMATIK_NUMMER, EFFEKT_ARTEN, EXECUTOR_FARBEN, MISCHUNGEN, SONG_NUMMER, STORE_ARTEN,
+                   TASTEN_ARTEN, CueExistiert, pruefe_effekt)
 from .szenen import pruefe_werte
 from .show import Show
 
@@ -372,7 +373,8 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
                 "gruppen": show.patch.gruppen(), "eigene_gruppen": list(show.patch.eigene_gruppen),
                 "positionen": list(show.positionen),
                 "farben": list(FARBNAMEN), "effekte": EFFEKT_ARTEN,
-                "sequenzen": show.pult.sequenzen.namen(), "status": show.pult.status()}
+                "sequenzen": show.pult.sequenzen.namen(), "status": show.pult.status(),
+                "executor_farben": list(EXECUTOR_FARBEN), "tasten_arten": TASTEN_ARTEN, "mischungen": MISCHUNGEN}
 
     # --- Positionen einmessen und Follow-Spot ----------------------------------
 
