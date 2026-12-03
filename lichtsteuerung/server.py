@@ -32,7 +32,7 @@ from .patch import FUNKTIONS_GRUPPEN, PatchFehler
 from .pantilt import gespiegelt
 from .probe import akzente_alle
 from .profile import pruefe_profil
-from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, SONG_NUMMER, pruefe_effekt
+from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, SONG_NUMMER, STORE_ARTEN, CueExistiert, pruefe_effekt
 from .szenen import pruefe_werte
 from .show import Show
 
@@ -92,6 +92,12 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     @app.exception_handler(ValueError)
     async def fehler_als_meldung(_anfrage, fehler):
         return JSONResponse({"fehler": str(fehler)}, status_code=400)
+
+    @app.exception_handler(CueExistiert)
+    async def store_frage(_anfrage, frage):
+        # Store auf einen vorhandenen Cue: Die Seite fragt, wie (Zusammenführen/Überschreiben/Davor einfügen)
+        return JSONResponse({"fehler": str(frage), "store_frage": {"sequenz": frage.sequenz, "nr": frage.nr,
+                                                                     "arten": STORE_ARTEN}}, status_code=409)
 
     @app.exception_handler(Rueckfrage)
     async def rueckfrage_stellen(_anfrage, frage):
@@ -706,6 +712,39 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     def cue_aendern(name: str, nummer: int, felder: dict = Body(...)):
         with show.sperre:
             return show.pult.cue_aendern(name, nummer, felder)
+
+    @app.post("/api/speichern")
+    def store(auftrag: dict = Body(...)):
+        """Store wie am Pult: {"fader": 3} oder {"sequenz": "Song A"}, dazu wahlweise nr (2.5), art
+        (ueberschreiben/zusammenfuehren/einfuegen), name, zeit_s, leeren. Vorhandener Cue ohne art: 409 mit Frage."""
+        ziel = {"fader": int(auftrag["fader"])} if auftrag.get("fader") is not None else {"sequenz": auftrag.get("sequenz")}
+        zeit = auftrag.get("zeit_s")
+        with show.sperre:
+            ergebnis = show.pult.speichern(ziel, auftrag.get("art") or None, auftrag.get("nr"),
+                                           str(auftrag.get("name") or "").strip() or None,
+                                           float(zeit) if isinstance(zeit, (int, float)) else None,
+                                           auftrag.get("leeren") if isinstance(auftrag.get("leeren"), bool) else None)
+            return {"sequenz": ergebnis["sequenz"]["name"], "nr": ergebnis["nr"], "index": ergebnis["index"],
+                    "cue": ergebnis["cue"], "status": show.pult.status()}
+
+    @app.post("/api/sequenzen/{name}/cue_nr/{nr}/kopieren")
+    def cue_kopieren(name: str, nr: float, auftrag: dict = Body(...)):
+        """Copy Cue 3 At 5: {"nach": 5, "ueberschreiben": false}."""
+        with show.sperre:
+            return show.pult.cue_kopieren(name, nr, auftrag.get("nach"), bool(auftrag.get("ueberschreiben")))
+
+    @app.post("/api/sequenzen/{name}/cue_nr/{nr}/bewegen")
+    def cue_bewegen(name: str, nr: float, auftrag: dict = Body(...)):
+        """Move Cue 2 At 7: {"nach": 7}."""
+        with show.sperre:
+            return show.pult.cue_bewegen(name, nr, auftrag.get("nach"))
+
+    @app.post("/api/pult/einstellungen")
+    def pult_einstellungen(auftrag: dict = Body(...)):
+        """Pult-Einstellungen, zum Beispiel {"store_leeren": false}."""
+        with show.sperre:
+            show.pult.einstellung_setzen(**auftrag)
+        return show.pult.status()
 
     @app.post("/api/sequenzen/{name}/cue/{nummer}/verschieben")
     def cue_verschieben(name: str, nummer: int, auftrag: dict = Body(...)):

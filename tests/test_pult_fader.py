@@ -146,7 +146,7 @@ def test_oops_nimmt_store_assign_und_leeren_zurueck(show):
 def test_cues_bearbeiten_und_song_sequenzen_sind_geschuetzt(show):
     rot_programmieren(show)
     for _ in range(3):
-        show.pult.speichern_auf(1)
+        show.pult.speichern_auf(1, leeren=False)          # dreimal derselbe Programmer
     name = show.pult.executor(1).sequenz["name"]
     show.pult.cue_aendern(name, 2, {"name": "Refrain", "zeit_s": 4, "folgen_s": ""})
     show.pult.cue_verschieben(name, 2, -1)
@@ -202,6 +202,8 @@ def test_befehle_wie_bei_grandma(show):
     zeile = Befehlszeile(show)
     zeile.ausfuehren("Group 1 At Full Color Red")
     assert "Fader 5" in zeile.ausfuehren("Store Exec 5")
+    assert show.pult.programmer.ist_leer()                  # Clear nach Store (Einstellung, Standard an)
+    zeile.ausfuehren("Group 1 At Full Color Red")
     zeile.ausfuehren("Store Exec 5")
     assert len(show.pult.executor(5).sequenz["cues"]) == 2
     zeile.ausfuehren("Assign Sequence 1 At Exec 3")
@@ -229,6 +231,7 @@ def test_befehle_wie_bei_grandma(show):
     with pytest.raises(ValueError, match="laufenden Cue"):
         zeile.ausfuehren("Update Exec 5")      # Fader 5 läuft nicht
     zeile.ausfuehren("Go Exec 5")
+    zeile.ausfuehren("Group 1 At 50")
     assert "Update" in zeile.ausfuehren("Update Exec 5")
 
 

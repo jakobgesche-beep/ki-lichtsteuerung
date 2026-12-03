@@ -250,10 +250,15 @@ def kommando(show, d, sitzung):
 # --- Speichern auf Fader (Store, Update, Assign, Label) -----------------------------------
 
 def speichern(show, d, sitzung):
+    """Store auf Fader nr. Wahlweise cue_nr (2.5) und art (ueberschreiben/zusammenfuehren/einfuegen)."""
+    cue_nr = d.get("cue_nr")
     with show.sperre:
-        sequenz = show.pult.speichern_auf(_nr(d), str(d.get("cue_name") or "") or None,
-                                          _zahl({"z": d.get("zeit_s", 2.0)}, "z", 0, 600))
-    return {"sequenz": sequenz["name"], "cues": len(sequenz["cues"])}
+        ergebnis = show.pult.speichern({"fader": _nr(d)}, d.get("art") or None,
+                                       cue_nr if isinstance(cue_nr, (int, float)) else None,
+                                       str(d.get("cue_name") or "") or None,
+                                       _zahl({"z": d.get("zeit_s", 2.0)}, "z", 0, 600))
+    sequenz = ergebnis["sequenz"]
+    return {"sequenz": sequenz["name"], "cues": len(sequenz["cues"]), "nr": ergebnis["nr"]}
 
 
 def update(show, d, sitzung):

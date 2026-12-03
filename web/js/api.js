@@ -14,8 +14,11 @@ export async function api(pfad, optionen = {}) {
     throw new Error("abgebrochen");
   }
   if (!antwort.ok) {
-    meldung(inhalt.fehler || "Das hat nicht geklappt.");
-    throw new Error(inhalt.fehler);
+    // Store auf einen vorhandenen Cue: Die Seite fragt selbst nach (kein roter Fehler).
+    if (!inhalt.store_frage) meldung(inhalt.fehler || "Das hat nicht geklappt.");
+    const fehler = new Error(inhalt.fehler);
+    fehler.inhalt = inhalt;
+    throw fehler;
   }
   return inhalt;
 }

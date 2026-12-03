@@ -53,7 +53,8 @@ def test_speichern_und_go(zeile):
     zeile.sequenz = "Weihnachten"
     zeile.ausfuehren("Gruppe Farb Farbe Rot auf voll")
     assert "Cue 1" in zeile.ausfuehren("Speichern")
-    zeile.ausfuehren("Farbe Blau")
+    assert zeile.show.pult.programmer.ist_leer() and not zeile.show.pult.auswahl   # Clear nach Store
+    zeile.ausfuehren("Gruppe Farb Farbe Blau")
     zeile.ausfuehren("Speichern Cue 1")
     sequenz = zeile.show.pult.sequenzen.lesen("Weihnachten")
     assert len(sequenz["cues"]) == 1 and sequenz["cues"][0]["werte"][0]["farbe"] == "blau"

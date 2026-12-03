@@ -499,6 +499,82 @@ def test_go_auf_die_eins_pro_cue_und_hoechstens_ein_takt(show):
     sequenz = show.pult.cue_aendern("Show", 2, {"eins": False})
     assert "eins" not in sequenz["cues"][1]
 
+
+def test_store_fragt_bei_vorhandenem_cue_und_kennt_drei_arten(show):
+    from lichtsteuerung.pult import CueExistiert
+    p, pult = show.pult.programmer, show.pult
+    for nr, hell in ((1, 0.2), (2, 0.4), (3, 0.6)):
+        p.setzen(["par-1"], {"helligkeit": hell})
+        ergebnis = pult.speichern({"fader": 2}, nr=nr)
+        assert ergebnis["nr"] == nr and p.ist_leer()          # Clear nach Store
+    assert pult.executor(2).sequenz["name"] == "Sequenz 1" and pult.executor(2).mischung == "master"
+    p.setzen(["par-2"], {"farbe": "rot"})
+    with pytest.raises(CueExistiert, match="Cue 2"):
+        pult.speichern({"fader": 2}, nr=2)
+    assert not p.ist_leer()                                      # Frage: nichts gespeichert, nichts geleert
+    ergebnis = pult.speichern({"fader": 2}, art="zusammenfuehren", nr=2, leeren=False)
+    werte = {w["geraet"]: w for w in ergebnis["cue"]["werte"]}
+    assert werte["par-1"]["helligkeit"] == 0.4 and werte["par-2"]["farbe"] == "rot"
+    ergebnis = pult.speichern({"fader": 2}, art="einfuegen", nr=3, leeren=False, name="Strophe")
+    assert ergebnis["nr"] == 2.5 and ergebnis["index"] == 2 and ergebnis["cue"]["name"] == "Strophe"
+    ergebnis = pult.speichern({"fader": 2}, art="ueberschreiben", nr=1, zeit_s=4)
+    assert ergebnis["cue"]["werte"] == [{"geraet": "par-2", "farbe": "rot"}] and ergebnis["cue"]["name"] == "Cue 1"
+    assert ergebnis["cue"]["zeit_s"] == 4
+    assert [c["nr"] for c in ergebnis["sequenz"]["cues"]] == [1, 2, 2.5, 3]
+    pult.rueckgaengig()                                          # Oops: Cue 1 und der Programmer kommen zurück
+    assert pult.sequenzen.lesen("Sequenz 1")["cues"][0]["werte"][0]["helligkeit"] == 0.2
+    assert p.werte == {"par-2": {"farbe": "rot"}}
+
+
+def test_store_leeren_ist_eine_einstellung(show, pfade):
+    show.pult.einstellung_setzen(store_leeren=False)
+    show.pult.programmer.setzen(["par-1"], {"helligkeit": 1})
+    show.pult.speichern({"sequenz": "S"})
+    assert not show.pult.programmer.ist_leer()
+    assert Show(pfade).pult.einstellungen["store_leeren"] is False
+    with pytest.raises(ValueError):
+        show.pult.einstellung_setzen(store_leeren="ja")
+
+
+def test_cue_kopieren_und_bewegen(show):
+    from lichtsteuerung.pult import CueExistiert
+    show.pult.sequenz_speichern({"name": "S", "cues": [cue("a", [{"geraet": "par-1", "helligkeit": 1}]),
+                                                      cue("b", [{"geraet": "par-1", "helligkeit": 0.5}])]})
+    sequenz = show.pult.cue_kopieren("S", 1, 5)
+    assert [(c["nr"], c["name"]) for c in sequenz["cues"]] == [(1, "a"), (2, "b"), (5, "a")]
+    with pytest.raises(CueExistiert):
+        show.pult.cue_kopieren("S", 2, 5)
+    sequenz = show.pult.cue_kopieren("S", 2, 5, ueberschreiben=True)
+    assert sequenz["cues"][2]["name"] == "b"
+    sequenz = show.pult.cue_bewegen("S", 1, 2.5)
+    assert [(c["nr"], c["name"]) for c in sequenz["cues"]] == [(2, "b"), (2.5, "a"), (5, "b")]
+    with pytest.raises(ValueError, match="Cue 7"):
+        show.pult.cue_bewegen("S", 7, 8)
+    show.pult.sequenz_speichern({"name": "Song", "zeitcode": [0.0], "cues": [cue("a", [{"geraet": "par-1", "helligkeit": 1}])]})
+    with pytest.raises(ValueError, match="Song"):
+        show.pult.cue_kopieren("Song", 1, 2)
+
+
+def test_store_ueber_den_server(show):
+    client = TestClient(erstelle_app(show))
+    show.pult.programmer.setzen(["par-1"], {"helligkeit": 1})
+    antwort = client.post("/api/speichern", json={"fader": 4, "name": "Intro", "zeit_s": 3}).json()
+    assert antwort["nr"] == 1 and antwort["cue"]["name"] == "Intro" and antwort["cue"]["zeit_s"] == 3
+    assert antwort["status"]["executoren"][3]["sequenz"] == antwort["sequenz"]
+    show.pult.programmer.setzen(["par-1"], {"helligkeit": 0.5})
+    frage = client.post("/api/speichern", json={"fader": 4, "nr": 1})
+    assert frage.status_code == 409 and frage.json()["store_frage"]["nr"] == 1
+    assert set(frage.json()["store_frage"]["arten"]) == {"ueberschreiben", "zusammenfuehren", "einfuegen"}
+    antwort = client.post("/api/speichern", json={"fader": 4, "nr": 1, "art": "einfuegen"}).json()
+    assert antwort["nr"] == 0.5
+    name = antwort["sequenz"]
+    assert client.post(f"/api/sequenzen/{name}/cue_nr/0.5/kopieren", json={"nach": 3}).status_code == 200
+    sequenz = client.post(f"/api/sequenzen/{name}/cue_nr/3/bewegen", json={"nach": 2}).json()
+    assert [c["nr"] for c in sequenz["cues"]] == [0.5, 1, 2]
+    status = client.post("/api/pult/einstellungen", json={"store_leeren": False}).json()
+    assert status["einstellungen"]["store_leeren"] is False
+    assert client.post("/api/pult/einstellungen", json={"quatsch": 1}).status_code == 400
+
 # --- Automatik-Fader ---------------------------------------------------------------
 
 def test_automatik_fader_startet_bei_0(pfade):

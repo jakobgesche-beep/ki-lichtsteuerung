@@ -31,7 +31,7 @@ import re
 import time
 from typing import Optional
 
-from .cues import index_von_nr, ist_nr, naechste_nr, nr_text, nr_wert
+from .cues import index_von_nr, ist_nr, nr_text, nr_wert
 from .farben import FARBNAMEN
 
 WOERTER = {
@@ -397,14 +397,9 @@ class Befehlszeile:
             i += 2
         name = self.sequenz or "Show"
         vorhanden = pult.sequenzen.lesen(name) or {"cues": []}
-        stelle = index_von_nr(vorhanden, nr) if nr is not None else None
-        if stelle is not None:
-            cue_name = vorhanden["cues"][stelle]["name"]                  # überschreiben: Name bleibt
-        else:
-            cue_name = f"Cue {nr_text(nr if nr is not None else naechste_nr(vorhanden['cues']))}"
-        sequenz = pult.cue_speichern(name, cue_name, 2.0, None, nr=nr)
-        gespeichert = nr_text(nr) if nr is not None else nr_text(sequenz["cues"][-1]["nr"])
-        return i, f"Gespeichert in {name}, Cue {gespeichert}"
+        gibt_es = nr is not None and index_von_nr(vorhanden, nr) is not None
+        ergebnis = pult.speichern({"sequenz": name}, art="ueberschreiben" if gibt_es else None, nr=nr)
+        return i, f"Gespeichert in {name}, Cue {nr_text(ergebnis['nr'])}"
 
     def _zuweisen(self, teile: list, i: int) -> tuple:
         """Zuweisen Sequenz X auf Fader 3 / Zuweisen Gruppe Spots auf Fader 4 / Zuweisen Tempo auf Fader 10."""

@@ -351,6 +351,8 @@ MISCHUNGEN = {"master": "Master (Helligkeit)", "ueberblenden": "Überblenden (al
 STANDARD_MISCHUNG = "master"
 AUS_ZEIT_S = 1.0                # so lange blendet ein Executor beim Aus weg
 AUS_ZEIT_MAX_S = 60.0
+STORE_ARTEN = {"ueberschreiben": "Überschreiben", "zusammenfuehren": "Zusammenführen", "einfuegen": "Davor einfügen"}
+STANDARD_EINSTELLUNGEN = {"store_leeren": True}    # Programmer nach Store leeren (wie „Clear after Store“)
 EINS_MAX_S = 4.0                # „Go auf die Eins“: länger als einen langsamen Takt wartet Go nie
 # Eigene Presets (wie bei grandMA): gespeicherte Werte einer Feature-Art, zum Beispiel "Lieblingsblau"
 PRESET_ARTEN = {"dimmer": ("helligkeit",), "position": ("position", "punkt", "pan", "tilt"), "farbe": ("farbe",),
@@ -376,6 +378,15 @@ def tasten_pruefen(tasten) -> dict:
             raise ValueError(f"Unbekannte Taste {platz!r}: {art!r}.")
         ergebnis[platz] = art
     return ergebnis
+
+class CueExistiert(ValueError):
+    """Store auf einen Cue, den es schon gibt: Die Bedienung fragt, wie (STORE_ARTEN)."""
+
+    def __init__(self, sequenz: str, nr):
+        super().__init__(f"Cue {nr_text(nr)} gibt es in „{sequenz}“ schon: Zusammenführen, Überschreiben "
+                         "oder davor einfügen?")
+        self.sequenz, self.nr = sequenz, nr
+
 
 class Executor:
     """Ein Platz mit Fader und Tasten. Darauf liegt eine Sequenz, ein Gruppen-Master oder der Tempo-Fader.
@@ -544,6 +555,9 @@ class Pult:
         self.tempo_quelle = "ton"         # "ton": vom Mikrofon, "tap": getippt
         roh = daten.lese_json(self.belegung_pfad, {"executoren": []})
         self.grand = max(0.0, min(1.0, float(roh.get("grand", 1.0))))
+        einstellungen = roh.get("einstellungen") if isinstance(roh.get("einstellungen"), dict) else {}
+        self.einstellungen = {k: einstellungen[k] if isinstance(einstellungen.get(k), type(v)) else v
+                              for k, v in STANDARD_EINSTELLUNGEN.items()}
         self._eintraege_anwenden(roh.get("executoren", []))
         self.presets_pfad = Path(self.belegung_pfad).parent / "presets.json"
         self.presets = [p for p in (daten.lese_json_sicher(self.presets_pfad, {}) or {}).get("presets", [])
@@ -605,7 +619,15 @@ class Pult:
     def belegung_speichern(self) -> None:
         self._speichern_ab = None
         daten.schreibe_json(self.belegung_pfad, {"executoren": [e.eintrag() for e in self.executoren],
-                                                 "grand": round(self.grand, 3)})
+                                                 "grand": round(self.grand, 3), "einstellungen": self.einstellungen})
+
+    def einstellung_setzen(self, **werte) -> None:
+        """Pult-Einstellungen, zum Beispiel store_leeren (Programmer nach Store leeren)."""
+        for name, wert in werte.items():
+            if name not in STANDARD_EINSTELLUNGEN or not isinstance(wert, type(STANDARD_EINSTELLUNGEN[name])):
+                raise ValueError(f"Unbekannte Einstellung {name!r}.")
+            self.einstellungen[name] = wert
+        self.belegung_speichern()
 
     def executor(self, nummer: int) -> Executor:
         if nummer == SONG_NUMMER:
@@ -940,23 +962,80 @@ class Pult:
             nummer += 1
         return f"{basis} {nummer}"
 
-    def speichern_auf(self, nummer: int, cue_name: Optional[str] = None, zeit_s: float = 2.0) -> dict:
-        """Store auf einen Fader: Programmer als neuer Cue. Leerer Fader bekommt eine neue Sequenz."""
-        executor = self.executor(nummer)
-        if executor.art in ("gruppe", "tempo", "automatik"):
-            raise ValueError(f"Auf Fader {nummer} liegt ein {EXECUTOR_ARTEN[executor.art]}-Fader. Erst löschen (Delete).")
+    def speichern_auf(self, nummer: int, cue_name: Optional[str] = None, zeit_s: float = 2.0,
+                      leeren: Optional[bool] = None) -> dict:
+        """Store auf einen Fader: Programmer als neuer Cue hinten dran. Leerer Fader bekommt eine neue Sequenz."""
+        return self.speichern({"fader": nummer}, name=cue_name, zeit_s=zeit_s, leeren=leeren)["sequenz"]
+
+    def speichern(self, ziel: dict, art: Optional[str] = None, nr=None, name: Optional[str] = None,
+                  zeit_s: Optional[float] = None, leeren: Optional[bool] = None) -> dict:
+        """Store wie am Pult. ziel: {"fader": n} oder {"sequenz": Name}. Ohne nr kommt der Cue hinten dran.
+
+        Gibt es Cue nr schon, braucht es art (sonst CueExistiert): ueberschreiben, zusammenfuehren (Programmer
+        in den Cue einarbeiten) oder einfuegen (neuer Cue direkt davor, zum Beispiel 2.5 vor 3).
+        Danach wird der Programmer geleert, wenn leeren (oder die Einstellung store_leeren) es sagt – im selben
+        Oops-Schritt. Gibt {"sequenz", "nr", "index", "cue"} zurück."""
         if self.programmer.ist_leer():
             raise ValueError("Der Programmer ist leer: erst Geräte wählen und Werte setzen.")
-        name = executor.sequenz["name"] if executor.sequenz else self.neuer_sequenzname()
-        anzahl = len(executor.sequenz["cues"]) if executor.sequenz else 0
-        sequenz = self.cue_speichern(name, cue_name or f"Cue {anzahl + 1}", zeit_s, None)
-        if executor.sequenz is None:
+        if art is not None and art not in STORE_ARTEN:
+            raise ValueError(f"Unbekannte Store-Art {art!r}.")
+        executor = None
+        if "fader" in ziel:
+            nummer = int(ziel["fader"])
+            executor = self.executor(nummer)
+            if executor.art in ("gruppe", "tempo", "automatik"):
+                raise ValueError(f"Auf Fader {nummer} liegt ein {EXECUTOR_ARTEN[executor.art]}-Fader. "
+                                 "Erst löschen (Delete).")
+            if executor is self.song_platz:
+                raise ValueError("Auf den Song-Platz wird nichts gespeichert.")
+            sequenz_name = executor.sequenz["name"] if executor.sequenz else self.neuer_sequenzname()
+        else:
+            sequenz_name = str(ziel.get("sequenz") or "").strip()
+            if not sequenz_name:
+                raise ValueError("In welche Sequenz?")
+        vorhanden = self.sequenzen.lesen(sequenz_name) or {"name": sequenz_name, "cues": []}
+        cues = vorhanden["cues"]
+        zeit = 2.0 if zeit_s is None else max(0.0, min(600.0, float(zeit_s)))
+        if nr is not None and not ist_nr(nr):
+            raise ValueError("Die Cue-Nummer muss eine Zahl über 0 sein (zum Beispiel 2 oder 2.5).")
+        stelle = index_von_nr(vorhanden, nr) if nr is not None else None
+        if stelle is not None and art is None:
+            raise CueExistiert(sequenz_name, nr_wert(nr))
+        if stelle is not None and art == "zusammenfuehren":
+            sequenz = copy.deepcopy(vorhanden)
+            self._einarbeiten(sequenz, stelle)
+            if name:
+                sequenz["cues"][stelle]["name"] = str(name).strip()[:60]
+            self.sequenz_speichern(sequenz)
+            ziel_nr = sequenz["cues"][stelle]["nr"]
+        elif stelle is not None and art == "ueberschreiben":
+            alt = cues[stelle]
+            sequenz = self.cue_speichern(sequenz_name, name or alt["name"], zeit if zeit_s is not None
+                                         else alt.get("zeit_s", 2.0), alt.get("folgen_s"), nummer=stelle + 1)
+            ziel_nr = alt["nr"]
+        else:
+            if stelle is not None:                   # einfuegen: neue Nummer direkt vor dem vorhandenen Cue
+                ziel_nr = nr_dazwischen(cues[stelle - 1]["nr"] if stelle > 0 else None, cues[stelle]["nr"])
+                if ziel_nr is None:
+                    raise ValueError(f"Vor Cue {nr_text(nr)} ist keine Nummer mehr frei.")
+            else:
+                ziel_nr = nr_wert(nr) if nr is not None else naechste_nr(cues)
+            sequenz = self.cue_speichern(sequenz_name, name or f"Cue {nr_text(ziel_nr)}", zeit, None, nr=ziel_nr)
+        if executor is not None and executor.sequenz is None:
             self.merke_belegung(zusammen=True)
+            frei = executor.art != "sequenz"
             executor.belegen(sequenz)
+            if frei:
+                executor.mischung = self.mischung_fuer(sequenz)
             if executor.fader <= FADER_NULL:
                 executor.fader = 1.0
             self.belegung_speichern()
-        return sequenz
+        if self.einstellungen["store_leeren"] if leeren is None else leeren:
+            self.merke_programmer(zusammen=True)
+            self.programmer.leeren()
+            self.auswahl = []
+        index = index_von_nr(sequenz, ziel_nr)
+        return {"sequenz": sequenz, "nr": ziel_nr, "index": index, "cue": sequenz["cues"][index]}
 
     def aktualisieren(self, nummer: int) -> dict:
         """Update: Programmer in den gerade laufenden Cue dieses Faders einarbeiten."""
@@ -966,7 +1045,13 @@ class Pult:
         if self.programmer.ist_leer():
             raise ValueError("Der Programmer ist leer: erst Werte setzen, dann Update.")
         sequenz = copy.deepcopy(self.sequenzen.lesen(executor.sequenz["name"]) or executor.sequenz)
-        cue = sequenz["cues"][executor.index]
+        self._einarbeiten(sequenz, executor.index)
+        self.sequenz_speichern(sequenz)
+        return sequenz
+
+    def _einarbeiten(self, sequenz: dict, index: int) -> None:
+        """Programmer in Cue `index` einarbeiten: neue Werte ersetzen gleiche, der Rest bleibt (Merge)."""
+        cue = sequenz["cues"][index]
         neu = self.programmer.als_cue(cue["name"])
         werte = [dict(w) for w in cue.get("werte", [])]
         for wert in neu["werte"]:
@@ -980,10 +1065,8 @@ class Pult:
             vorhanden.update(wert)
         cue["werte"] = werte
         if neu.get("effekte"):
-            laufen = effekte_bis(sequenz["cues"][: executor.index + 1])
+            laufen = effekte_bis(sequenz["cues"][: index + 1])
             cue["effekte"] = effekte_zusammenfuehren(laufen, neu["effekte"])
-        self.sequenz_speichern(sequenz)
-        return sequenz
 
     def _sequenz_mit_cue(self, name: str, nummer: int) -> dict:
         sequenz = self.sequenzen.lesen(name)
@@ -1051,6 +1134,54 @@ class Pult:
         cues[nummer - 1]["nr"], cues[ziel]["nr"] = cues[ziel].get("nr"), cues[nummer - 1].get("nr")
         self.sequenz_speichern(sequenz)
         return sequenz
+
+    def cue_kopieren(self, name: str, von_nr, nach_nr, ueberschreiben: bool = False) -> dict:
+        """Copy Cue 3 At 5: Kopie des Cues unter einer neuen Nummer (gibt es die schon: nur mit ueberschreiben)."""
+        sequenz = copy.deepcopy(self._sequenz_lesen(name))
+        von = self._stelle(sequenz, von_nr)
+        if sequenz.get("zeitcode"):
+            raise ValueError("Diese Sequenz gehört zu einem Song: Dort keine Cues kopieren.")
+        kopie = copy.deepcopy(sequenz["cues"][von])
+        self._cue_ablegen(sequenz, kopie, nach_nr, ueberschreiben)
+        self.sequenz_speichern(sequenz)
+        return sequenz
+
+    def cue_bewegen(self, name: str, von_nr, nach_nr) -> dict:
+        """Move Cue 2 At 7: Der Cue bekommt eine neue Nummer und rutscht an ihre Stelle."""
+        sequenz = copy.deepcopy(self._sequenz_lesen(name))
+        von = self._stelle(sequenz, von_nr)
+        if sequenz.get("zeitcode"):
+            raise ValueError("Diese Sequenz gehört zu einem Song: Dort keine Cues verschieben.")
+        cue = sequenz["cues"].pop(von)
+        self._cue_ablegen(sequenz, cue, nach_nr, False)
+        self.sequenz_speichern(sequenz)
+        return sequenz
+
+    def _sequenz_lesen(self, name: str) -> dict:
+        sequenz = self.sequenzen.lesen(name)
+        if sequenz is None:
+            raise ValueError(f"Sequenz „{name}“ gibt es nicht.")
+        return sequenz
+
+    @staticmethod
+    def _stelle(sequenz: dict, nr) -> int:
+        stelle = index_von_nr(sequenz, nr)
+        if stelle is None:
+            raise ValueError(f"Cue {nr_text(nr) if ist_nr(nr) else nr} gibt es in „{sequenz['name']}“ nicht.")
+        return stelle
+
+    @staticmethod
+    def _cue_ablegen(sequenz: dict, cue: dict, nr, ueberschreiben: bool) -> None:
+        if not ist_nr(nr):
+            raise ValueError("Die Cue-Nummer muss eine Zahl über 0 sein (zum Beispiel 2 oder 2.5).")
+        cue["nr"] = nr_wert(nr)
+        stelle = index_von_nr(sequenz, nr)
+        if stelle is not None:
+            if not ueberschreiben:
+                raise CueExistiert(sequenz["name"], cue["nr"])
+            sequenz["cues"][stelle] = cue
+            return
+        sequenz["cues"].insert(sum(1 for c in sequenz["cues"] if c["nr"] < cue["nr"]), cue)
 
     def sequenz_loeschen(self, name: str) -> None:
         if self.sequenzen.lesen(name) is None:
@@ -1516,6 +1647,7 @@ class Pult:
             "haupt_nrs": [nr_text(c.get("nr", i + 1)) for i, c in enumerate(haupt.sequenz["cues"])] if haupt.sequenz else [],
             "seite": self.seite, "seiten": SEITEN, "pro_seite": PRO_SEITE,
             "grand": round(self.grand, 3), "highlight": self.highlight, "oops": len(self.oops),
+            "einstellungen": dict(self.einstellungen),
             "presets": [{"nummer": i, "name": p["name"], "art": p["art"]} for i, p in enumerate(self.presets)],
             "effekt_tempo": round(self.effekte.faktor, 2) if self.effekte else 1.0,
             "tasten": {"look": self.look if self.tasten.index >= 0 else None, "farbe_1": self.farbe_1,
