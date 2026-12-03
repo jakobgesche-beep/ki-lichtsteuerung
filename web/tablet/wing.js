@@ -136,32 +136,41 @@ export function wingAnsicht(wurzel) {
   const zielSchild = el("div.ziel-schild", { hidden: true });
 
   // Seiten mit Namen („Band“, „Chor“). Lange drücken: umbenennen (gilt auch am Mac).
+  // Die Knöpfe werden nur neu gebaut, wenn sich Namen ändern – sonst wandert nur die Markierung. (Ein beim Antippen
+  // neu gebauter Knopf bekäme sein Loslassen nicht mehr, dann ginge langes Drücken nie.)
   let namenStand = "";
+  let seitenSig = "";
   function seitenZeigen() {
     const namen = stand.z.master?.seiten_namen || [];
     namenStand = JSON.stringify(namen);
-    seitenLeiste.replaceChildren(el("div.seiten-titel", {}, "Seite"), ...Array.from({ length: fest().seiten || 4 }, (_, i) => {
-      const knopf = tippen(el(`button.taste.seite${i + 1 === seite ? ".an" : ""}`, {}, el("b", {}, String(i + 1)), namen[i] ? el("small", {}, namen[i]) : null),
-        () => {
-          seite = i + 1;
-          if (eigene) merken("seite", seite);
-          else befehl("seite", { seite }, { still: true }).catch(() => {});      // Mac und MIDI blättern mit
-          bauen();
+    const sig = JSON.stringify([namen, fest().seiten || 4, eigene]);
+    if (sig !== seitenSig) {
+      seitenSig = sig;
+      seitenLeiste.replaceChildren(el("div.seiten-titel", {}, "Seite"), ...Array.from({ length: fest().seiten || 4 }, (_, i) => {
+        const knopf = tippen(el("button.taste.seite", { data: { seite: i + 1 } }, el("b", {}, String(i + 1)), namen[i] ? el("small", {}, namen[i]) : null),
+          () => {
+            if (seite === i + 1) return;
+            seite = i + 1;
+            if (eigene) merken("seite", seite);
+            else befehl("seite", { seite }, { still: true }).catch(() => {});      // Mac und MIDI blättern mit
+            bauen();
+          });
+        langDruecken(knopf, async () => {
+          const name = await eingabe(`Seite ${i + 1} benennen`, namen[i] || "", "Zum Beispiel „Band“, „Chor“ oder „Rede“. Leer: nur die Nummer.");
+          if (name !== null) befehl("seite_name", { seite: i + 1, name }).catch(() => {});
         });
-      langDruecken(knopf, async () => {
-        const name = await eingabe(`Seite ${i + 1} benennen`, namen[i] || "", "Zum Beispiel „Band“, „Chor“ oder „Rede“. Leer: nur die Nummer.");
-        if (name !== null) befehl("seite_name", { seite: i + 1, name }).catch(() => {});
-      });
-      return knopf;
-    }), tippen(el(`button.taste.seiten-art${eigene ? "" : ".an"}`, {}, eigene ? "Eigene" : "Mit Mac"), () => {
-      eigene = !eigene;
-      merken("eigene-seite", eigene);
-      if (eigene) merken("seite", seite);            // bleibt erst einmal, wo sie gerade ist
-      else seite = stand.z.master?.seite || 1;
-      bauen();
-      meldung(eigene ? "Eigene Seite: Das iPad blättert allein (zum Beispiel Seite 2 neben dem Mac)."
-        : "Gemeinsame Seite: iPad, Mac und MIDI zeigen dieselbe Seite.");
-    }));
+        return knopf;
+      }), tippen(el(`button.taste.seiten-art${eigene ? "" : ".an"}`, {}, eigene ? "Eigene" : "Mit Mac"), () => {
+        eigene = !eigene;
+        merken("eigene-seite", eigene);
+        if (eigene) merken("seite", seite);            // bleibt erst einmal, wo sie gerade ist
+        else seite = stand.z.master?.seite || 1;
+        bauen();
+        meldung(eigene ? "Eigene Seite: Das iPad blättert allein (zum Beispiel Seite 2 neben dem Mac)."
+          : "Gemeinsame Seite: iPad, Mac und MIDI zeigen dieselbe Seite.");
+      }));
+    }
+    for (const knopf of seitenLeiste.querySelectorAll(".taste.seite")) knopf.classList.toggle("an", Number(knopf.dataset.seite) === seite);
   }
   function bauen() {
     seitenZeigen();
