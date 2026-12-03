@@ -22,7 +22,7 @@ input[type=range] { accent-color: var(--blau); }
 /* Kopfzeile */
 .kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 10px; background: #050505; border-bottom: 1px solid var(--linie); position: sticky; top: 0; z-index: 20; }
 .marke { font-weight: 700; letter-spacing: .02em; color: var(--auswahl); }
-#reiter { display: flex; gap: 2px; }
+#reiter { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
 #reiter button { background: transparent; border: 1px solid transparent; color: var(--leise); padding: 7px 14px; font-weight: 600; }
 #reiter button.aktiv { background: var(--titel); border-color: var(--linie); color: var(--text); }
 .status { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
