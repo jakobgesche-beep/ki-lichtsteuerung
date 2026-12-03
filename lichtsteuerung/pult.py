@@ -29,6 +29,7 @@ from typing import Optional
 from . import daten, showtasten
 from .cues import Sequenzen, index_von_nr, ist_nr, naechste_nr, nr_dazwischen, nr_text, nr_wert, nummern_ordnen
 from .farben import farbe as lies_farbe, ist_farbe
+from .herkunft import Herkunft
 from .pantilt import ZielAusserhalb
 from .render import Eigenschaften, mischen, ueberlagern
 from .szenen import bereiche_von, loese_auf, pruefe_werte, zeige_auf
@@ -547,6 +548,7 @@ class Pult:
         self.automatik_platz = Executor(AUTOMATIK_NUMMER)
         self.automatik_platz.belegen_automatik()
         self.extra = []                 # weitere eigene Plätze, zum Beispiel das Zwischenlicht
+        self.herkunft = Herkunft()      # Werte-Ansicht: woher kommt welcher Wert (nur wenn jemand hinschaut)
         self.look: Optional[str] = None
         self.farbe_1, self.farbe_2 = "rot", "blau"
         self.halten = {art: None for art in showtasten.HALTEN}     # seit wann gedrückt
@@ -1451,20 +1453,38 @@ class Pult:
             if executor.flash_seit is not None and jetzt - executor.flash_seit > FLASH_MAX_S:
                 self._flash_loslassen(executor)        # hängende Flash-Taste
         zustand = self._automatik_einmischen(zustand)
+        herkunft = self.herkunft
+        herkunft.beginnen(jetzt, zustand)
+        stufe = self.automatik_anteil()
+        if FADER_NULL < stufe < 0.999:
+            herkunft.dimmen(zustand, f"Automatik-Fader {round(stufe * 100)} %")
+
+        def ebene(name, neu, vorher):
+            if herkunft.aktiv:
+                herkunft.schritt(vorher, neu, name)
+            return neu
+
         aktive = sorted((e for e in self.executoren + [self.song_platz, self.tasten] + self.extra if e.aktiv),
                         key=lambda e: e.reihenfolge)
         for executor in aktive:
-            zustand = self._executor(executor, zustand, jetzt)
+            vorher = dict(zustand)
+            zustand = ebene(self.quelle_name(executor), self._executor(executor, zustand, jetzt), vorher)
         if not self.programmer.blind:
             if not self.programmer.ist_leer():
+                vorher = dict(zustand)
                 zustand, meldungen = self.programmer.ausgabe(zustand, *self._welt(), self.effekte)
+                zustand = ebene("Programmer", zustand, vorher)
                 self.meldungen += meldungen
-            zustand = self._hervorheben(zustand)
+            vorher = dict(zustand)
+            zustand = ebene("Highlight", self._hervorheben(zustand), vorher)
         zustand = self._gruppen_master(zustand)
         grenzen = getattr(self.show, "grenzen", None)
         strobo_hz = min(3.0, grenzen.strobo_max_hz) if grenzen is not None else 3.0
-        zustand = showtasten.halten_anwenden(zustand, self._halten_jetzt(jetzt), self.show.patch, strobo_hz)
+        vorher = dict(zustand)
+        zustand = ebene("Halte-Taste", showtasten.halten_anwenden(zustand, self._halten_jetzt(jetzt), self.show.patch,
+                                                                  strobo_hz), vorher)
         if self.grand < 1.0:
+            herkunft.dimmen(zustand, f"Grand {round(self.grand * 100)} %")
             zustand = {i: e.kopie(helligkeit=e.helligkeit * self.grand) for i, e in zustand.items()}
         if self._speichern_ab is not None and jetzt >= self._speichern_ab:
             try:
@@ -1490,14 +1510,18 @@ class Pult:
             return zustand
         ergebnis = dict(zustand)
         for executor in master:
+            name = f"Gruppen-Master {executor.nummer} ({executor.gruppe})"
             for geraet in self.show.patch.in_gruppe(executor.gruppe):
                 alt = ergebnis.get(geraet["id"])
                 if executor.flash_seit is not None:
                     alt = alt or Eigenschaften(farbe=(1.0, 1.0, 1.0))
                     ergebnis[geraet["id"]] = alt.kopie(helligkeit=1.0)
+                    self.herkunft.setzen(geraet["id"], "helligkeit", name + " Flash")
                 elif alt is not None:
                     stufe = 0.0 if executor.stumm else executor.fader
                     ergebnis[geraet["id"]] = alt.kopie(helligkeit=alt.helligkeit * stufe)
+                    if stufe < 0.999:
+                        self.herkunft.dimmen([geraet["id"]], f"{name} {round(stufe * 100)} %")
         return ergebnis
 
     def vorschau(self, zustand: dict) -> dict:
@@ -1599,6 +1623,19 @@ class Pult:
             return False
         pruefer = getattr(self.show, "pruefer", None)
         return pruefer is not None and not pruefer.weg_frei(geraet_id, (alt.pan, alt.tilt), (neu.pan, neu.tilt))
+
+    def quelle_name(self, executor: Executor) -> str:
+        """Wie die Werte-Ansicht einen Platz nennt: „Fader 3 · Strophe“, „Song“, „Look-Taste“ …"""
+        if executor is self.song_platz:
+            name = self.anzeigename(executor)
+            return f"Song · {name}" if name else "Song"
+        if executor is self.tasten:
+            look = next((l["name"] for l in showtasten.LOOKS if l["id"] == self.look), self.look)
+            return f"Look-Taste · {look}" if look else "Look-Taste"
+        if executor in self.executoren:
+            name = self.anzeigename(executor)
+            return f"Fader {executor.nummer} · {name}" if name else f"Fader {executor.nummer}"
+        return getattr(executor, "quelle", None) or self.anzeigename(executor) or f"Platz {executor.nummer}"
 
     def anzeigename(self, executor: Executor) -> str:
         if executor.label:

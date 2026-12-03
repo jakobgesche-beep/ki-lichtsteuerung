@@ -27,6 +27,7 @@ from .importe import gdtf, qxf
 from .importe.gemeinsam import speichere_import
 from .katalog import KatalogFehler
 from . import adressierung, checkliste, daten, konzertcheck, showtasten, patchplan, sicherung
+from .herkunft import ansicht as werte_mit_herkunft
 from .befehle import Befehlszeile
 from .patch import FUNKTIONS_GRUPPEN, PatchFehler
 from .pantilt import gespiegelt
@@ -375,6 +376,12 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
                 "farben": list(FARBNAMEN), "effekte": EFFEKT_ARTEN,
                 "sequenzen": show.pult.sequenzen.namen(), "status": show.pult.status(),
                 "executor_farben": list(EXECUTOR_FARBEN), "tasten_arten": TASTEN_ARTEN, "mischungen": MISCHUNGEN}
+
+    @app.get("/api/werte")
+    def werte_ansicht():
+        """Werte-Ansicht: jedes Gerät mit seinen Werten und woher sie kommen (Fader, Programmer, Automatik …)."""
+        with show.sperre:
+            return werte_mit_herkunft(show, time.monotonic())
 
     # --- Positionen einmessen und Follow-Spot ----------------------------------
 

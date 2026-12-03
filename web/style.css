@@ -537,3 +537,19 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .ex-menue .em-farbe.an { border-color: #fff; }
 .ex-menue .em-gruppe { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; border-top: 1px solid var(--linie); padding-top: 8px; }
 .ex-menue .em-gruppe p { margin: 0; font-size: 12px; }
+
+/* Werte-Ansicht (Reiter „Werte“ neben der Cue-Liste): Wert und darunter seine Quelle */
+.sheet-reiter { margin-right: 8px; }
+.sheet-reiter button.an { background: var(--blau); border-color: var(--blau); color: #fff; }
+.werte-tabelle td { vertical-align: top; }
+.werte-tabelle tr.gewaehlt td:first-child { box-shadow: inset 3px 0 0 var(--auswahl); color: var(--auswahl); }
+.werte-tabelle small.quelle { display: block; font-size: 10.5px; line-height: 1.25; color: var(--leise, #8d9196); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.werte-tabelle small.q-prog { color: var(--programmer); }
+.werte-tabelle small.q-auto { color: #2bb3b3; }
+.werte-tabelle small.q-not { color: #ff9f40; }
+.werte-tabelle small.q-fader { color: #8fb8e8; }
+.werte-tabelle small.q-dimm { color: #b9a35a; }
+.wert-balken { display: inline-block; width: 34px; height: 6px; margin-right: 5px; background: #2a2d31; border-radius: 2px; vertical-align: middle; overflow: hidden; }
+.wert-balken i { display: block; height: 100%; background: #e8e8e8; }
+.wert-farbe { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; border: 1px solid #0006; }
+.werte-hinweis { margin: 4px 6px; color: var(--auswahl); font-size: 12px; }

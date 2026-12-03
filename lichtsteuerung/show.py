@@ -152,6 +152,7 @@ class Show:
         self._messwerte = None
         self.letzter_zustand = {}               # Eigenschaften je Gerät im letzten Bild
         self.chat_platz = Executor(-1)          # spielt den Vorschlag des Licht-Chats, nur für die Vorschau
+        self.chat_platz.quelle = "Licht-Chat"
         self.chat_vorschau_geraete = None
         self.blitze = BlitzWaechter()
         self.vorschau_blitze = BlitzWaechter()
@@ -238,14 +239,29 @@ class Show:
                                              self.song.takt_stelle() if self._beat else None)
                 self._blind_vorschau(zustand if self.pult.programmer.blind else None, jetzt)
                 zustand = self._software_blitz(zustand, jetzt)
+                herkunft = self.pult.herkunft
+                vorher = zustand
                 zustand = self.follow_spot.anwenden(zustand)     # Follow-Spot und Einmessen liegen über allem,
+                herkunft.schritt(vorher, zustand, "Follow-Spot")
+                vorher = zustand
                 zustand = self.einmessen.anwenden(zustand)       # die Not-Tasten und Grenzen gelten trotzdem
+                herkunft.schritt(vorher, zustand, "Einmessen")
             else:
                 self.software_blitzt = set()
             self.rueckblick.takt(jetzt)
             self.mitschnitt.takt(jetzt)
+            if self.pult.herkunft.aktiv and not self._test_laeuft():
+                grenze = self.profil["max_helligkeit"]
+                self.pult.herkunft.dimmen([i for i, e in zustand.items() if e.helligkeit > grenze + 0.004],
+                                          f"Profil höchstens {round(grenze * 100)} %")
             zustand = self._profil_grenzen(zustand, jetzt)
+            vorher = zustand
             zustand = self.overrides.anwenden(zustand, self.patch.geraete, self.warm_stellung)
+            if self.pult.herkunft.aktiv:
+                tasten = [n for t, n in (("blackout", "Blackout"), ("warmweiss", "Warmweiß"), ("strobo_aus", "Strobo aus"))
+                          if getattr(self.overrides, t)]
+                if tasten:
+                    self.pult.herkunft.schritt(vorher, zustand, "Not-Taste " + " + ".join(tasten))
             self.letzter_zustand = zustand            # für Encoder am iPad: relativ zum aktuellen Wert
             bild = self.renderer.bild(zustand)
             self._test_einmischen(bild)

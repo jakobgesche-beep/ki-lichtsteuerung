@@ -57,6 +57,7 @@ class Zwischenlicht:
     def __init__(self, show):
         self.show = show
         self.platz = Executor(ZWISCHEN_NUMMER)
+        self.platz.quelle = "Zwischenlicht"          # so heißt es in der Werte-Ansicht
         self.zustand = "aus"            # aus, applaus, pause
         self.seit = 0.0
         self.musik_seit: Optional[float] = None

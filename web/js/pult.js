@@ -13,7 +13,10 @@
 //   Update → Fader           Programmer in den laufenden Cue einarbeiten
 //   Assign → Sequenz/Gruppe/Tempo → Fader
 //   Delete → Fader / Sequenz / Cue      Label → Fader      Edit → Fader (Cue-Liste bearbeiten)
-//   Oops (Rückgängig), Clear (erst Auswahl, dann Programmer), Highlight, Blind
+//   Oops (Rückgängig), Clear (Auswahl und Programmer, ein Druck), Highlight, Blind
+//
+// Werte-Ansicht (Reiter „Werte“ neben der Cue-Liste, wie das Fixture Sheet am grandMA): jedes Gerät mit
+// Dimmer, Farbe, Position und darunter, woher der Wert kommt (Programmer, Fader n, Automatik, Not-Taste …).
 import { api, senden, t, meldung } from "./api.js";
 import { Buehne3D } from "./buehne3d.js";
 import { abonnieren } from "./verbindung.js";
@@ -68,7 +71,10 @@ export function pultSeite(wurzel) {
           <section class="fenster pp-buehne"><header><span id="buehne-titel">Bühne live</span>
               <span class="zeile"><span class="leise" id="programmer-text"></span></span></header>
             <div class="drei-d pp-drei" id="drei"></div></section>
-          <section class="fenster pp-sheet"><header><span id="sheet-titel">Cue-Liste</span>
+          <section class="fenster pp-sheet"><header><span class="zeile"><span class="feature-reiter sheet-reiter">
+                <button data-sheet-art="cues" title="Cue-Liste des gewählten Faders">Cues</button>
+                <button data-sheet-art="werte" title="Werte-Ansicht: Was macht jedes Gerät gerade, und warum?">Werte</button></span>
+              <span id="sheet-titel">Cue-Liste</span></span>
               <span class="leise" id="sheet-hinweis">Klick = Goto</span></header>
             <div class="inhalt tabelle-huelle" id="sheet"></div></section>
         </div>
@@ -98,6 +104,11 @@ export function pultSeite(wurzel) {
   let sheetBearbeiten = false;
   let sheetDaten = null;
   let sheetStand = "";
+  let sheetArt = "cues";          // cues: Cue-Liste · werte: Werte-Ansicht
+  try { if (localStorage.getItem("pult-sheet-art") === "werte") sheetArt = "werte"; } catch { /* egal */ }
+  let werteHolen = 0;             // wann die Werte zuletzt geholt wurden
+  let werteUnterwegs = false;
+  wurzel.querySelectorAll("[data-sheet-art]").forEach((b) => b.classList.toggle("an", b.dataset.sheetArt === sheetArt));
 
   // --- Tasten wie am Pult -------------------------------------------------------
 
@@ -471,17 +482,66 @@ export function pultSeite(wurzel) {
 
   // --- Cue-Liste (Sequence Sheet) ------------------------------------------------------
 
+  // --- Werte-Ansicht: woher kommt welcher Wert? -------------------------------------------------
+
+  const QUELL_KLASSE = (q) => q === "Programmer" ? "q-prog" : q === "Automatik" ? "q-auto"
+    : q.startsWith("Not-Taste") ? "q-not" : q.startsWith("Fader") || q.startsWith("Song") ? "q-fader" : "q-sonst";
+  const quelle = (q) => q ? `<small class="quelle ${QUELL_KLASSE(q)}">${t(q)}</small>` : `<small class="quelle leise">–</small>`;
+
+  async function werteZeigen() {
+    feld("sheet-titel").textContent = "Werte";
+    feld("sheet-hinweis").textContent = "Klick = Gerät wählen · ⇧ = dazu";
+    if (werteUnterwegs || performance.now() - werteHolen < 450) return;
+    werteUnterwegs = true;
+    let daten;
+    try { daten = await api("/werte"); } catch { return; } finally { werteUnterwegs = false; werteHolen = performance.now(); }
+    if (sheetArt !== "werte" || beendet) return;
+    const faehig = new Map((info?.geraete ?? []).map((g) => [g.id, g]));
+    const zeilen = daten.geraete.map((g) => {
+      const f = faehig.get(g.id) ?? {};
+      const q = g.quelle;
+      const dimmer = f.dimmer === false ? `<td class="leise">–</td>`
+        : `<td><span class="wert-balken"><i style="width:${Math.round(g.helligkeit * 100)}%"></i></span>${prozent(g.helligkeit)} %
+            ${quelle(q.helligkeit)}${g.gedimmt.map((x) => `<small class="quelle q-dimm">↓ ${t(x)}</small>`).join("")}</td>`;
+      const farbe = !f.farbe ? `<td class="leise">–</td>`
+        : `<td>${g.farbe ? `<span class="wert-farbe" style="background:${g.farbe}"></span>${t(g.farbname ? farbName(g.farbname) : g.farbe)}` : `<span class="leise">keine</span>`}
+            ${quelle(q.farbe)}</td>`;
+      const position = !f.beweglich ? `<td class="leise">–</td>`
+        : `<td>${g.pan === null ? `<span class="leise">frei</span>` : `${g.pan}° / ${g.tilt}°`}${quelle(q.position)}</td>`;
+      const extra = [g.gobo && g.gobo !== "Offen" ? `Gobo ${t(g.gobo)}` : "", g.strobo_hz > 0 ? `Strobo ${g.strobo_hz} Hz` : ""].filter(Boolean);
+      return `<tr data-werte-geraet="${t(g.id)}" class="${g.gewaehlt ? "gewaehlt" : ""}">
+        <td class="${g.programmer ? "prog" : ""}">${t(g.name)}</td>${dimmer}${farbe}${position}
+        <td>${extra.length ? extra.join(" · ") : `<span class="leise">–</span>`}${extra.length ? quelle(q.gobo ?? q.strobo) : ""}</td></tr>`;
+    }).join("");
+    html("sheet", `${daten.hinweise.map((h) => `<p class="werte-hinweis">${t(h)}</p>`).join("")}
+      <table class="cueliste werte-tabelle"><tr><th>Gerät</th><th>Dimmer</th><th>Farbe</th><th>Position (Pan/Tilt)</th><th>Gobo / Strobo</th></tr>
+      ${zeilen}</table>`);
+  }
+
+  function sheetArtSetzen(art) {
+    sheetArt = art;
+    try { localStorage.setItem("pult-sheet-art", art); } catch { /* egal */ }
+    wurzel.querySelectorAll("[data-sheet-art]").forEach((b) => b.classList.toggle("an", b.dataset.sheetArt === art));
+    sheetStand = "";
+    zuletzt.delete("sheet");
+    werteHolen = 0;
+    sheetZeigen();
+  }
+
   async function sheetZeigen() {
     if (!pult) return;
+    if (sheetArt === "werte" && modus !== "store") return werteZeigen();
     const haupt = pult.haupt_info;
     const name = sheetSequenz ?? haupt?.sequenz;
     const index = !sheetSequenz || sheetSequenz === haupt?.sequenz ? haupt?.index ?? -1 : -1;
     const stand = JSON.stringify([name, index, sheetBearbeiten, pult.haupt_cues, pult.haupt_nrs, haupt?.wartet_nr, modus === "store"]);
     if (stand === sheetStand) return;
     sheetStand = stand;
+    zuletzt.delete("sheet");             // die Werte-Ansicht soll danach neu zeichnen
     if (!name) {
       sheetDaten = null;
       feld("sheet-titel").textContent = "Cue-Liste";
+      feld("sheet-hinweis").textContent = "";
       feld("sheet").innerHTML = `<p class="leise">Noch nichts gewählt. Fader antippen oder eine Sequenz im Pool.
         Neu programmieren: Gruppe wählen, Farbe und Dimmer setzen, dann <b>Store</b> und einen leeren Fader antippen.</p>`;
       return;
@@ -647,6 +707,7 @@ export function pultSeite(wurzel) {
         return pultAnnehmen(await senden("/programmer/effekt", effekt));
       }
       if (d.effektWeg !== undefined) return pultAnnehmen(await api("/programmer/effekt/" + d.effektWeg, { method: "DELETE" }));
+      if (d.sheetArt) return sheetArtSetzen(d.sheetArt);
       if (d.sheetBearbeiten !== undefined) { sheetBearbeiten = true; sheetStand = ""; return sheetZeigen(); }
       if (d.sheetFertig !== undefined) { sheetBearbeiten = false; sheetStand = ""; return sheetZeigen(); }
       const sequenzName = sheetDaten?.name;
@@ -676,6 +737,14 @@ export function pultSeite(wurzel) {
 
   // Zeile in der Cue-Liste: Goto (oder Delete, wenn die Taste wartet)
   feld("sheet").addEventListener("click", async (ereignis) => {
+    const geraet = ereignis.target.closest("tr[data-werte-geraet]");
+    if (geraet) {
+      try {
+        pultAnnehmen(await senden("/auswahl", { geraete: [geraet.dataset.werteGeraet], art: ereignis.shiftKey ? "umschalten" : "setzen" }));
+      } catch { /* Meldung kam schon */ }
+      werteHolen = 0;
+      return;
+    }
     const zeile = ereignis.target.closest("tr[data-cue]");
     if (!zeile || ereignis.target.closest("input, button") || !sheetDaten) return;
     const index = Number(zeile.dataset.cue);
