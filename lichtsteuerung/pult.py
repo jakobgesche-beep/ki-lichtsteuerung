@@ -343,6 +343,7 @@ TASTEN_PLAETZE = ("oben", "mitte", "unten")
 EXECUTOR_FARBEN = ("#3f7fc0", "#c9a227", "#9b6bd6", "#3aa55c", "#d9534f", "#e07b39", "#2bb3b3", "#d36fb4",
                    "#8d9196", "#5b6cff", "#9acd32", "#f2c200")
 EXECUTOR_ARTEN = {"sequenz": "Sequenz", "gruppe": "Gruppen-Master", "tempo": "Tempo", "automatik": "Automatik"}
+DREH_S = 1.5                    # Drehregler: so lange nach der letzten Bewegung gehört alles zum selben Oops
 AUTOMATIK_NUMMER = 98           # der Automatik-Fader, wenn er auf keiner Seite liegt (versteckter Platz)
 # Fader-Funktion einer Sequenz (wie „Master“ am grandMA):
 #   master        Fader regelt nur die Helligkeit, die höchste gewinnt (HTP). Farbe, Position, Gobo kommen
@@ -536,6 +537,7 @@ class Pult:
         self.grand = 1.0               # Grand Master: Helligkeit von allem
         self.highlight = False         # gewählte Geräte hell und weiß, zum Finden auf der Bühne
         self.oops = []                 # Rückgängig: Schritte mit dem Stand von vorher
+        self._gleitend = None          # Drehregler: Zeit der letzten Bewegung (ein Dreh = ein Oops-Schritt)
         self._speichern_ab: Optional[float] = None
         self.zaehler = 0
         self.meldungen = []
@@ -1197,6 +1199,7 @@ class Pult:
     # --- Oops: Rückgängig -------------------------------------------------------
 
     def _merken(self, eintrag: tuple, zusammen: bool) -> None:
+        self._gleitend = None                  # ein anderer Schritt beendet den Dreh am Encoder
         if zusammen and self.oops:
             self.oops[-1].append(eintrag)
         else:
@@ -1205,6 +1208,12 @@ class Pult:
 
     def merke_sequenz(self, name: str, zusammen: bool = False) -> None:
         self._merken(("sequenz", name, copy.deepcopy(self.sequenzen.lesen(name))), zusammen)
+
+    def merke_programmer_gleitend(self, jetzt: float) -> None:
+        """Drehregler: Bewegungen kurz hintereinander sind ein Oops-Schritt (ein Dreh = ein Schritt)."""
+        weiter = self._gleitend is not None and jetzt - self._gleitend < DREH_S
+        self.merke_programmer(zusammen=weiter)
+        self._gleitend = jetzt
 
     def merke_belegung(self, zusammen: bool = False) -> None:
         self._merken(("belegung", [e.eintrag() for e in self.executoren], self.grand), zusammen)

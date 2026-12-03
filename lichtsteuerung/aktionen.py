@@ -9,10 +9,12 @@ sie los (`loslassen`). Die Not-Tasten werden fest gesetzt (an/aus), nicht umgesc
 """
 from __future__ import annotations
 
+import colorsys
 import time
 from typing import Callable, Optional
 
 from .befehle import Befehlszeile
+from .farben import farbe as lies_farbe, ist_farbe
 from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, pruefe_effekt
 from .szenen import pruefe_werte
 
@@ -135,25 +137,56 @@ def werte(show, d, sitzung):
         show.pult.programmer.setzen(geraete, neu)
 
 
+ENCODER_GRENZEN = {"helligkeit": (0.0, 1.0), "pan": (-270.0, 270.0), "tilt": (-135.0, 135.0),
+                   "strobo_hz": (0.0, 3.0), "farbton": (None, None), "saettigung": (0.0, 1.0)}
+NUR_BEWEGLICH = ("pan", "tilt")
+NUR_FARBE = ("farbton", "saettigung")
+
+
+def _jetzige_farbe(show, geraet_id: str, eintrag: dict) -> tuple:
+    """Farbe des Geräts als (r, g, b): aus dem Programmer, sonst wie sie gerade leuchtet, sonst Weiß."""
+    if isinstance(eintrag.get("farbe"), str) and ist_farbe(eintrag["farbe"]):
+        return lies_farbe(eintrag["farbe"])
+    live = show.letzter_zustand.get(geraet_id)
+    if live is not None and live.farbe is not None:
+        return tuple(max(0.0, min(1.0, x)) for x in live.farbe)
+    return (1.0, 1.0, 1.0)
+
+
 def encoder(show, d, sitzung):
-    """Drehregler: ändert Helligkeit, Pan oder Tilt der Auswahl um `delta` (relativ zum jetzigen Wert)."""
+    """Drehregler wie am Pult: ändert einen Wert jedes gewählten Geräts um `delta`, jedes relativ zu seinem
+    jetzigen Wert. Helligkeit (0–1), Pan/Tilt (Grad), Strobo (Blitze pro Sekunde), Farbton (Grad im Farbkreis),
+    Sättigung (0–1). Ein Dreh (Bewegungen kurz hintereinander) ist ein Oops-Schritt."""
     attribut = str(d.get("attribut", ""))
     delta = _zahl(d, "delta", -1000, 1000) * (FEINER if d.get("fein") else 1.0)
-    grenzen = {"helligkeit": (0.0, 1.0), "pan": (-270.0, 270.0), "tilt": (-135.0, 135.0)}
-    if attribut not in grenzen:
+    if attribut not in ENCODER_GRENZEN:
         raise ValueError(f"Encoder für {attribut!r} gibt es nicht.")
-    unten, oben = grenzen[attribut]
+    unten, oben = ENCODER_GRENZEN[attribut]
     with show.sperre:
         geraete = list(show.pult.auswahl)
         if not geraete:
             raise ValueError("Zuerst Geräte auswählen.")
-        if attribut != "helligkeit":
+        if attribut in NUR_BEWEGLICH:
             geraete = [g for g in geraete if show.faehigkeiten(show.patch.geraet(g))["beweglich"]]
             if not geraete:
                 raise ValueError("In der Auswahl ist kein Moving Head.")
-        show.pult.merke_programmer(zusammen=True)
+        if attribut in NUR_FARBE:
+            geraete = [g for g in geraete if show.faehigkeiten(show.patch.geraet(g))["farbe"]]
+            if not geraete:
+                raise ValueError("In der Auswahl ist kein Gerät mit Farbe.")
+        show.pult.merke_programmer_gleitend(time.monotonic())
         for geraet_id in geraete:
             eintrag = show.pult.programmer.werte.get(geraet_id, {})
+            if attribut in NUR_FARBE:
+                h, sat, v = colorsys.rgb_to_hsv(*_jetzige_farbe(show, geraet_id, eintrag))
+                if attribut == "farbton":
+                    h = (h + delta / 360.0) % 1.0
+                else:
+                    sat = max(0.0, min(1.0, sat + delta))
+                r, g, b = colorsys.hsv_to_rgb(h, sat, v or 1.0)
+                show.pult.programmer.setzen([geraet_id], {"farbe": "#%02x%02x%02x" % (round(r * 255), round(g * 255),
+                                                                                       round(b * 255))})
+                continue
             jetzt = eintrag.get(attribut)
             if jetzt is None:
                 live = show.letzter_zustand.get(geraet_id)

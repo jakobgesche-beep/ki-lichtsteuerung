@@ -1,7 +1,8 @@
 // View "Pult": alles auf einem Bildschirm, aufgebaut wie ein großes Lichtpult (grandMA-Stil, nur kleiner).
 //
 //   oben links    Pools: Gruppen, Geräte, Sequenzen. Klick wählt aus (gelb), rot = steht im Programmer.
-//   darunter      Feature-Leiste: Dimmer, Position, Farbe, Gobo, Strahl, Effekt, jeweils mit Presets und Encodern
+//   darunter      Feature-Leiste: Dimmer, Position, Farbe, Gobo, Strahl, Effekt, jeweils mit Presets
+//                 und darunter immer die Drehregler (Dimmer, Pan, Tilt, Farbton, Sättigung, Strobo: ziehen/scrollen)
 //   Mitte         Bühne (live oder Vorschau) und die Cue-Liste des gewählten Faders (Sequence Sheet)
 //   rechts        Licht-Chat: beschreiben, was man will, Vorschau ansehen, auf einen Fader legen
 //   unten         Tasten wie am Pult und 10 Fader pro Seite, rechts Seiten und Grand Master
@@ -22,6 +23,7 @@ import { Buehne3D } from "./buehne3d.js";
 import { abonnieren } from "./verbindung.js";
 import { executorLeiste } from "./executoren.js";
 import { lichtChat } from "./chat.js";
+import { drehreglerLeiste } from "./drehregler.js";
 
 const FARBEN = {
   rot: "#ff0000", gruen: "#00ff00", blau: "#0000ff", weiss: "#ffffff", warmweiss: "#ffd9a0", gold: "#ffb030",
@@ -65,6 +67,7 @@ export function pultSeite(wurzel) {
             <header><span class="feature-reiter" id="features"></span>
               <span class="leise" id="feature-hinweis"></span></header>
             <div class="inhalt" id="feature"></div>
+            <div class="drehregler" id="drehregler"></div>
           </section>
         </div>
         <div class="pp-mitte">
@@ -392,17 +395,14 @@ export function pultSeite(wurzel) {
     if (feature === "dimmer") {
       inhalt = `<div class="feature-zeile">
         ${[0, 25, 50, 75, 100].map((w) => `<button class="kachel mini" data-dimmer="${w}">${w === 100 ? "Voll" : w === 0 ? "Aus" : w + " %"}</button>`).join("")}
-        ${encoder("hell", "Dimmer", 0, 100, prog.helligkeit == null ? null : Math.round(prog.helligkeit * 100), 1, " %")}</div>`;
+        <span class="leise">Fein: Drehregler „Dimmer“ unten</span></div>`;
     } else if (feature === "position") {
       if (geraete.length && !beweglich) hinweis = "Die gewählten Geräte bewegen sich nicht";
-      const pan = g?.pan_grad ?? 540;
-      const tilt = g?.tilt_grad ?? 270;
       inhalt = `<div class="feature-zeile">
         <canvas id="grundriss" width="300" height="150" title="Tippen: Köpfe zeigen dorthin (Kopfhöhe)"></canvas>
         <div class="feature-spalte"><div class="pool klein">${info.positionen.map((p, i) => kachel(i + 1, p, { position: p },
           prog.position === p ? "gewaehlt" : "")).join("")}</div>
-        <div class="feature-zeile">${encoder("pan", "Pan", -pan / 2, pan / 2, prog.pan == null ? null : Math.round(prog.pan), 1, "°")}
-        ${encoder("tilt", "Tilt", -tilt / 2, tilt / 2, prog.tilt == null ? null : Math.round(prog.tilt), 1, "°")}</div></div></div>`;
+        <span class="leise">Pan/Tilt: Drehregler unten</span></div></div>`;
     } else if (feature === "farbe") {
       const farbe = typeof prog.farbe === "string" ? prog.farbe : null;
       const mix = farbe?.startsWith("#") ? [1, 3, 5].map((i) => parseInt(farbe.slice(i, i + 2), 16)) : [255, 255, 255];
@@ -420,7 +420,7 @@ export function pultSeite(wurzel) {
         ${encoder("drehung", "Gobo-Drehung", -100, 100, prog.gobo_drehung == null ? null : Math.round(prog.gobo_drehung * 100), 1, " %")}</div>`;
     } else if (feature === "strahl") {
       inhalt = `<div class="feature-zeile">
-        ${encoder("strobo", "Strobo (Blitze pro Sekunde, höchstens 3)", 0, 3, prog.strobo_hz ?? 0, 0.5)}
+        ${[0, 1, 2, 3].map((w) => `<button class="kachel mini ${prog.strobo_hz === w ? "gewaehlt" : ""}" data-strobo="${w}">${w ? w + " /s" : "Strobo aus"}</button>`).join("")}
         <p class="leise">Die Strobo-Grenze aus der Sicherheit gilt immer. Strobo aus (Taste S) hat Vorrang.</p></div>`;
     } else if (feature === "effekt") {
       inhalt = `<div class="feature-zeile"><div class="pool klein">${Object.entries(info.effekte).map(([art, text], i) =>
@@ -692,6 +692,7 @@ export function pultSeite(wurzel) {
       }
       if (d.tempo || d.automatik) return;
       if (d.dimmer !== undefined) return setzen({ helligkeit: Number(d.dimmer) / 100 });
+      if (d.strobo !== undefined) return setzen({ strobo_hz: Number(d.strobo) });
       if (d.farbe) return setzen({ farbe: d.farbe });
       if (d.gobo) return setzen({ gobo: d.gobo });
       if (d.position) return setzen({ position: d.position });
@@ -782,7 +783,7 @@ export function pultSeite(wurzel) {
     if (!element.id?.startsWith("e-")) return;
     const id = element.id.slice(2);
     const anzeige = feld("w-" + id);
-    const einheit = { hell: " %", pan: "°", tilt: "°", drehung: " %", groesse: " %", verteilung: " %" }[id] ?? "";
+    const einheit = { drehung: " %", groesse: " %", verteilung: " %" }[id] ?? "";
     if (anzeige) anzeige.textContent = element.value + einheit;
     if (id.startsWith("mix-")) {
       const [r, g, b] = ["R", "G", "B"].map((k) => Number(feld("e-mix-" + k).value));
@@ -795,8 +796,7 @@ export function pultSeite(wurzel) {
     if (!id) return;
     const wert = Number(element.value);
     const werte = {
-      hell: { helligkeit: wert / 100 }, drehung: { gobo_drehung: wert / 100 }, strobo: { strobo_hz: wert },
-      pan: { pan: wert, tilt: Number(feld("e-tilt")?.value ?? 0) }, tilt: { tilt: wert, pan: Number(feld("e-pan")?.value ?? 0) },
+      drehung: { gobo_drehung: wert / 100 },
     }[id];
     if (werte) return setzen(werte).catch(() => {});
     if (id.startsWith("mix-")) {
@@ -822,12 +822,15 @@ export function pultSeite(wurzel) {
 
   // --- Live ---------------------------------------------------------------------
 
+  const drehregler = drehreglerLeiste(feld("drehregler"), { holen: () => ({ pult, info }), annehmen: (neu) => pultAnnehmen(neu) });
+
   function pultAnnehmen(neu) {
     if (!neu) return;
     pult = neu;
     poolsZeigen();
     featureZeigen();
     sheetZeigen();
+    drehregler.zeigen();
   }
 
   // Platz genau so hoch wie das Fenster: nichts muss gescrollt werden
@@ -869,6 +872,7 @@ export function pultSeite(wurzel) {
       poolsZeigen();
       featureZeigen();
       sheetZeigen();
+      drehregler.zeigen();
     }
   });
 

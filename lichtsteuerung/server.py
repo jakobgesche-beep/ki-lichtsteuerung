@@ -28,6 +28,7 @@ from .importe.gemeinsam import speichere_import
 from .katalog import KatalogFehler
 from . import adressierung, checkliste, daten, konzertcheck, showtasten, patchplan, sicherung
 from .herkunft import ansicht as werte_mit_herkunft
+from . import aktionen
 from .befehle import Befehlszeile
 from .patch import FUNKTIONS_GRUPPEN, PatchFehler
 from .pantilt import gespiegelt
@@ -545,6 +546,14 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
             return {"antwort": befehlszeile.ausfuehren(str(auftrag.get("text", ""))), "status": show.pult.status()}
         except (ValueError, KatalogFehler, PatchFehler) as fehler:
             return JSONResponse({"fehler": str(fehler)}, status_code=400)
+
+    @app.post("/api/programmer/encoder")
+    def programmer_encoder(auftrag: dict = Body(...)):
+        """Drehregler am Mac (wie am iPad): {"attribut": "helligkeit|pan|tilt|strobo_hz|farbton|saettigung",
+        "delta": Zahl, "fein": bool}. Jedes gewählte Gerät ändert sich relativ zu seinem Wert."""
+        aktionen.encoder(show, auftrag, None)
+        with show.sperre:
+            return show.pult.status()
 
     @app.post("/api/programmer/werte")
     def programmer_werte(auftrag: dict = Body(...)):

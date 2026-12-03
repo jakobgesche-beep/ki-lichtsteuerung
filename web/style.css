@@ -553,3 +553,18 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .wert-balken i { display: block; height: 100%; background: #e8e8e8; }
 .wert-farbe { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; border: 1px solid #0006; }
 .werte-hinweis { margin: 4px 6px; color: var(--auswahl); font-size: 12px; }
+
+/* Drehregler am Mac (unter der Feature-Leiste): ziehen oder scrollen, ⇧ fein */
+.drehregler { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-top: 1px solid var(--linie); flex-wrap: wrap; flex: none; }
+.knopf { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center;
+  padding: 3px 7px 3px 4px; border: 1px solid var(--linie); border-radius: 3px; background: #17191c; cursor: ns-resize;
+  user-select: none; -webkit-user-select: none; touch-action: none; min-width: 92px; }
+.knopf:hover { border-color: #4a4e53; }
+.knopf.zieht { border-color: var(--auswahl); }
+.knopf.aus { opacity: .35; }
+.knopf-ring { grid-row: 1 / 3; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(from 210deg, var(--knopf-farbe, var(--blau)) calc(var(--anteil, 0) * 300deg), #2a2d31 0 300deg, transparent 0); }
+.knopf-mitte { width: 20px; height: 20px; border-radius: 50%; background: #17191c; }
+.knopf-titel { font-size: 10.5px; color: var(--leise); }
+.knopf-wert { font-size: 12px; font-variant-numeric: tabular-nums; }
+.knopf-hilfe { font-size: 10.5px; margin-left: auto; }
