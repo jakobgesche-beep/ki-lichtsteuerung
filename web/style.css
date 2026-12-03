@@ -276,6 +276,24 @@ td input[type=number] { width: 66px; }
 .pp-tasten button { padding: 6px 12px; font-weight: 700; font-size: 12px; min-width: 74px; }
 .pp-tasten button.wartet { background: #9b6bd6; border-color: #9b6bd6; color: #fff; }
 .pp-modus { color: #d6c2f2; font-size: 12px; margin-left: 6px; }
+.pp-schalter { margin-left: auto; font-size: 12px; color: var(--leise); }
+.pp-tasten button[data-pulttaste="clear"].voll { background: #5a1f1b; border-color: var(--programmer); color: #fff; animation: blinken 1.2s steps(2) infinite; }
+.pp-leiste { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; background: #1d2330; border: 1px solid #3f7fc0; border-radius: 3px; font-size: 13px; }
+.pp-leiste input { padding: 3px 6px; font-size: 13px; }
+.pp-leiste input[data-leiste-name], .pp-leiste input[data-label-name] { width: 200px; }
+.pp-leiste input[type=number] { width: 64px; }
+.pp-leiste button { min-width: 0; }
+.pp-leiste label { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.sheet-tabelle td.cue-aktionen { white-space: nowrap; }
+.sheet-tabelle td.cue-aktionen button { padding: 1px 5px; min-width: 0; margin-left: 2px; }
+.sheet-tabelle input[data-cue-name] { min-width: 90px; }
+.sheet-tabelle td:nth-child(5) { white-space: nowrap; }
+.sheet-tabelle td:nth-child(5) input { width: 46px; margin-left: 3px; }
+.sheet-tabelle input[data-cue-nr] { width: 52px; }
+.cueliste tr.wartet td { background: #3a3210; animation: blinken 0.5s steps(2) infinite; }
+.cueliste tr.neu-zeile td { color: var(--leise); font-style: italic; }
+.sheet-tabelle select { padding: 1px 2px; font-size: 12px; }
+.sheet-tabelle input[type=checkbox] { width: auto; }
 .pultplatz.zielwahl .ex, .pultplatz.zielwahl .kachel[data-sequenz], .pultplatz.zielwahl .kachel[data-gruppe], .pultplatz.zielwahl .kachel[data-tempo] { outline: 1px dashed #9b6bd6; outline-offset: -2px; }
 .pp-fader { min-height: 0; display: grid; }
 .pp-fader .faderleiste, .pp-fader .fader-reihe { min-height: 0; }

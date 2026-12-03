@@ -7,7 +7,9 @@
 //   unten         Tasten wie am Pult und 10 Fader pro Seite, rechts Seiten und Grand Master
 //
 // Tasten wie am Pult: erst die Taste, dann das Ziel antippen.
-//   Store → Fader            Programmer als neuen Cue speichern (leerer Fader: neue Sequenz)
+//   Store → Fader            Programmer als neuen Cue speichern (leerer Fader: neue Sequenz). Danach erscheint
+//                            eine Leiste: Name und Zeit direkt eintippen (blockiert nichts).
+//   Store → Cue in der Liste vorhandener Cue: Zusammenführen / Überschreiben / Davor einfügen
 //   Update → Fader           Programmer in den laufenden Cue einarbeiten
 //   Assign → Sequenz/Gruppe/Tempo → Fader
 //   Delete → Fader / Sequenz / Cue      Label → Fader      Edit → Fader (Cue-Liste bearbeiten)
@@ -31,12 +33,13 @@ const TASTEN = [
   ["store", "Store"], ["update", "Update"], ["assign", "Assign"], ["delete", "Delete"], ["label", "Label"],
   ["edit", "Edit"], ["oops", "Oops"], ["clear", "Clear"], ["highlight", "Highlight"], ["blind", "Blind"],
 ];
+const AUSLOESER = { go: "Go", folgen: "Folgen", zeit: "Zeit" };
 const HINWEIS = {
-  store: "Store: Fader antippen (leerer Fader = neue Sequenz) oder eine Sequenz im Pool.",
+  store: "Store: Fader antippen (leerer Fader = neue Sequenz), eine Sequenz im Pool oder einen Cue in der Liste.",
   update: "Update: Fader antippen. Der Programmer kommt in den laufenden Cue.",
   assign: "Assign: erst Sequenz, Gruppe oder Tempo antippen, dann den Fader.",
   delete: "Delete: Fader (wird frei), Sequenz im Pool oder Cue in der Liste antippen.",
-  label: "Label: Fader antippen und Namen eingeben.",
+  label: "Label: Fader antippen, dann unten den Namen eintippen.",
   edit: "Edit: Fader antippen. Seine Cue-Liste lässt sich dann bearbeiten.",
 };
 
@@ -99,7 +102,108 @@ export function pultSeite(wurzel) {
   // --- Tasten wie am Pult -------------------------------------------------------
 
   feld("tasten").innerHTML = TASTEN.map(([id, text]) => `<button data-pulttaste="${id}">${text}</button>`).join("")
-    + `<span class="pp-modus" id="modus-text"></span>`;
+    + `<span class="pp-modus" id="modus-text"></span>
+      <label class="schalter klein pp-schalter" title="Nach Store ist der Programmer wieder leer (wie am grandMA)">
+        <input type="checkbox" id="store-leeren"> Clear nach Store</label>
+      <div class="pp-leiste" id="leiste" hidden></div>`;
+
+  // --- Leiste unter den Tasten: nach Store Name/Zeit, Store-Frage, Label. Blockiert nichts. ---------------
+
+  let leisteZu = null;
+  function leisteZeigen(inhalt, { lange = false } = {}) {
+    const leiste = feld("leiste");
+    leiste.innerHTML = inhalt;
+    leiste.hidden = false;
+    clearTimeout(leisteZu);
+    if (!lange) leisteZu = setTimeout(() => { if (!leiste.contains(document.activeElement)) leisteSchliessen(); }, 15000);
+  }
+  function leisteSchliessen() {
+    clearTimeout(leisteZu);
+    feld("leiste").hidden = true;
+    feld("leiste").innerHTML = "";
+  }
+
+  function nachStore(antwort, wo) {
+    if (antwort.status) pultAnnehmen(antwort.status);
+    poolLaden();
+    sheetStand = "";
+    const c = antwort.cue;
+    leisteZeigen(`<b>Gespeichert:</b> ${t(wo)} · „${t(antwort.sequenz)}“ · Cue ${t(String(antwort.nr))}
+      <label>Name <input data-leiste-name value="${t(c.name)}" data-sequenz="${t(antwort.sequenz)}" data-stelle="${antwort.index + 1}"></label>
+      <label>Zeit <input data-leiste-zeit type="number" min="0" max="600" step="0.5" value="${c.zeit_s ?? 0}"> s</label>
+      <button class="klein" data-leiste-oops>Rückgängig</button>
+      <button class="klein" data-leiste-zu title="Leiste schließen">×</button>`);
+    const name = feld("leiste").querySelector("[data-leiste-name]");
+    name.select();
+  }
+
+  async function storeFrage(ziel, nr) {
+    // Store auf einen vorhandenen Cue: kurz fragen, wie (ohne Fenster, das alles blockiert)
+    leisteZeigen(`<b>Cue ${t(String(nr))} gibt es schon.</b>
+      <button data-store-art="zusammenfuehren">Zusammenführen</button>
+      <button data-store-art="ueberschreiben">Überschreiben</button>
+      <button data-store-art="einfuegen">Davor einfügen</button>
+      <button class="klein" data-leiste-zu>Abbrechen</button>`, { lange: true });
+    feld("leiste").dataset.ziel = JSON.stringify({ ...ziel, nr });
+  }
+
+  async function store(ziel, wo, art = null) {
+    try {
+      const antwort = await senden("/speichern", art ? { ...ziel, art } : ziel);
+      nachStore(antwort, wo);
+    } catch (fehler) {
+      const frage = fehler.inhalt?.store_frage;
+      if (frage) return storeFrage(ziel, frage.nr);
+    }
+  }
+
+  feld("leiste").addEventListener("click", async (ereignis) => {
+    const k = ereignis.target.closest("button");
+    if (!k) return;
+    try {
+      if (k.dataset.leisteZu !== undefined) return leisteSchliessen();
+      if (k.dataset.leisteOops !== undefined) {
+        const antwort = await senden("/oops");
+        pultAnnehmen(antwort.status);
+        meldungLeise(antwort.antwort);
+        poolLaden();
+        sheetStand = "";
+        return leisteSchliessen();
+      }
+      if (k.dataset.storeArt) {
+        const ziel = JSON.parse(feld("leiste").dataset.ziel || "{}");
+        return store(ziel, ziel.fader ? `Fader ${ziel.fader}` : "Cue-Liste", k.dataset.storeArt);
+      }
+      if (k.dataset.labelOk !== undefined) {
+        const eingabe = feld("leiste").querySelector("[data-label-name]");
+        pultAnnehmen(await senden(`/executor/${eingabe.dataset.nr}/label`, { label: eingabe.value }));
+        return leisteSchliessen();
+      }
+    } catch { /* Meldung kam schon */ }
+  });
+  feld("leiste").addEventListener("change", async (ereignis) => {
+    const e = ereignis.target;
+    const name = feld("leiste").querySelector("[data-leiste-name]");
+    if (!name || !e.matches("[data-leiste-name], [data-leiste-zeit]")) return;
+    const felder = e.matches("[data-leiste-name]") ? { name: e.value } : { zeit_s: Number(e.value) };
+    try {
+      await senden(`/sequenzen/${encodeURIComponent(name.dataset.sequenz)}/cue/${name.dataset.stelle}/aendern`, felder);
+      sheetStand = "";
+    } catch { /* Meldung kam schon */ }
+  });
+  feld("leiste").addEventListener("keydown", (ereignis) => {
+    if (ereignis.key === "Enter") {
+      ereignis.target.dispatchEvent(new Event("change", { bubbles: true }));
+      if (ereignis.target.matches("[data-label-name]")) feld("leiste").querySelector("[data-label-ok]")?.click();
+      else if (ereignis.target.matches("[data-leiste-name]")) feld("leiste").querySelector("[data-leiste-zeit]")?.select();
+      else leisteSchliessen();
+      ereignis.preventDefault();
+    }
+    if (ereignis.key === "Escape") { leisteSchliessen(); ereignis.stopPropagation(); }
+  });
+  feld("store-leeren").addEventListener("change", (ereignis) => {
+    senden("/pult/einstellungen", { store_leeren: ereignis.target.checked }).then(pultAnnehmen).catch(() => {});
+  });
 
   function modusSetzen(neu) {
     modus = neu;
@@ -152,12 +256,8 @@ export function pultSeite(wurzel) {
     modusSetzen(null);
     (async () => {
       if (aktion === "store") {
-        const antwort = await senden(`/executor/${nummer}/speichern`, {});
-        pultAnnehmen(antwort.status);
-        meldungLeise(`Gespeichert: Fader ${nummer}, ${antwort.sequenz}, Cue ${antwort.cues}`);
-        poolLaden();
         sheetSequenz = null;
-        sheetStand = "";
+        await store({ fader: nummer }, `Fader ${nummer}`);
       } else if (aktion === "update") {
         const antwort = await senden(`/executor/${nummer}/update`);
         pultAnnehmen(antwort.status);
@@ -172,8 +272,10 @@ export function pultSeite(wurzel) {
         poolLaden();
       } else if (aktion === "label") {
         if (!executor?.art) return meldung("Auf diesem Fader liegt nichts.");
-        const name = prompt(`Name für Fader ${nummer}:`, executor.name);
-        if (name !== null) pultAnnehmen(await senden(`/executor/${nummer}/label`, { label: name }));
+        leisteZeigen(`<label><b>Name für Fader ${nummer}</b> <input data-label-name data-nr="${nummer}"
+          value="${t(executor.label || executor.name || "")}"></label>
+          <button data-label-ok>OK</button><button class="klein" data-leiste-zu>Abbrechen</button>`, { lange: true });
+        feld("leiste").querySelector("[data-label-name]").select();
       } else if (aktion === "edit") {
         if (executor?.art !== "sequenz") return meldung("Edit geht auf einen Fader mit Sequenz.");
         await befehl(`Fader ${nummer}`);
@@ -244,6 +346,9 @@ export function pultSeite(wurzel) {
     if (feld("buehne-titel").textContent !== titel) feld("buehne-titel").textContent = titel;
     feld("buehne-titel").classList.toggle("vorschau-titel", titel !== "Bühne live");
     const progAnzahl = Object.keys(prog).length + pult.programmer.effekte.length;
+    wurzel.querySelector('[data-pulttaste="clear"]')?.classList.toggle("voll", progAnzahl > 0);
+    const leeren = feld("store-leeren");
+    if (pult.einstellungen && document.activeElement !== leeren) leeren.checked = pult.einstellungen.store_leeren;
     const progText = progAnzahl ? `Programmer: ${Object.keys(prog).length} Geräte${pult.programmer.effekte.length ? `, ${pult.programmer.effekte.length} Effekte` : ""}` : "Programmer leer";
     if (feld("programmer-text").textContent !== progText) feld("programmer-text").textContent = progText;
     feld("programmer-text").classList.toggle("prog-an", progAnzahl > 0);
@@ -371,7 +476,7 @@ export function pultSeite(wurzel) {
     const haupt = pult.haupt_info;
     const name = sheetSequenz ?? haupt?.sequenz;
     const index = !sheetSequenz || sheetSequenz === haupt?.sequenz ? haupt?.index ?? -1 : -1;
-    const stand = JSON.stringify([name, index, sheetBearbeiten, pult.haupt_cues]);
+    const stand = JSON.stringify([name, index, sheetBearbeiten, pult.haupt_cues, pult.haupt_nrs, haupt?.wartet_nr, modus === "store"]);
     if (stand === sheetStand) return;
     sheetStand = stand;
     if (!name) {
@@ -388,27 +493,65 @@ export function pultSeite(wurzel) {
       ? `Bearbeiten · <button class="klein" data-sheet-fertig>Fertig</button>`
       : `Klick = Goto · <button class="klein" data-sheet-bearbeiten>Bearbeiten</button>`;
     const song = Boolean(sheetDaten.zeitcode);
+    const cues = sheetDaten.cues;
+    const wartet = haupt?.wartet && (!sheetSequenz || sheetSequenz === haupt?.sequenz) ? haupt.wartet_nr : null;
+    const b = sheetBearbeiten;
     feld("sheet").innerHTML = `<table class="cueliste sheet-tabelle">
-      <tr><th>#</th><th>Cue</th><th>Zeit</th><th>Folgen</th>${sheetBearbeiten ? "<th></th>" : ""}</tr>
-      ${sheetDaten.cues.map((c, i) => `<tr data-cue="${i}" class="${i === index ? "aktiv" : ""} ${i === index + 1 ? "naechster" : ""}">
-        <td>${c.nr ?? i + 1}</td>
-        <td>${sheetBearbeiten ? `<input data-cue-name="${i + 1}" value="${t(c.name)}">` : t(c.name)}</td>
-        <td>${sheetBearbeiten ? `<input type="number" min="0" step="0.5" data-cue-zeit="${i + 1}" value="${c.zeit_s ?? 0}">` : `${c.zeit_s ?? 0} s`}</td>
-        <td>${sheetBearbeiten ? `<input type="number" min="0" step="0.1" data-cue-folgen="${i + 1}" value="${c.folgen_s ?? ""}" placeholder="Go">` : c.folgen_s == null ? "Go" : `nach ${c.folgen_s} s`}</td>
-        ${sheetBearbeiten ? `<td class="zeile">${song ? "" : `<button class="klein" data-cue-hoch="${i + 1}">↑</button><button class="klein" data-cue-runter="${i + 1}">↓</button>`}
-          <button class="klein" data-cue-laden="${i + 1}" title="In den Programmer holen">Laden</button>
-          ${song ? "" : `<button class="klein gefahr" data-cue-weg="${i + 1}">×</button>`}</td>` : ""}
-      </tr>`).join("")}</table>`;
+      <tr><th>Nr</th><th>Cue</th><th>Zeit</th><th title="Verzögerung: so lange wartet der Cue, bevor er blendet">Verz.</th>
+        <th title="Wann der Cue kommt: Go (von Hand), Folgen (wenn der davor fertig ist), Zeit (nach dem Start des davor)">Auslöser</th>
+        <th title="Go wartet auf die nächste Eins im Takt">Eins</th>${b ? "<th></th>" : ""}</tr>
+      ${cues.map((c, i) => {
+        const [art, warten] = ausloeserVon(cues, i);
+        const nr = String(c.nr ?? i + 1);
+        return `<tr data-cue="${i}" class="${i === index ? "aktiv" : ""} ${i === index + 1 ? "naechster" : ""} ${wartet === nr ? "wartet" : ""}">
+        <td>${b && !song ? `<input type="number" min="0.001" step="any" data-cue-nr="${i + 1}" value="${nr}" title="Neue Nummer = Cue verschieben">` : nr}</td>
+        <td>${b ? `<input data-cue-name="${i + 1}" value="${t(c.name)}">` : t(c.name)}</td>
+        <td>${b ? `<input type="number" min="0" step="0.5" data-cue-zeit="${i + 1}" value="${c.zeit_s ?? 0}">` : `${c.zeit_s ?? 0} s`}</td>
+        <td>${b ? `<input type="number" min="0" step="0.1" data-cue-verz="${i + 1}" value="${c.verzoegerung_s ?? ""}" placeholder="0">` : c.verzoegerung_s ? `${c.verzoegerung_s} s` : ""}</td>
+        <td>${b && !song ? `<select data-cue-ausloeser="${i + 1}">${Object.entries(AUSLOESER).map(([k, v]) =>
+            `<option value="${k}" ${k === art ? "selected" : ""}>${v}</option>`).join("")}</select>
+            <input type="number" min="0" step="0.1" data-cue-warten="${i + 1}" value="${art === "go" ? "" : warten}" placeholder="s" ${art === "go" ? "disabled" : ""}>`
+          : art === "go" ? "Go" : `${AUSLOESER[art]} ${warten} s`}</td>
+        <td>${b ? `<input type="checkbox" data-cue-eins="${i + 1}" ${c.eins ? "checked" : ""}>` : c.eins ? "♩" : ""}</td>
+        ${b ? `<td class="cue-aktionen">${song ? "" : `<button class="klein" data-cue-hoch="${i + 1}" title="nach oben">↑</button><button class="klein" data-cue-runter="${i + 1}" title="nach unten">↓</button><button class="klein" data-cue-kopie="${nr}" title="Kopie ans Ende">⧉</button>`}<button class="klein" data-cue-laden="${i + 1}" title="In den Programmer holen">Laden</button>${song ? "" : `<button class="klein gefahr" data-cue-weg="${i + 1}" title="Cue löschen">×</button>`}</td>` : ""}
+      </tr>`; }).join("")}
+      ${song ? "" : `<tr data-cue="${cues.length}" class="neu-zeile"><td>+</td><td colspan="${b ? 6 : 5}" class="leise">${modus === "store" ? "hier speichern (neuer Cue am Ende)" : "Store, dann hier: neuer Cue"}</td></tr>`}
+      </table>`;
+  }
+
+  // Auslöser wie am grandMA am ausgelösten Cue. Ältere Cues: „folgen_s“ am Cue davor.
+  function ausloeserVon(cues, i) {
+    const c = cues[i];
+    if (c.ausloeser === "folgen" || c.ausloeser === "zeit") return [c.ausloeser, c.warten_s ?? 0];
+    const davor = cues[(i - 1 + cues.length) % cues.length];
+    if (!c.ausloeser && cues.length > 1 && davor?.folgen_s != null) return ["folgen", davor.folgen_s];
+    return ["go", 0];
   }
 
   async function cueFeld(element) {
     const name = sheetDaten?.name;
     if (!name) return;
     const d = element.dataset;
-    const nummer = Number(d.cueName ?? d.cueZeit ?? d.cueFolgen);
-    const felder = d.cueName ? { name: element.value } : d.cueZeit ? { zeit_s: Number(element.value) } : { folgen_s: element.value };
-    await senden(`/sequenzen/${encodeURIComponent(name)}/cue/${nummer}/aendern`, felder);
+    const pfad = `/sequenzen/${encodeURIComponent(name)}`;
+    if (d.cueNr) {
+      const alt = sheetDaten.cues[Number(d.cueNr) - 1].nr;
+      if (Number(element.value) !== alt) await senden(`${pfad}/cue_nr/${alt}/bewegen`, { nach: Number(element.value) });
+    } else {
+      const nummer = Number(d.cueName ?? d.cueZeit ?? d.cueVerz ?? d.cueAusloeser ?? d.cueWarten ?? d.cueEins);
+      let felder;
+      if (d.cueName) felder = { name: element.value };
+      else if (d.cueZeit) felder = { zeit_s: Number(element.value) };
+      else if (d.cueVerz) felder = { verzoegerung_s: Number(element.value) || 0 };
+      else if (d.cueEins) felder = { eins: element.checked };
+      else {
+        const zeile = element.closest("tr");
+        const art = zeile.querySelector("[data-cue-ausloeser]").value;
+        felder = { ausloeser: art, warten_s: art === "go" ? 0 : Number(zeile.querySelector("[data-cue-warten]").value) || 0 };
+      }
+      await senden(`${pfad}/cue/${nummer}/aendern`, felder);
+    }
     sheetStand = "";
+    sheetZeigen();
   }
 
   // --- Klicks -------------------------------------------------------------------
@@ -433,11 +576,7 @@ export function pultSeite(wurzel) {
       }
       if (modus === "store" && d.sequenz) {
         modusSetzen(null);
-        const sequenz = await senden(`/sequenzen/${encodeURIComponent(d.sequenz)}/speichern`, { cue_name: "", zeit_s: 2 });
-        meldungLeise(`Gespeichert in ${d.sequenz}, Cue ${sequenz.cues.length}`);
-        poolLaden();
-        sheetStand = "";
-        return;
+        return store({ sequenz: d.sequenz }, "Pool");
       }
       if (modus === "delete" && d.sequenz) {
         modusSetzen(null);
@@ -521,6 +660,12 @@ export function pultSeite(wurzel) {
         poolLaden();
         return sheetZeigen();
       }
+      if (sequenzName && d.cueKopie) {
+        const letzte = sheetDaten.cues[sheetDaten.cues.length - 1].nr;
+        await senden(`/sequenzen/${encodeURIComponent(sequenzName)}/cue_nr/${d.cueKopie}/kopieren`, { nach: Math.floor(letzte) + 1 });
+        sheetStand = "";
+        return sheetZeigen();
+      }
       if (sequenzName && d.cueLaden) {
         pultAnnehmen(await senden(`/sequenzen/${encodeURIComponent(sequenzName)}/cue/${d.cueLaden}/laden`));
         return meldungLeise(`Cue ${d.cueLaden} ist im Programmer. Ändern, dann Store oder Update.`);
@@ -534,6 +679,12 @@ export function pultSeite(wurzel) {
     if (!zeile || ereignis.target.closest("input, button") || !sheetDaten) return;
     const index = Number(zeile.dataset.cue);
     try {
+      if (modus === "store") {
+        modusSetzen(null);
+        const nr = index < sheetDaten.cues.length ? sheetDaten.cues[index].nr : null;
+        return store(nr === null ? { sequenz: sheetDaten.name } : { sequenz: sheetDaten.name, nr }, "Cue-Liste");
+      }
+      if (index >= sheetDaten.cues.length) return;
       if (modus === "delete") {
         modusSetzen(null);
         await api(`/sequenzen/${encodeURIComponent(sheetDaten.name)}/cue/${index + 1}`, { method: "DELETE" });
@@ -550,7 +701,9 @@ export function pultSeite(wurzel) {
     } catch { /* Meldung kam schon */ }
   });
   feld("sheet").addEventListener("change", (ereignis) => {
-    if (ereignis.target.matches("[data-cue-name], [data-cue-zeit], [data-cue-folgen]")) cueFeld(ereignis.target).catch(() => {});
+    if (ereignis.target.matches("[data-cue-name], [data-cue-zeit], [data-cue-verz], [data-cue-ausloeser], [data-cue-warten], [data-cue-eins], [data-cue-nr]")) {
+      cueFeld(ereignis.target).catch(() => { sheetStand = ""; sheetZeigen(); });
+    }
   });
 
   // Encoder: beim Ziehen nur die Zahl, beim Loslassen setzen
