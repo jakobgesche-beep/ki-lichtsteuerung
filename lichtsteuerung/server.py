@@ -1173,6 +1173,18 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         show._sitzung_speichern()
         return {"vorlauf_ms": show.vorlauf_ms, "vorlauf_jetzt_ms": round(show.audio.vorlauf_s * 1000)}
 
+    @app.post("/api/audio/neu_suchen")
+    def audio_neu_suchen():
+        """Geräteliste neu einlesen (zum Beispiel X-USB erst nach dem Start angesteckt) – ohne App-Neustart."""
+        eingaenge = show.audio_geraete_neu_suchen()
+        return {"eingaenge": eingaenge, **show.audio_stand()}
+
+    @app.post("/api/audio/wunsch_aufgeben")
+    def audio_wunsch_aufgeben():
+        """„Nicht mehr warten“: Die Notlösung wird das gemerkte Gerät."""
+        show.audio_wunsch_aufgeben()
+        return show.audio_stand()
+
     @app.post("/api/audio/quelle")
     def audio_quelle(auftrag: dict = Body(...)):
         """Tonquelle wählen. Sie wird gemerkt und nach einem Neustart von selbst wieder geöffnet."""

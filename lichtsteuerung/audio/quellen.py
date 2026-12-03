@@ -8,7 +8,11 @@ Wer eine neue Quelle bauen will, braucht nur lies() und schliessen().
 """
 from __future__ import annotations
 
+import json
+import logging
 import queue
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -191,6 +195,33 @@ def eingaenge() -> list:
         if not any(schluessel.startswith(k) or k.startswith(schluessel) for k in beste):
             beste[schluessel] = eintrag
     return sorted(beste.values(), key=lambda e: e["nummer"])
+
+
+def neu_einlesen() -> None:
+    """PortAudio liest die Geräteliste nur einmal beim ersten Gebrauch – später angesteckte Geräte (X-USB) sieht es
+    nicht. Das hier liest sie neu ein. Achtung: Beendet alle offenen Tonströme des Programms, also nur aufrufen,
+    wenn keiner offen ist (siehe Show.audio_geraete_neu_suchen)."""
+    try:
+        sd = _sounddevice()
+        with PA_SPERRE:
+            sd._terminate()
+            sd._initialize()
+    except Exception as fehler:
+        logging.warning("Geräteliste neu einlesen ging nicht: %s", fehler)
+
+
+def eingaenge_im_system() -> Optional[set]:
+    """Namen der Eingänge, wie macOS sie gerade sieht – ohne PortAudio neu zu starten (stört also keinen laufenden
+    Tonstrom). Dauert etwa 0,1 s. None, wenn es nicht geht (Windows, Fehler)."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        aus = subprocess.run(["system_profiler", "SPAudioDataType", "-json"], capture_output=True, text=True, timeout=10)
+        daten = json.loads(aus.stdout or "{}")
+    except Exception:
+        return None
+    return {str(g.get("_name")) for gruppe in daten.get("SPAudioDataType", []) for g in gruppe.get("_items", [])
+            if g.get("coreaudio_device_input")}
 
 
 def geraet_suchen(name: str, api: Optional[str] = None) -> Optional[int]:

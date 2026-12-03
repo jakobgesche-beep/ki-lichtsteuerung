@@ -99,7 +99,7 @@ def stand(show, mit_buehne: bool) -> dict:
                  "blind": pult.programmer.blind, "highlight": pult.highlight},
         "musik": {"bpm": _r(show._musik_bpm(), 1), "beats": show.audio.beat_zaehler, "eins": show.audio.eins_zaehler,
                   "ton": "ok" if frisch else ("gehalten" if werte is not None else ("aus" if show.audio.name == "aus" else "weg")),
-                  "quelle": show.audio.name, "rede": bool(werte and werte.rede), "applaus": bool(werte and werte.applaus),
+                  "quelle": show.audio.name, "fehlt": show.tonwunsch.wartet_auf, "rede": bool(werte and werte.rede), "applaus": bool(werte and werte.applaus),
                   "drop": bool(werte and (werte.drop or werte.spannung >= 0.3)), "leise": bool(werte and werte.leise),
                   "staerke": _r(werte.intensitaet if werte else 0.0, 2), "stufe": show.engine.stufe,
                   "look": show.engine.look.name if show.automatik_an else None, "engine": show.engine.zustand_text},

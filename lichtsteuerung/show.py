@@ -45,6 +45,7 @@ from .licht_chat import LichtChat
 from .regie import KiRegie
 from .midi import Midi
 from .zwischenlicht import Zwischenlicht
+from .tonwunsch import TonWunsch
 from .pult import Executor, Pult
 from .profile import Profile, RUHE_PROFIL, strobo_grenzen
 from .pruefung import Pruefer, Vorgaben
@@ -112,6 +113,10 @@ class Show:
             dmx_modul.ART_ERZWUNGEN = art          # von Hand gewählte Enttec-Art (nur dieser Rechner)
         self.update = Aktualisierer(self)
         self.audio = AudioBetrieb()
+        # Tonquelle wählen, Wunsch-Gerät zurückholen und Geräte neu einlesen: nie gleichzeitig
+        self.audio_sperre = threading.RLock()
+        self.audio_notloesung: Optional[dict] = None    # in der Not gewählt, solange das Wunsch-Gerät fehlt
+        self.tonwunsch = TonWunsch(self)
         self.profile = Profile(self.pfade.profile)
         self.profil = RUHE_PROFIL
         self.overrides = Overrides()
@@ -561,49 +566,134 @@ class Show:
                                                  "ton_bezug": dict(self.audio.bezuege)})
 
     def audio_quelle_setzen(self, auftrag: dict, merken: bool = True) -> str:
-        """Tonquelle wählen. Gemerkt wird sie, damit sie nach einem Neustart von selbst wieder da ist."""
-        art = auftrag.get("art", "aus")
-        try:
-            if art != "eingang":
-                self.audio.vorlauf_setzen(0.0)          # Dateien und Testsignal: kein Weg durch die Luft
-            if art == "aus":
+        """Tonquelle wählen. Gemerkt wird sie, damit sie nach einem Neustart von selbst wieder da ist.
+        Fehlt gerade das gemerkte Gerät (zum Beispiel X-USB), ist eine andere Wahl nur die Notlösung: Der Wunsch bleibt,
+        und sobald das Gerät wieder da ist, schaltet die App zurück (siehe tonwunsch.py)."""
+        with self.audio_sperre:
+            art = auftrag.get("art", "aus")
+            wunsch = self.audio_auftrag or {}
+            # Fehlt der Wunsch gerade? Beim Start nicht gefunden – oder er lief und ist weg (Kabel ab, Hub ohne Strom)
+            wartet = self.tonwunsch.wartet_auf or (
+                wunsch.get("name") if wunsch.get("art") == "eingang" and self.audio.weg_seit is not None
+                and getattr(self.audio.quelle, "geraet_name", None) == wunsch.get("name") else None)
+            try:
+                if art != "eingang":
+                    self.audio.vorlauf_setzen(0.0)          # Dateien und Testsignal: kein Weg durch die Luft
+                if art == "aus":
+                    self.audio.stoppen()
+                elif art == "test":
+                    self.audio.starten(quellen.Testsignal(float(auftrag.get("bpm", 120))), "Testsignal")
+                elif art == "test_drop":
+                    self.audio.starten(quellen.Testsignal(128, "drop"), "Testsong mit Drop")
+                elif art == "datei":
+                    name = Path(auftrag["name"]).name     # nie aus dem Ordner hinaus
+                    self.audio.starten(quellen.Datei(self.pfade.audio / name), name)
+                    auftrag = {"art": "datei", "name": name}
+                elif art == "eingang":
+                    kanaele = tuple(int(k) for k in (auftrag.get("kanaele") or (1,)))
+                    rollen = rollen_pruefen(auftrag.get("rollen"))
+                    quelle = quellen.Eingang(auftrag.get("geraet"), kanaele, name=auftrag.get("name"),
+                                             api=auftrag.get("api"), rollen=rollen)
+                    self.audio.vorlauf_setzen(vorlauf_fuer(quelle.geraet_name, self.vorlauf_ms))
+                    self.audio.starten(quelle, f"Eingang: {quelle.geraet_name}")
+                    auftrag = {"art": "eingang", "name": quelle.geraet_name, "api": quelle.api_name,
+                               "kanaele": list(kanaele)}
+                    if rollen:
+                        auftrag["rollen"] = {r: list(k) for r, k in rollen.items()}
+                else:
+                    raise ValueError(f"Unbekannte Audioquelle: {art}")
+            except quellen.AudioFehler as fehler:
+                if not merken and art == "eingang" and auftrag.get("name") and auftrag.get("name") == wunsch.get("name"):
+                    self.tonwunsch.warten(auftrag["name"])     # zum Beispiel nach „Probe ansehen“: weiter suchen
+                raise ValueError(str(fehler)) from fehler
+            if merken:
+                if art != "aus" and wartet and auftrag.get("name") != wartet:
+                    self.tonwunsch.warten(wartet)
+                    self.audio_notloesung = auftrag
+                    logging.warning("Ton: Notlösung „%s“ – „%s“ wird weiter gesucht und kommt automatisch zurück",
+                                    self.audio.name, wartet)
+                else:
+                    self.audio_auftrag = {"art": "aus"} if art == "aus" else auftrag
+                    self.audio_notloesung = None
+                    self.tonwunsch.warten(None)
+                    self._sitzung_speichern()
+            return self.audio.name
+
+    def audio_wunsch_oeffnen(self) -> None:
+        """Das Wunsch-Gerät ist wieder da: Notlösung beenden, Geräteliste neu einlesen, Wunsch öffnen."""
+        with self.audio_sperre:
+            notloesung = self.audio_notloesung
+            self.audio.stoppen()
+            quellen.neu_einlesen()
+            try:
+                self.audio_quelle_setzen(self.audio_auftrag, merken=False)
+            except ValueError:
+                if notloesung:                         # dann wenigstens die Notlösung wieder
+                    try:
+                        self.audio_quelle_setzen(notloesung, merken=False)
+                    except ValueError:
+                        pass
+                raise
+            self.audio_notloesung = None
+            self.tonwunsch.warten(None)
+
+    def audio_geraete_neu_suchen(self) -> list:
+        """Knopf „Geräte neu suchen“: Geräteliste neu einlesen, ohne die App neu zu starten. Läuft ein Eingang, gibt es
+        dabei eine kurze Ton-Pause (PortAudio beendet beim Neu-Einlesen alle offenen Tonströme)."""
+        with self.audio_sperre:
+            laeuft = isinstance(self.audio.quelle, quellen.Eingang)
+            aktuell = (self.audio_notloesung or self.audio_auftrag) if laeuft else None
+            if laeuft:
                 self.audio.stoppen()
-            elif art == "test":
-                self.audio.starten(quellen.Testsignal(float(auftrag.get("bpm", 120))), "Testsignal")
-            elif art == "test_drop":
-                self.audio.starten(quellen.Testsignal(128, "drop"), "Testsong mit Drop")
-            elif art == "datei":
-                name = Path(auftrag["name"]).name     # nie aus dem Ordner hinaus
-                self.audio.starten(quellen.Datei(self.pfade.audio / name), name)
-                auftrag = {"art": "datei", "name": name}
-            elif art == "eingang":
-                kanaele = tuple(int(k) for k in (auftrag.get("kanaele") or (1,)))
-                rollen = rollen_pruefen(auftrag.get("rollen"))
-                quelle = quellen.Eingang(auftrag.get("geraet"), kanaele, name=auftrag.get("name"), api=auftrag.get("api"),
-                                         rollen=rollen)
-                self.audio.vorlauf_setzen(vorlauf_fuer(quelle.geraet_name, self.vorlauf_ms))
-                self.audio.starten(quelle, f"Eingang: {quelle.geraet_name}")
-                auftrag = {"art": "eingang", "name": quelle.geraet_name, "api": quelle.api_name, "kanaele": list(kanaele)}
-                if rollen:
-                    auftrag["rollen"] = {r: list(k) for r, k in rollen.items()}
-            else:
-                raise ValueError(f"Unbekannte Audioquelle: {art}")
-        except quellen.AudioFehler as fehler:
-            raise ValueError(str(fehler)) from fehler
-        if merken:
-            self.audio_auftrag = {"art": "aus"} if art == "aus" else auftrag
+            quellen.neu_einlesen()
+            wunsch = self.audio_auftrag or {}
+            if self.tonwunsch.wartet_auf and quellen.geraet_suchen(self.tonwunsch.wartet_auf, wunsch.get("api")) is not None:
+                try:
+                    self.audio_quelle_setzen(wunsch, merken=False)
+                    self.audio_notloesung = None
+                    self.tonwunsch.warten(None)
+                    logging.info("Ton-Eingang „%s“ nach „Geräte neu suchen“ geöffnet", wunsch.get("name"))
+                    aktuell = None
+                except ValueError as fehler:
+                    self.audio.fehler = str(fehler)
+            if aktuell:
+                try:
+                    self.audio_quelle_setzen(aktuell, merken=False)
+                except ValueError as fehler:
+                    self.audio.fehler = str(fehler)
+            return quellen.eingaenge()
+
+    def audio_wunsch_aufgeben(self) -> None:
+        """„Nicht mehr warten“: Die Notlösung wird das neue gemerkte Gerät."""
+        with self.audio_sperre:
+            if self.audio_notloesung:
+                self.audio_auftrag = self.audio_notloesung
+            self.audio_notloesung = None
+            self.tonwunsch.warten(None)
             self._sitzung_speichern()
-        return self.audio.name
+
+    def audio_stand(self) -> dict:
+        """Für die Oberfläche: Was fehlt, was läuft als Notlösung."""
+        return {"wartet_auf": self.tonwunsch.wartet_auf,
+                "notloesung": bool(self.audio_notloesung) and self.tonwunsch.wartet_auf is not None}
 
     def _audio_wiederherstellen(self) -> None:
-        """Nach dem Start: den zuletzt gewählten Eingang wieder öffnen (DMX bleibt trotzdem aus)."""
+        """Nach dem Start: den zuletzt gewählten Eingang wieder öffnen (DMX bleibt trotzdem aus).
+        Fehlt er, wird er alle 3 s gesucht und geht von selbst auf, sobald er angesteckt ist."""
         auftrag = self.audio_auftrag
         if not auftrag or auftrag.get("art") in (None, "aus"):
             return
         try:
             self.audio_quelle_setzen(auftrag, merken=False)
         except Exception as fehler:
-            self.audio.fehler = f"Der zuletzt gewählte Ton-Eingang ging nicht auf ({fehler}). Auf der Live-Seite neu wählen."
+            if auftrag.get("art") == "eingang" and auftrag.get("name"):
+                self.tonwunsch.warten(auftrag["name"])
+                logging.warning("Ton-Eingang „%s“ beim Start nicht da – wird alle 3 s gesucht", auftrag["name"])
+                self.audio.fehler = (f"„{auftrag['name']}“ fehlt. Anstecken – es geht dann von selbst auf "
+                                     f"(sucht alle 3 s).")
+            else:
+                logging.warning("Ton-Quelle ging beim Start nicht auf: %s", fehler)
+                self.audio.fehler = f"Der zuletzt gewählte Ton-Eingang ging nicht auf ({fehler}). Auf der Live-Seite neu wählen."
 
     def _sitzung_laden(self) -> None:
         """Nach einem Neustart: Letztes Profil und Executor-Belegung kommen zurück. DMX bleibt aus."""
@@ -725,7 +815,7 @@ class Show:
                     "ki_regie": self.regie.status(),
                     "strobo_erlaubt": self.profil["strobo"] != "aus",
                     "hazer_erlaubt": self.profil["hazer"],
-                    "audio": {"quelle": self.audio.name, "fehler": self.audio.fehler,
+                    "audio": {"quelle": self.audio.name, "fehler": self.audio.fehler, **self.audio_stand(),
                               "erkennung": self.audio.beat_erkennung, "beats": self.audio.beat_zaehler,
                               "werte": vars(werte) if werte else None, "gesundheit": self.audio.gesundheit()}}
 
@@ -746,6 +836,7 @@ class Show:
         self._thread = threading.Thread(target=self._schleife, name="Show", daemon=True)
         self._thread.start()
         threading.Thread(target=self._audio_wiederherstellen, name="Ton wieder öffnen", daemon=True).start()
+        self.tonwunsch.starten()
         threading.Thread(target=self.fernbedienung.automatisch_starten, name="Netz-Server", daemon=True).start()
         threading.Thread(target=self._erkennen_schleife, name="Song-Erkennung", daemon=True).start()
 
@@ -763,7 +854,7 @@ class Show:
             self._stopp.set()
             schritte = [("Bild-Takt", lambda: self._thread is not None and self._thread.join(timeout=1.0)),
                         ("DMX aus (Blackout)", self.ausgabe.ausschalten),
-                        ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("KI-Regie", self.regie.stoppen),
+                        ("Ton-Wunsch", self.tonwunsch.stoppen), ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("KI-Regie", self.regie.stoppen),
                         ("Fernbedienung", self.fernbedienung.ausschalten)]
             for name, schritt in schritte:
                 try:

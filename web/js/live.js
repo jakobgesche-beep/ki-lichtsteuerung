@@ -15,6 +15,9 @@ export function liveSeite(wurzel) {
         <section class="fenster"><header>Ton <span id="beat" class="beat"></span></header>
           <div class="inhalt">
             <label>Quelle <select id="quelle"></select></label>
+            <p class="zeile"><button id="neu-suchen" title="Zum Beispiel X-USB erst nach dem Start angesteckt">Geräte neu suchen</button>
+              <span class="leise" id="neu-suchen-text"></span></p>
+            <div class="meldung gelb" id="ton-wunsch" hidden></div>
             <p class="zeile"><button id="kanaele-oeffnen">Kanäle vom X32 …</button>
               <span class="leise" id="kanaele-text"></span></p>
             <input id="datei" type="file" accept="audio/*" hidden>
@@ -56,7 +59,8 @@ export function liveSeite(wurzel) {
     if (art === "neu") return feld("datei").click();
     const auftrag = { art };
     if (art === "datei") auftrag.name = wert;
-    if (art === "eingang") auftrag.geraet = Number(wert);
+    // Mit Namen: Die Nummern können sich ändern, wenn die Geräteliste neu eingelesen wird
+    if (art === "eingang") { auftrag.geraet = Number(wert); auftrag.name = feld("quelle").selectedOptions[0]?.dataset.name || undefined; }
     try { await senden("/audio/quelle", auftrag); } catch { feld("quelle").value = "aus"; }
   }
 
@@ -111,6 +115,19 @@ export function liveSeite(wurzel) {
       if (laeuft && feld("quelle").value !== laeuft) feld("quelle").value = laeuft;
     }
     feld("ton").textContent = ton.fehler ?? (werte ? `${Math.round(werte.tempo_bpm)} BPM · ${ton.quelle}` : "Kein Ton");
+    // Wunsch-Gerät fehlt (zum Beispiel X-USB): sagen, dass es gesucht wird – und ob gerade eine Notlösung läuft
+    const wunschText = !ton.wartet_auf ? ""
+      : ton.notloesung ? `Notlösung läuft (${ton.quelle}). „${ton.wartet_auf}“ wird alle 3 s gesucht und kommt von selbst zurück.`
+      : `„${ton.wartet_auf}“ fehlt – anstecken, es geht von selbst auf (sucht alle 3 s).`;
+    if (feld("ton-wunsch").dataset.text !== wunschText) {
+      feld("ton-wunsch").dataset.text = wunschText;
+      feld("ton-wunsch").hidden = !wunschText;
+      feld("ton-wunsch").innerHTML = wunschText ? `${t(wunschText)}${ton.notloesung ? ' <button id="wunsch-aufgeben">Nicht mehr warten</button>' : ""}` : "";
+      const knopf = feld("ton-wunsch").querySelector("#wunsch-aufgeben");
+      if (knopf) knopf.onclick = async () => {
+        if (confirm(`Nicht mehr auf „${ton.wartet_auf}“ warten? Dann bleibt „${ton.quelle}“ der gemerkte Eingang.`)) await senden("/audio/wunsch_aufgeben");
+      };
+    }
     feld("m-bass").style.width = `${(werte?.bass ?? 0) * 100}%`;
     feld("m-energie").style.width = `${(werte?.energie ?? 0) * 100}%`;
     if (ton.beats !== letzterBeat) {
@@ -131,6 +148,16 @@ export function liveSeite(wurzel) {
   });
   feld("automatik").onchange = () => senden("/automatik", { an: feld("automatik").checked });
   feld("quelle").onchange = quelleWaehlen;
+  feld("neu-suchen").onclick = async () => {
+    feld("neu-suchen").disabled = true;
+    feld("neu-suchen-text").textContent = "sucht …";
+    try {
+      const antwort = await senden("/audio/neu_suchen");
+      await quellenLaden();
+      feld("neu-suchen-text").textContent = `${antwort.eingaenge.length} Eingänge gefunden`;
+    } catch { feld("neu-suchen-text").textContent = ""; }
+    feld("neu-suchen").disabled = false;
+  };
   feld("kanaele-oeffnen").onclick = kanalFinder;
 
   // Kanal-Finder: Pegel aller USB-Kanäle vom X32, jedem Kanal eine Rolle geben (Summe, Bassdrum, Snare, Gesang …)
@@ -187,7 +214,8 @@ export function liveSeite(wurzel) {
         const vorlauf = dialog.querySelector("#vorlauf").value;
         try {
           await senden("/audio/vorlauf", { ms: vorlauf === "" ? null : Number(vorlauf) });
-          await senden("/audio/quelle", { art: "eingang", geraet: Number(wahl.split(":")[1]), kanaele: summe.length ? summe : [1], rollen });
+          await senden("/audio/quelle", { art: "eingang", geraet: Number(wahl.split(":")[1]), name: feld("quelle").selectedOptions[0]?.dataset.name || undefined,
+            kanaele: summe.length ? summe : [1], rollen });
           feld("kanaele-text").textContent = `Summe: ${summe.join("+") || "1"}${Object.keys(rollen).length ? " · " + Object.entries(rollen).map(([r, k]) => `${stand.rollen_namen[r]} ${k.join("+")}`).join(", ") : ""}`;
         } catch {}
       }

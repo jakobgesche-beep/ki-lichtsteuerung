@@ -111,9 +111,9 @@ function kopfleiste(wechseln) {
       if (m.beats !== letzterBeat) { letzterBeat = m.beats; beat.classList.remove("blitz"); void beat.offsetWidth; beat.classList.add("blitz"); }
       if (m.eins !== letzteEins) { letzteEins = m.eins; eins.classList.remove("blitz"); void eins.offsetWidth; eins.classList.add("blitz"); }
       [...stufe.children].forEach((i, n) => i.classList.toggle("an", (m.stufe ?? 0) > n));
-      const text = m.ton === "weg" ? "TON WEG" : m.ton === "aus" ? "kein Ton" : m.rede ? "REDE" : m.applaus ? "APPLAUS" : m.drop ? "DROP" : m.leise ? "leise" : (m.look || "");
+      const text = m.fehlt ? `${m.fehlt.toUpperCase()} FEHLT` : m.ton === "weg" ? "TON WEG" : m.ton === "aus" ? "kein Ton" : m.rede ? "REDE" : m.applaus ? "APPLAUS" : m.drop ? "DROP" : m.leise ? "leise" : (m.look || "");
       lage.textContent = text;
-      lage.className = `lage ${m.ton === "weg" ? "rot" : m.rede || m.applaus ? "gelb" : m.drop ? "rot" : ""}`;
+      lage.className = `lage ${m.ton === "weg" || m.fehlt ? "rot" : m.rede || m.applaus ? "gelb" : m.drop ? "rot" : ""}`;
     }
     if (teile.includes("show")) for (const b of modus.children) b.classList.toggle("an", (b.dataset.modus === "automatik") === Boolean(s.z.show?.automatik));
     if (teile.includes("gesang")) {

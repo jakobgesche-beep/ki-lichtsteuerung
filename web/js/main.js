@@ -16,6 +16,7 @@ import { ipadSeite } from "./ipad.js";
 import { tastenLeiste } from "./tasten.js";
 import { befehlszeile } from "./befehl.js";
 import { abonnieren } from "./verbindung.js";
+import { t } from "./api.js";
 
 const views = [
   ["Show", showSeite],
@@ -80,6 +81,7 @@ abonnieren((live) => {
   const inhalt_ = `
     ${live.dmx_ein && !live.dmx?.verbunden ? `<span class="chip warn" title="${live.dmx?.fehler ?? ""}">DMX: Enttec weg, sucht …</span>`
       : `<span class="chip ${live.dmx_ein ? "an" : ""}">DMX ${live.dmx_ein ? "an" : "aus"}</span>`}
+    ${live.audio.wartet_auf ? `<span class="chip warn" title="Wird alle 3 s gesucht und geht von selbst auf">Ton: ${t(live.audio.wartet_auf)} fehlt</span>` : ""}
     <span class="chip">${bpm}</span>
     <span class="chip">${live.automatik ? "Automatik" : "Automatik aus"}</span>
     <span class="chip ${live.pult.blind ? "warn" : ""}">${live.pult.blind ? "Blind" : "Programmer live"}</span>
