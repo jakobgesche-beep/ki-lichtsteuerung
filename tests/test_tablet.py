@@ -194,6 +194,24 @@ def test_stand_fader_tasten_und_verbotenes(show):
         assert _bis(ws, lambda n: n.get("typ") == "pong")["t"] == 123
 
 
+def test_programmer_werte_kommen_sofort_am_ipad_an(show):
+    """Der Programmer ändert seine Werte an Ort und Stelle. Das iPad muss das sofort sehen, nicht erst beim
+    vollen Stand nach 5 s (Fehler bis 3.0: Vergleich mit demselben Objekt)."""
+    token = _koppeln(show)
+    client = TestClient(show.fernbedienung.app)
+    geraet = show.patch.geraete[0]["id"]
+    with client.websocket_connect("/pult/ws") as ws:
+        ws.send_json({"typ": "hallo", "token": token, "protokoll": 1})
+        _bis(ws, lambda n: n.get("typ") == "zustand" and n.get("voll"))
+        for wert in (0.3, 0.6):
+            with show.sperre:
+                show.pult.programmer.setzen([geraet], {"helligkeit": wert})
+            beginn = time.monotonic()
+            neu = _bis(ws, lambda n: n.get("typ") == "zustand"
+                       and (n.get("prog") or {}).get("werte", {}).get(geraet, {}).get("helligkeit") == wert)
+            assert not neu["voll"] and time.monotonic() - beginn < 2.0
+
+
 def test_flash_wird_beim_abbruch_losgelassen(show):
     token = _koppeln(show)
     show.pult.zuweisen(5, "sequenz", "Wild")

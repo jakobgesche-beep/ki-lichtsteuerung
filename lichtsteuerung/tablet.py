@@ -20,6 +20,7 @@ Befehle laufen der Reihe nach in einem eigenen Faden, damit die Verbindung nie a
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import socket
@@ -98,7 +99,10 @@ def stand(show, mit_buehne: bool) -> dict:
                    "haupt_index": haupt.index, "tempo_faktor": _r(pult.effekte.faktor if pult.effekte else 1.0, 2),
                    "oops": len(pult.oops)},
         "ov": dict(vars(show.overrides)),
-        "prog": {"auswahl": list(pult.auswahl), "werte": pult.programmer.werte, "effekte": pult.programmer.effekte,
+        # Kopien: Der Programmer ändert seine Werte an Ort und Stelle. Ohne Kopie sähe der Vergleich mit dem
+        # letzten Stand keinen Unterschied, und das iPad bekäme neue Werte erst beim vollen Stand (bis 5 s).
+        "prog": {"auswahl": list(pult.auswahl), "werte": copy.deepcopy(pult.programmer.werte),
+                 "effekte": copy.deepcopy(pult.programmer.effekte),
                  "blind": pult.programmer.blind, "highlight": pult.highlight},
         "musik": {"bpm": _r(show._musik_bpm(), 1), "beats": show.audio.beat_zaehler, "eins": show.audio.eins_zaehler,
                   "ton": "ok" if frisch else ("gehalten" if werte is not None else ("aus" if show.audio.name == "aus" else "weg")),
