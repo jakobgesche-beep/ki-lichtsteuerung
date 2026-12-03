@@ -52,6 +52,7 @@ function executorSpalte(nr) {
     const leer = !neu || !neu.art;
     spalte.classList.toggle("leer", leer);
     spalte.classList.toggle("laeuft", Boolean(neu?.laeuft) && !leer);
+    spalte.classList.toggle("wartet", Boolean(neu?.wartet) && !leer);
     spalte.classList.toggle("flash", Boolean(neu?.flash));
     spalte.classList.toggle("fader-null", !leer && neu.laeuft && neu.fader <= 0.02);
     spalte.style.setProperty("--exec-farbe", neu?.farbe || ART_FARBE[neu?.art] || "#3a3d42");

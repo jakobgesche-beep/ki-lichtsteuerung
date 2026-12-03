@@ -295,7 +295,8 @@ def exec_einstellungen(show, d, sitzung):
     zeit = d.get("aus_zeit_s")
     with show.sperre:
         show.pult.einstellungen_setzen(_nr(d), d.get("mischung") or None,
-                                       float(zeit) if isinstance(zeit, (int, float)) else None)
+                                       float(zeit) if isinstance(zeit, (int, float)) else None,
+                                       d.get("go_auf_eins") if isinstance(d.get("go_auf_eins"), bool) else None)
 
 
 # --- Show: Looks, Farben, Halten, Tempo, Songs, Automatik ---------------------------------

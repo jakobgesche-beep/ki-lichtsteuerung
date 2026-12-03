@@ -87,6 +87,8 @@ button { font: inherit; color: inherit; }
 .exec-nr { position: absolute; top: 2px; left: 6px; font-size: 0.75em; color: var(--leise); font-weight: 700; }
 .exec-led { position: absolute; top: 4px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: #2a2c30; }
 .exec.laeuft .exec-led { background: var(--gruen); box-shadow: 0 0 6px var(--gruen); }
+.exec.wartet .exec-led { background: var(--auswahl); animation: wartetBlinkt 0.5s steps(2) infinite; }
+@keyframes wartetBlinkt { 50% { opacity: 0.3; } }
 .exec-name { font-weight: 700; font-size: 0.92em; line-height: 1.15; max-height: 2.3em; overflow: hidden; word-break: break-word; }
 .exec-cue { font-size: 0.78em; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .exec-blende { height: 3px; background: #2a2c30; margin-top: 4px; border-radius: 2px; overflow: hidden; } .exec-blende i { display: block; height: 100%; background: var(--gruen); }

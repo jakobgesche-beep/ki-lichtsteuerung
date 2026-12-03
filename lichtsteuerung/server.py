@@ -776,7 +776,8 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     def executor_einstellungen(nummer: int, auftrag: dict = Body(default={})):
         """Fader-Funktion {"mischung": "master"|"ueberblenden"} und {"aus_zeit_s": 2}."""
         with show.sperre:
-            show.pult.einstellungen_setzen(nummer, auftrag.get("mischung"), auftrag.get("aus_zeit_s"))
+            show.pult.einstellungen_setzen(nummer, auftrag.get("mischung"), auftrag.get("aus_zeit_s"),
+                                           auftrag.get("go_auf_eins") if isinstance(auftrag.get("go_auf_eins"), bool) else None)
         return show.pult.status()
 
     @app.post("/api/executor/{nummer}/taste")

@@ -146,19 +146,19 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
   function streifen(e, pult) {
     const element = reihe.querySelector(`[data-ex="${e.nummer}"]`);
     if (!element) return;
-    const sig = JSON.stringify([e.art, e.name, e.index, e.anzahl, e.cue, e.cue_nr, e.naechster, e.naechster_nr, e.flash, e.stumm, e.song,
+    const sig = JSON.stringify([e.art, e.name, e.index, e.anzahl, e.cue, e.cue_nr, e.naechster, e.naechster_nr, e.wartet, e.wartet_nr, e.flash, e.stumm, e.song,
       e.faktor, e.laeuft, pult.haupt === e.nummer]);
     if (element.dataset.sig !== sig) {
       element.dataset.sig = sig;
       const laeuft = e.art === "automatik" ? e.laeuft : e.index >= 0;
-      element.className = `ex ${e.art ? "art-" + e.art : "frei"} ${laeuft ? "laeuft" : ""} ${pult.haupt === e.nummer ? "haupt" : ""} ${e.stumm ? "stumm" : ""}`;
+      element.className = `ex ${e.art ? "art-" + e.art : "frei"} ${laeuft ? "laeuft" : ""} ${pult.haupt === e.nummer ? "haupt" : ""} ${e.stumm ? "stumm" : ""} ${e.wartet ? "wartet" : ""}`;
       element.querySelector(".ex-name").textContent = e.name || "frei";
       element.querySelector(".ex-art").textContent = ART_KURZ[e.art] ?? "";
       let cue = "";
       let next = "";
       if (e.art === "sequenz") {
         cue = e.index >= 0 ? `${e.cue_nr ?? e.index + 1} ${e.cue ?? ""}` : `aus · ${e.anzahl} Cues`;
-        next = e.naechster ? `▸ ${e.naechster_nr ?? ""} ${e.naechster}` : "";
+        next = e.wartet ? `wartet auf die Eins ▸ ${e.wartet_nr}` : e.naechster ? `▸ ${e.naechster_nr ?? ""} ${e.naechster}` : "";
       } else if (e.art === "gruppe") {
         cue = e.stumm ? "Gruppe aus" : "Helligkeit";
       } else if (e.art === "tempo") {

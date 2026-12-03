@@ -112,6 +112,8 @@ def pruefe_cue(cue: dict, patch, positionen: dict) -> list:
         wert = cue.get(feld)
         if wert is not None and not (isinstance(wert, (int, float)) and 0 <= wert <= 600):
             fehler.append(f"{feld} muss zwischen 0 und 600 s liegen.")
+    if "eins" in cue and not isinstance(cue["eins"], bool):
+        fehler.append("eins ist true oder false.")
     if "ausloeser" in cue and cue["ausloeser"] not in AUSLOESER:
         fehler.append("Auslöser ist go, folgen oder zeit.")
     if "nr" in cue and not ist_nr(cue["nr"]):
@@ -349,6 +351,7 @@ MISCHUNGEN = {"master": "Master (Helligkeit)", "ueberblenden": "Überblenden (al
 STANDARD_MISCHUNG = "master"
 AUS_ZEIT_S = 1.0                # so lange blendet ein Executor beim Aus weg
 AUS_ZEIT_MAX_S = 60.0
+EINS_MAX_S = 4.0                # „Go auf die Eins“: länger als einen langsamen Takt wartet Go nie
 # Eigene Presets (wie bei grandMA): gespeicherte Werte einer Feature-Art, zum Beispiel "Lieblingsblau"
 PRESET_ARTEN = {"dimmer": ("helligkeit",), "position": ("position", "punkt", "pan", "tilt"), "farbe": ("farbe",),
                 "gobo": ("gobo", "gobo_drehung"), "strahl": ("strobo_hz",)}
@@ -406,6 +409,8 @@ class Executor:
         self.stumm = False            # Gruppen-Master: Gruppe aus
         self.tasten: Optional[dict] = None   # eigene Tastenbelegung {"oben": "go", …}, None = Standard
         self.farbe: Optional[str] = None     # eigene Farbe des Executors (wie am Pult), None = nach Art
+        self.go_auf_eins = False      # Go wartet auf die nächste Eins im Takt
+        self.vorgemerkt: Optional[dict] = None   # Go wartet gerade: {"index", "takt", "seit"}
 
     @property
     def aktiv(self) -> bool:
@@ -415,9 +420,9 @@ class Executor:
         self.sequenz, self.index, self.vorher, self.zuletzt, self.aus_seit = sequenz, -1, {}, {}, None
         self.art = "sequenz" if sequenz else None
         self.gruppe, self.label, self.zeitcode, self.stumm = None, None, False, False
-        self.flash_seit, self.flash_startete, self.sofort = None, False, False
+        self.flash_seit, self.flash_startete, self.sofort, self.vorgemerkt = None, False, False, None
         if sequenz is None:
-            self.tasten, self.farbe = None, None
+            self.tasten, self.farbe, self.go_auf_eins = None, None, False
             self.mischung, self.aus_zeit_s = self.standard_mischung, AUS_ZEIT_S
 
     def belegen_gruppe(self, gruppe: str) -> None:
@@ -451,6 +456,8 @@ class Executor:
             eintrag["mischung"] = self.mischung
             if self.aus_zeit_s != AUS_ZEIT_S:
                 eintrag["aus_zeit_s"] = self.aus_zeit_s
+            if self.go_auf_eins:
+                eintrag["go_auf_eins"] = True
         return eintrag
 
     def wirksam(self) -> float:
@@ -473,8 +480,10 @@ class Executor:
         verzoegerung = (self.sequenz["cues"][index].get("verzoegerung_s") or 0.0) if self.sequenz else 0.0
         self.vorher = dict(self.zuletzt)
         self.index, self.start, self.aus_seit, self.sofort = index, jetzt + verzoegerung, None, False
+        self.vorgemerkt = None
 
     def aus(self, jetzt: float) -> None:
+        self.vorgemerkt = None
         if self.index >= 0:
             self.vorher = dict(self.zuletzt)
             self.index, self.start, self.aus_seit, self.sofort = -1, jetzt, jetzt, False
@@ -482,6 +491,12 @@ class Executor:
     def sofort_aus(self) -> None:
         """Ohne Ausblenden aus, zum Beispiel beim Loslassen von Flash."""
         self.index, self.aus_seit, self.vorher, self.zuletzt, self.sofort = -1, None, {}, {}, False
+        self.vorgemerkt = None
+
+    def naechster_index(self) -> Optional[int]:
+        if not self.sequenz or not self.sequenz["cues"]:
+            return None
+        return self.index + 1 if self.index + 1 < len(self.sequenz["cues"]) else 0
 
     def cue(self) -> Optional[dict]:
         return self.sequenz["cues"][self.index] if self.sequenz and self.index >= 0 else None
@@ -573,6 +588,7 @@ class Pult:
                 zeit = eintrag.get("aus_zeit_s")
                 executor.aus_zeit_s = (float(zeit) if isinstance(zeit, (int, float)) and 0 <= zeit <= AUS_ZEIT_MAX_S
                                        else AUS_ZEIT_S)
+                executor.go_auf_eins = eintrag.get("go_auf_eins") is True
             if isinstance(eintrag.get("fader"), (int, float)):
                 executor.fader = max(0.0, min(1.0, float(eintrag["fader"])))
         self._tempo_anwenden()
@@ -656,8 +672,37 @@ class Pult:
             song.teil_vor() if schritt > 0 else song.teil_zurueck()
             self.nach_oben(executor, jetzt, umschalten=False)
             return
+        if schritt < 0:
+            executor.vorgemerkt = None                       # Go− hebt ein wartendes Go auf
+        elif executor.vorgemerkt is not None:
+            self._vorgemerkt_ausloesen(executor, jetzt)     # zweites Go: nicht warten, sofort
+            return
+        ziel = executor.naechster_index()
+        if (schritt > 0 and ziel is not None and self.effekte is not None and not executor.zeitcode
+                and (executor.go_auf_eins or executor.sequenz["cues"][ziel].get("eins"))):
+            executor.vorgemerkt = {"index": ziel, "takt": self._takt_nr(), "seit": jetzt}
+            return
         if executor.go(jetzt, schritt):
             self.nach_oben(executor, jetzt, umschalten=False)
+
+    def _takt_nr(self) -> int:
+        """Der wievielte Takt der Effekt-Uhr (Vielfache von 4 Beats liegen auf der Eins)."""
+        return int(self.effekte.musik_beats // 4) if self.effekte is not None else 0
+
+    def _vorgemerkt_ausloesen(self, executor: Executor, jetzt: float) -> None:
+        index = executor.vorgemerkt["index"]
+        if executor.sequenz and 0 <= index < len(executor.sequenz["cues"]):
+            executor.gehe_zu(index, jetzt)
+            self.nach_oben(executor, jetzt, umschalten=False)
+        executor.vorgemerkt = None
+
+    def _vorgemerkte(self, jetzt: float) -> None:
+        """Go auf die Eins: Ist ein neuer Takt angefangen, startet der Cue (spätestens nach EINS_MAX_S)."""
+        takt = self._takt_nr()
+        for executor in self.executoren:
+            v = executor.vorgemerkt
+            if v is not None and (takt > v["takt"] or jetzt - v["seit"] >= EINS_MAX_S):
+                self._vorgemerkt_ausloesen(executor, jetzt)
 
     def _fader_hoch(self, executor: Executor, nummer: int, jetzt: float) -> None:
         """Fader stand unten: Go würde unsichtbar starten. Wie ein Motorfader: hochfahren und Bescheid sagen."""
@@ -825,8 +870,8 @@ class Pult:
         self.belegung_speichern()
 
     def einstellungen_setzen(self, nummer: int, mischung: Optional[str] = None,
-                             aus_zeit_s: Optional[float] = None) -> None:
-        """Fader-Funktion (Master/Überblenden) und Aus-Zeit eines Sequenz-Executors."""
+                             aus_zeit_s: Optional[float] = None, go_auf_eins: Optional[bool] = None) -> None:
+        """Fader-Funktion (Master/Überblenden), Aus-Zeit und „Go auf die Eins“ eines Sequenz-Executors."""
         executor = self.executor(nummer)
         if executor.art != "sequenz":
             raise ValueError(f"Auf Fader {nummer} liegt keine Sequenz.")
@@ -840,6 +885,10 @@ class Pult:
             executor.mischung = mischung
         if aus_zeit_s is not None:
             executor.aus_zeit_s = round(float(aus_zeit_s), 2)
+        if go_auf_eins is not None:
+            executor.go_auf_eins = bool(go_auf_eins)
+            if not executor.go_auf_eins:
+                executor.vorgemerkt = None
         self.belegung_speichern()
 
     def taste(self, nummer: int, taste: str, jetzt: float, an: bool = True, erwartet: Optional[bool] = None) -> None:
@@ -962,6 +1011,11 @@ class Pult:
                     cue.pop(feld, None)
                 else:
                     cue[feld] = round(max(0.0, min(600.0, float(wert))), 2)
+        if "eins" in felder:
+            if felder["eins"]:
+                cue["eins"] = True
+            else:
+                cue.pop("eins", None)
         if "ausloeser" in felder:
             art = felder["ausloeser"] or "go"
             if art not in AUSLOESER:
@@ -1252,6 +1306,7 @@ class Pult:
         dauer = 0.0 if self.letzte_zeit is None else max(0.0, jetzt - self.letzte_zeit)
         self.letzte_zeit = jetzt
         self.effekte.takt(dauer, musik_bpm, beat, eins, takt_stelle)
+        self._vorgemerkte(jetzt)
         self.meldungen = []
         for executor in self.executoren + [self.automatik_platz]:
             if executor.flash_seit is not None and jetzt - executor.flash_seit > FLASH_MAX_S:
@@ -1429,7 +1484,11 @@ class Pult:
                            else executor.wirksam() > FADER_NULL if executor.art == "automatik"
                            else executor.index >= 0),
                 "tasten": self.tasten_fuer(executor), "farbe": executor.farbe,
-                "mischung": executor.mischung, "aus_zeit_s": executor.aus_zeit_s}
+                "mischung": executor.mischung, "aus_zeit_s": executor.aus_zeit_s,
+                "go_auf_eins": executor.go_auf_eins, "wartet": executor.vorgemerkt is not None}
+        if executor.vorgemerkt is not None and executor.sequenz:
+            stelle = executor.vorgemerkt["index"]
+            info["wartet_nr"] = nr_text(executor.sequenz["cues"][stelle].get("nr", stelle + 1))
         if 0 <= executor.index < len(cues):
             info["cue"] = cues[executor.index]["name"]
             info["cue_nr"] = nr_text(cues[executor.index].get("nr", executor.index + 1))

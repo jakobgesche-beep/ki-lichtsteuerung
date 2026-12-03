@@ -459,6 +459,46 @@ def test_alter_folgen_eintrag_gilt_weiter_und_wird_ersetzt(show):
     with pytest.raises(ValueError):
         show.pult.cue_aendern("Show", 2, {"ausloeser": "quatsch"})
 
+
+def test_go_auf_die_eins(show):
+    """Go etwas zu früh gedrückt: Der Cue startet genau auf der nächsten Eins (120 BPM: alle 2 s ein Takt)."""
+    sequenz_anlegen(show, [cue("A", [{"geraet": "par-1", "helligkeit": 1}]), cue("B", [{"geraet": "par-1", "helligkeit": 0.5}])])
+    show.pult.einstellungen_setzen(1, go_auf_eins=True)
+    show.baue_bild(0.0)
+    show.baue_bild(0.5)
+    show.pult.go(1, 0.5)
+    assert show.pult.executor(1).index == -1 and show.pult.executor_info(show.pult.executor(1))["wartet"]
+    assert show.pult.executor_info(show.pult.executor(1))["wartet_nr"] == "1"
+    assert show.baue_bild(1.9)[DIMMER] == 0                     # noch im ersten Takt
+    assert show.baue_bild(2.05)[DIMMER] == 255                  # neue Eins: Cue 1 läuft
+    show.pult.go(1, 2.5)
+    show.pult.go(1, 2.6)                                        # zweites Go: sofort
+    assert show.pult.executor(1).index == 1 and not show.pult.executor(1).vorgemerkt
+    show.pult.go(1, 2.7)
+    show.pult.go(1, 2.8, -1)                                    # Go− hebt das wartende Go auf
+    assert show.pult.executor(1).vorgemerkt is None
+    show.pult.go(1, 2.9)
+    show.pult.aus(1, 3.0)                                       # Aus auch
+    show.baue_bild(4.5)
+    assert show.pult.executor(1).index == -1
+    neu = Show(show.pfade)                                      # Einstellung bleibt nach dem Neustart
+    assert neu.pult.executor(1).go_auf_eins
+
+
+def test_go_auf_die_eins_pro_cue_und_hoechstens_ein_takt(show):
+    sequenz_anlegen(show, [cue("A", [{"geraet": "par-1", "helligkeit": 1}]),
+                           dict(cue("Drop", [{"geraet": "par-1", "helligkeit": 0.5}]), eins=True)])
+    show.baue_bild(0.0)
+    show.pult.go(1, 0.0)
+    assert show.pult.executor(1).index == 0                     # Cue A ohne „Eins“: sofort
+    show.pult.go(1, 0.1)
+    assert show.pult.executor(1).index == 0 and show.pult.executor(1).vorgemerkt
+    show.pult.effekte.musik_beats = -1e9                        # Takt stimmt nicht mehr: spätestens nach 4 s
+    show.pult._vorgemerkte(4.2)
+    assert show.pult.executor(1).index == 1
+    sequenz = show.pult.cue_aendern("Show", 2, {"eins": False})
+    assert "eins" not in sequenz["cues"][1]
+
 # --- Automatik-Fader ---------------------------------------------------------------
 
 def test_automatik_fader_startet_bei_0(pfade):
