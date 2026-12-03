@@ -352,11 +352,28 @@ def test_executor_einstellungen_ueber_den_mac(show, pfade):
     assert client.post("/api/executor/4/einstellungen", json={"mischung": "master"}).status_code == 400
     neu = Show(pfade)                         # bleibt nach dem Neustart
     assert neu.pult.executor(3).mischung == "master" and neu.pult.executor(3).aus_zeit_s == 2.5
-    show.pult.rueckgaengig()                  # Oops nimmt die Farbe zurück, dann die Tasten, dann die Einstellung
-    show.pult.rueckgaengig()
-    show.pult.rueckgaengig()
-    assert show.pult.executor(3).mischung == show.pult.executor(3).standard_mischung
+    show.pult.einstellungen_setzen(3, "ueberblenden")
+    show.pult.rueckgaengig()                  # Oops nimmt die Einstellung zurück
+    assert show.pult.executor(3).mischung == "master"
 
+
+
+def test_alte_belegung_wird_master_songs_blenden_ueber(show, pfade):
+    """Umwandlung beim Laden (nur im Speicher): Fader ohne Fader-Funktion werden Master, Songs (mit Zeitcode)
+    blenden weiter über wie bisher. Die Datei bleibt beim Laden unverändert (Sicherung läuft parallel)."""
+    from lichtsteuerung import daten
+    show.pult.sequenz_speichern({"name": "Szene", "cues": [cue("a", [{"geraet": "par-1", "helligkeit": 1}])]})
+    show.pult.sequenz_speichern({"name": "Hh", "zeitcode": [0.0], "cues": [cue("a", [{"geraet": "par-1", "helligkeit": 1}])]})
+    alt = {"executoren": [{"art": "sequenz", "sequenz": "Hh", "fader": 0.0},
+                          {"art": "sequenz", "sequenz": "Szene", "fader": 1.0}], "grand": 0.0}
+    daten.schreibe_json(pfade.executoren, alt)
+    neu = Show(pfade)
+    assert neu.pult.executor(1).mischung == "ueberblenden" and neu.pult.executor(2).mischung == "master"
+    assert daten.lese_json(pfade.executoren, {}) == alt
+    neu.pult.zuweisen(3, "sequenz", "Hh")     # Song neu auf einen Fader: überblenden
+    neu.pult.zuweisen(4, "sequenz", "Szene")  # Szene: Master
+    assert neu.pult.executor(3).mischung == "ueberblenden" and neu.pult.executor(4).mischung == "master"
+    assert daten.lese_json(pfade.executoren, {})["executoren"][1]["mischung"] == "master"
 
 # --- Automatik-Fader ---------------------------------------------------------------
 

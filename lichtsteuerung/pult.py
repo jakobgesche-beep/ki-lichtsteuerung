@@ -317,7 +317,7 @@ AUTOMATIK_NUMMER = 98           # der Automatik-Fader, wenn er auf keiner Seite 
 #                 vom zuletzt gestarteten Executor (LTP), mit der Cue-Zeit.
 #   ueberblenden  Fader blendet alles gegen das darunter über (bis 2.6: die einzige Art).
 MISCHUNGEN = {"master": "Master (Helligkeit)", "ueberblenden": "Überblenden (alles)"}
-STANDARD_MISCHUNG = "ueberblenden"
+STANDARD_MISCHUNG = "master"
 AUS_ZEIT_S = 1.0                # so lange blendet ein Executor beim Aus weg
 AUS_ZEIT_MAX_S = 60.0
 # Eigene Presets (wie bei grandMA): gespeicherte Werte einer Feature-Art, zum Beispiel "Lieblingsblau"
