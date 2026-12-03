@@ -88,6 +88,29 @@ export function pultSeite(wurzel) {
       </div>
       <div class="pp-tasten" id="tasten"></div>
       <div class="pp-fader" id="fader"></div>
+      <section class="pp-hilfe" id="hilfe" hidden>
+        <header><b>So baut man einen Cue</b><button class="klein" data-hilfe-zu>Schließen</button></header>
+        <ol class="hilfe-schritte">
+          <li><b>1 Gruppe</b><span>oben antippen (⇧ = dazu)</span></li>
+          <li><b>2 Wert</b><span>Dimmer, Farbe, Position – oder Drehregler ziehen</span></li>
+          <li><b>3 Store</b><span>Taste Store oder R</span></li>
+          <li><b>4 Fader</b><span>Fader-Kopf antippen (leer = neue Sequenz)</span></li>
+          <li><b>5 Go</b><span>Go+ am Fader oder Leertaste</span></li>
+        </ol>
+        <p>Danach erscheint unten eine Leiste: Name und Zeit eintippen. Der Programmer ist wieder leer.
+          Noch ein Cue? Wieder 1 bis 4 – er kommt hinten dran. Fertig? Die Cue-Liste zeigt alles, „Bearbeiten“ ändert Nummer, Zeit, Verzögerung, Auslöser.</p>
+        <div class="hilfe-spalten">
+          <div><b>Tasten</b>
+            <p>R Store · U Update · A Assign · X Delete · N Label · E Edit<br>Z Oops (⌘Z) · C Clear · H Highlight · V Blind<br>
+              Leertaste / → Go · ← Go− · Esc bricht ab<br><span class="leise">Not-Tasten immer: B Blackout · W Warmweiß · P Pause · S Strobo aus</span></p></div>
+          <div><b>Befehlszeile</b> <span class="leise">(Ziffer oder Enter springt hinein)</span>
+            <p><code>Gruppe Spots auf 80 Farbe Rot</code><br><code>Store Exec 5 Cue 2.5 Fade 3</code><br>
+              <code>At +10</code> · <code>Copy Cue 3 At 5</code> · <code>Goto Cue 2</code></p></div>
+          <div><b>Gut zu wissen</b>
+            <p>Rechtsklick auf einen Fader-Kopf: Name, Farbe, Fader-Funktion, Tasten.<br>
+              Reiter „Werte“: woher jeder Wert kommt.<br>Clear blinkt rot: Der Programmer liegt über allem.</p></div>
+        </div>
+      </section>
     </div>`;
 
   const feld = (id) => wurzel.querySelector("#" + id);
@@ -123,6 +146,7 @@ export function pultSeite(wurzel) {
     + `<span class="pp-modus" id="modus-text"></span>
       <label class="schalter klein pp-schalter" title="Nach Store ist der Programmer wieder leer (wie am grandMA)">
         <input type="checkbox" id="store-leeren"> Clear nach Store</label>
+      <button class="pp-hilfe-knopf" data-hilfe title="Kurze Anleitung: so baut man einen Cue">?</button>
       <div class="pp-leiste" id="leiste" hidden></div>`;
 
   // --- Leiste unter den Tasten: nach Store Name/Zeit, Store-Frage, Label. Blockiert nichts. ---------------
@@ -713,6 +737,8 @@ export function pultSeite(wurzel) {
       }
       if (d.effektWeg !== undefined) return pultAnnehmen(await api("/programmer/effekt/" + d.effektWeg, { method: "DELETE" }));
       if (d.sheetArt) return sheetArtSetzen(d.sheetArt);
+      if (d.hilfe !== undefined) return hilfeZeigen(feld("hilfe").hidden);
+      if (d.hilfeZu !== undefined) return hilfeZeigen(false);
       if (d.sheetBearbeiten !== undefined) { sheetBearbeiten = true; sheetStand = ""; return sheetZeigen(); }
       if (d.sheetFertig !== undefined) { sheetBearbeiten = false; sheetStand = ""; return sheetZeigen(); }
       const sequenzName = sheetDaten?.name;
@@ -819,7 +845,23 @@ export function pultSeite(wurzel) {
   });
 
   // Tastatur: Esc bricht eine wartende Taste ab. Kürzel wie auf den Tasten (R Store, U Update, C Clear, Z Oops …)
+  // Die Hilfe-Karte kommt einmal von selbst (gemerkt im Programm, nicht im Browser: Die Mac-App vergisst den
+  // Browser-Speicher bei jedem Start). Danach nur über „?“.
+  let hilfeGeprueft = false;
+  function hilfeZeigen(an) {
+    feld("hilfe").hidden = !an;
+    if (!an && pult?.einstellungen && !pult.einstellungen.hilfe_gesehen) {
+      senden("/pult/einstellungen", { hilfe_gesehen: true }).then(pultAnnehmen).catch(() => {});
+    }
+  }
+  function hilfeEinmal() {
+    if (hilfeGeprueft || !pult?.einstellungen) return;
+    hilfeGeprueft = true;
+    if (!pult.einstellungen.hilfe_gesehen) hilfeZeigen(true);
+  }
+
   const tasten = (ereignis) => {
+    if (ereignis.key === "Escape" && !feld("hilfe").hidden) { hilfeZeigen(false); ereignis.preventDefault(); return; }
     if (ereignis.key === "Escape" && modus) { modusSetzen(null); ereignis.preventDefault(); return; }
     if (ereignis.target.closest?.("input, textarea, select, [contenteditable]") || ereignis.repeat || ereignis.altKey) return;
     const taste = ereignis.key.toLowerCase();
@@ -843,6 +885,7 @@ export function pultSeite(wurzel) {
     featureZeigen();
     sheetZeigen();
     drehregler.zeigen();
+    hilfeEinmal();
   }
 
   // Platz genau so hoch wie das Fenster: nichts muss gescrollt werden

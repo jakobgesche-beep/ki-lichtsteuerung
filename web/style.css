@@ -568,3 +568,19 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .knopf-titel { font-size: 10.5px; color: var(--leise); }
 .knopf-wert { font-size: 12px; font-variant-numeric: tabular-nums; }
 .knopf-hilfe { font-size: 10.5px; margin-left: auto; }
+
+/* Hilfe-Karte im Pult: 1 Gruppe · 2 Wert · 3 Store · 4 Fader · 5 Go */
+.pultplatz { position: relative; }
+.pp-hilfe-knopf { min-width: 0 !important; padding: 5px 11px !important; border-radius: 50%; }
+.pp-hilfe { position: absolute; z-index: 40; left: 50%; top: 40px; transform: translateX(-50%); width: min(760px, calc(100% - 32px));
+  background: var(--fenster); border: 1px solid #4a4e53; border-radius: 4px; box-shadow: 0 10px 40px #000a; padding: 10px 14px 12px; font-size: 13px; }
+.pp-hilfe[hidden] { display: none; }
+.pp-hilfe > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; }
+.hilfe-schritte { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; list-style: none; margin: 0 0 8px; padding: 0; }
+.hilfe-schritte li { border: 1px solid var(--linie); border-radius: 3px; padding: 7px 8px; background: #17191c; display: flex; flex-direction: column; gap: 3px; }
+.hilfe-schritte b { color: var(--auswahl); font-size: 14px; }
+.hilfe-schritte span { color: var(--leise); font-size: 11.5px; line-height: 1.3; }
+.hilfe-spalten { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.hilfe-spalten p, .pp-hilfe > p { margin: 4px 0 0; line-height: 1.45; }
+.pp-hilfe code { font-size: 11.5px; background: #22252a; padding: 0 3px; border-radius: 2px; }
+@media (max-width: 800px) { .hilfe-schritte, .hilfe-spalten { grid-template-columns: minmax(0, 1fr); } }
