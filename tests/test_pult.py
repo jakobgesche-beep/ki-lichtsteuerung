@@ -246,6 +246,117 @@ def test_zuletzt_gestarteter_executor_liegt_oben(show):
     assert show.baue_bild(0.4)[ROT] == 255
 
 
+
+def _rot_und_blau(show, mischung, blau_hell=0.6, zeit=0.0):
+    """Fader 1: PAR 1 rot und voll. Fader 2 (später gestartet): PAR 1 blau."""
+    show.pult.sequenz_speichern({"name": "Rot", "cues": [cue("r", [{"geraet": "par-1", "farbe": "rot", "helligkeit": 1}])]})
+    show.pult.sequenz_speichern({"name": "Blau", "cues": [cue("b", [{"geraet": "par-1", "farbe": "blau",
+                                                                      "helligkeit": blau_hell}], zeit=zeit)]})
+    show.pult.zuweisen(1, "sequenz", "Rot")
+    show.pult.zuweisen(2, "sequenz", "Blau")
+    show.pult.einstellungen_setzen(1, mischung)
+    show.pult.einstellungen_setzen(2, mischung)
+    show.pult.go(1, 0.0)
+    show.pult.go(2, 0.1)
+
+
+def test_ueberblenden_wie_bisher(show):
+    """Fader-Funktion „Überblenden“ (bis 2.6 die einzige): Der Fader blendet alles gegen das darunter."""
+    _rot_und_blau(show, "ueberblenden")
+    show.pult.executor(2).fader = 0.5
+    bild = show.baue_bild(0.2)
+    assert bild[DIMMER] == round(0.8 * 255) and abs(bild[ROT] - 128) <= 1 and abs(bild[BLAU] - 128) <= 1
+    show.pult.executor(2).fader = 1.0
+    bild = show.baue_bild(0.3)
+    assert bild[DIMMER] == round(0.6 * 255) and bild[ROT] == 0 and bild[BLAU] == 255
+
+
+def test_master_htp_helligkeit_ltp_farbe(show):
+    """Fader-Funktion „Master“ wie am grandMA: Die hellere Helligkeit gewinnt, die Farbe kommt vom zuletzt
+    gestarteten Fader – auch wenn der Fader nur halb oben steht."""
+    _rot_und_blau(show, "master")
+    show.pult.executor(2).fader = 0.5
+    bild = show.baue_bild(0.2)
+    assert bild[DIMMER] == 255 and bild[ROT] == 0 and bild[BLAU] == 255
+    show.pult.go(1, 0.3)                      # Rot wieder zuletzt gestartet: Rot liegt oben
+    bild = show.baue_bild(0.4)
+    assert bild[ROT] == 255 and bild[BLAU] == 0
+
+
+def test_master_fader_regelt_nur_helligkeit(show):
+    sequenz_anlegen(show, [cue("Blau", [{"geraet": "par-1", "farbe": "blau", "helligkeit": 1}])])
+    show.pult.einstellungen_setzen(1, "master")
+    show.pult.go(1, 0.0)
+    show.pult.executor(1).fader = 0.5
+    bild = show.baue_bild(0.1)
+    assert abs(bild[DIMMER] - 128) <= 1 and bild[BLAU] == 255
+
+
+def test_master_farbe_erst_ueber_fader_null(show):
+    _rot_und_blau(show, "master")
+    show.pult.executor(2).fader = 0.0
+    bild = show.baue_bild(0.2)
+    assert bild[ROT] == 255 and bild[BLAU] == 0 and bild[DIMMER] == 255
+
+
+def test_master_farbe_kommt_mit_der_cue_zeit(show):
+    _rot_und_blau(show, "master", zeit=2.0)
+    bild = show.baue_bild(1.1)                # halbe Cue-Zeit: halb von Rot nach Blau
+    assert abs(bild[ROT] - 128) <= 2 and abs(bild[BLAU] - 128) <= 2 and bild[DIMMER] == 255
+    bild = show.baue_bild(2.2)
+    assert bild[ROT] == 0 and bild[BLAU] == 255
+
+
+def test_master_aus_gibt_farbe_nach_unten_zurueck(show):
+    _rot_und_blau(show, "master")
+    show.baue_bild(0.2)
+    show.pult.aus(2, 1.0)
+    bild = show.baue_bild(1.5)                # halbe Aus-Zeit: halb zurück zu Rot
+    assert abs(bild[ROT] - 128) <= 2 and bild[DIMMER] == 255
+    assert show.baue_bild(2.1)[ROT] == 255
+
+
+def test_aus_zeit_pro_executor(show):
+    sequenz_anlegen(show, [cue("A", [{"geraet": "par-1", "helligkeit": 1}])])
+    show.pult.belegung_speichern()
+    show.pult.einstellungen_setzen(1, aus_zeit_s=4.0)
+    show.pult.go(1, 0.0)
+    show.baue_bild(0.1)
+    show.pult.aus(1, 1.0)
+    assert abs(show.baue_bild(3.0)[DIMMER] - 128) <= 1     # nach 2 von 4 s halb
+    assert show.baue_bild(5.1)[DIMMER] == 0
+    show.pult.einstellungen_setzen(1, aus_zeit_s=0)
+    show.pult.go(1, 6.0)
+    show.baue_bild(6.1)
+    show.pult.aus(1, 7.0)
+    assert show.baue_bild(7.0)[DIMMER] == 0
+
+
+def test_executor_einstellungen_ueber_den_mac(show, pfade):
+    show.pult.sequenz_speichern({"name": "S", "cues": [cue("a", [{"geraet": "par-1", "helligkeit": 1}])]})
+    client = TestClient(erstelle_app(show))
+    client.post("/api/executor/3/belegen", json={"sequenz": "S"})
+    r = client.post("/api/executor/3/einstellungen", json={"mischung": "master", "aus_zeit_s": 2.5})
+    info = r.json()["executoren"][2]
+    assert info["mischung"] == "master" and info["aus_zeit_s"] == 2.5
+    r = client.post("/api/executor/3/tasten", json={"tasten": {"oben": "go", "mitte": "flash", "unten": "zurueck"}})
+    assert r.json()["executoren"][2]["tasten"]["unten"] == "zurueck"
+    r = client.post("/api/executor/3/farbe", json={"farbe": "#3aa55c"})
+    assert r.json()["executoren"][2]["farbe"] == "#3aa55c"
+    r = client.post("/api/executor/3/taste", json={"taste": "toggle"})
+    assert r.json()["executoren"][2]["laeuft"]
+    r = client.post("/api/executor/3/taste", json={"taste": "toggle"})
+    assert not r.json()["executoren"][2]["laeuft"]
+    assert client.post("/api/executor/3/einstellungen", json={"mischung": "quatsch"}).status_code == 400
+    assert client.post("/api/executor/3/einstellungen", json={"aus_zeit_s": -1}).status_code == 400
+    assert client.post("/api/executor/4/einstellungen", json={"mischung": "master"}).status_code == 400
+    neu = Show(pfade)                         # bleibt nach dem Neustart
+    assert neu.pult.executor(3).mischung == "master" and neu.pult.executor(3).aus_zeit_s == 2.5
+    show.pult.rueckgaengig()                  # Oops nimmt die Farbe zurück, dann die Tasten, dann die Einstellung
+    show.pult.rueckgaengig()
+    show.pult.rueckgaengig()
+    assert show.pult.executor(3).mischung == show.pult.executor(3).standard_mischung
+
 def test_effekte_im_cue_und_tracking_der_effekte(show):
     sequenz_anlegen(show, [cue("Kreis", [{"gruppe": "Spots", "helligkeit": 1}], [KREIS]),
                            cue("Rot", [{"gruppe": "Spots", "farbe": "rot"}]),

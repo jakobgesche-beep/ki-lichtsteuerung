@@ -30,7 +30,7 @@ from . import daten, showtasten
 from .cues import Sammlung
 from .farben import farbe as lies_farbe, ist_farbe
 from .pantilt import ZielAusserhalb
-from .render import Eigenschaften, mischen
+from .render import Eigenschaften, mischen, ueberlagern
 from .szenen import bereiche_von, loese_auf, pruefe_werte, zeige_auf
 
 ANZAHL_EXECUTOREN = 8
@@ -311,6 +311,14 @@ TASTEN_PLAETZE = ("oben", "mitte", "unten")
 EXECUTOR_FARBEN = ("#3f7fc0", "#c9a227", "#9b6bd6", "#3aa55c", "#d9534f", "#e07b39", "#2bb3b3", "#d36fb4",
                    "#8d9196", "#5b6cff", "#9acd32", "#f2c200")
 EXECUTOR_ARTEN = {"sequenz": "Sequenz", "gruppe": "Gruppen-Master", "tempo": "Tempo"}
+# Fader-Funktion einer Sequenz (wie „Master“ am grandMA):
+#   master        Fader regelt nur die Helligkeit, die höchste gewinnt (HTP). Farbe, Position, Gobo kommen
+#                 vom zuletzt gestarteten Executor (LTP), mit der Cue-Zeit.
+#   ueberblenden  Fader blendet alles gegen das darunter über (bis 2.6: die einzige Art).
+MISCHUNGEN = {"master": "Master (Helligkeit)", "ueberblenden": "Überblenden (alles)"}
+STANDARD_MISCHUNG = "ueberblenden"
+AUS_ZEIT_S = 1.0                # so lange blendet ein Executor beim Aus weg
+AUS_ZEIT_MAX_S = 60.0
 # Eigene Presets (wie bei grandMA): gespeicherte Werte einer Feature-Art, zum Beispiel "Lieblingsblau"
 PRESET_ARTEN = {"dimmer": ("helligkeit",), "position": ("position", "punkt", "pan", "tilt"), "farbe": ("farbe",),
                 "gobo": ("gobo", "gobo_drehung"), "strahl": ("strobo_hz",)}
@@ -344,8 +352,11 @@ class Executor:
         Tempo            Der Fader macht alle Effekte langsamer oder schneller. Learn: im Takt tippen.
     """
 
-    def __init__(self, nummer: int):
+    def __init__(self, nummer: int, mischung: str = "ueberblenden"):
         self.nummer = nummer
+        self.standard_mischung = mischung
+        self.mischung = mischung      # Fader-Funktion: "master" oder "ueberblenden" (MISCHUNGEN)
+        self.aus_zeit_s = AUS_ZEIT_S
         self.art: Optional[str] = None      # "sequenz", "gruppe", "tempo" oder None (frei)
         self.sequenz: Optional[dict] = None
         self.gruppe: Optional[str] = None
@@ -376,6 +387,7 @@ class Executor:
         self.flash_seit, self.flash_startete, self.sofort = None, False, False
         if sequenz is None:
             self.tasten, self.farbe = None, None
+            self.mischung, self.aus_zeit_s = self.standard_mischung, AUS_ZEIT_S
 
     def belegen_gruppe(self, gruppe: str) -> None:
         self.belegen(None)
@@ -400,6 +412,10 @@ class Executor:
             eintrag["tasten"] = dict(self.tasten)
         if self.farbe:
             eintrag["farbe"] = self.farbe
+        if self.art == "sequenz":
+            eintrag["mischung"] = self.mischung
+            if self.aus_zeit_s != AUS_ZEIT_S:
+                eintrag["aus_zeit_s"] = self.aus_zeit_s
         return eintrag
 
     def wirksam(self) -> float:
@@ -450,7 +466,7 @@ class Pult:
         self.belegung_pfad = Path(belegung_pfad)
         self.programmer = Programmer()
         self.auswahl = []              # gewählte Geräte, wie die gelbe Auswahl bei grandMA
-        self.executoren = [Executor(n) for n in range(1, ANZAHL_EXECUTOREN + 1)]
+        self.executoren = [Executor(n, STANDARD_MISCHUNG) for n in range(1, ANZAHL_EXECUTOREN + 1)]
         self.song_platz = Executor(SONG_NUMMER)
         self.haupt = 0                 # dieser Executor hört auf die Leertaste
         self.seite = 1                 # welche Fader-Seite die Oberfläche zeigt
@@ -508,9 +524,20 @@ class Pult:
             except ValueError:
                 executor.tasten = None             # kaputte Belegung in der Datei: Standard-Tasten
             executor.farbe = eintrag["farbe"] if eintrag.get("farbe") in EXECUTOR_FARBEN else None
+            if executor.art == "sequenz":
+                executor.mischung = (eintrag["mischung"] if eintrag.get("mischung") in MISCHUNGEN
+                                     else self.mischung_fuer(executor.sequenz))
+                zeit = eintrag.get("aus_zeit_s")
+                executor.aus_zeit_s = (float(zeit) if isinstance(zeit, (int, float)) and 0 <= zeit <= AUS_ZEIT_MAX_S
+                                       else AUS_ZEIT_S)
             if isinstance(eintrag.get("fader"), (int, float)):
                 executor.fader = max(0.0, min(1.0, float(eintrag["fader"])))
         self._tempo_anwenden()
+
+    @staticmethod
+    def mischung_fuer(sequenz: Optional[dict]) -> str:
+        """Fader-Funktion für eine neu belegte Sequenz. Songs (Cues nach der Aufnahme) blenden über."""
+        return "ueberblenden" if sequenz and sequenz.get("zeitcode") else STANDARD_MISCHUNG
 
     def aufbauen(self) -> None:
         self.effekte = Effekte(self.show.patch, self.show.buehne, self.show.positionen)
@@ -649,7 +676,10 @@ class Pult:
             raise ValueError(f"Unbekannte Fader-Art {art!r}.")
         self.merke_belegung(zusammen=zusammen)
         if art == "sequenz":
+            frei = executor.art != "sequenz"
             executor.belegen(sequenz)
+            if frei or sequenz.get("zeitcode"):
+                executor.mischung = self.mischung_fuer(sequenz)
             if executor.fader <= FADER_NULL:
                 executor.fader = 1.0           # sonst zeigt Go auf diesem Fader nichts (Fehler bis 2.4.2)
         elif art == "gruppe":
@@ -699,6 +729,24 @@ class Pult:
             raise ValueError("Diese Farbe gibt es für Executoren nicht.")
         self.merke_belegung()
         executor.farbe = farbe or None
+        self.belegung_speichern()
+
+    def einstellungen_setzen(self, nummer: int, mischung: Optional[str] = None,
+                             aus_zeit_s: Optional[float] = None) -> None:
+        """Fader-Funktion (Master/Überblenden) und Aus-Zeit eines Sequenz-Executors."""
+        executor = self.executor(nummer)
+        if executor.art != "sequenz":
+            raise ValueError(f"Auf Fader {nummer} liegt keine Sequenz.")
+        if mischung is not None and mischung not in MISCHUNGEN:
+            raise ValueError(f"Unbekannte Fader-Funktion {mischung!r}.")
+        if aus_zeit_s is not None:
+            if not isinstance(aus_zeit_s, (int, float)) or not 0 <= aus_zeit_s <= AUS_ZEIT_MAX_S:
+                raise ValueError(f"Die Aus-Zeit muss zwischen 0 und {AUS_ZEIT_MAX_S:g} s liegen.")
+        self.merke_belegung()
+        if mischung is not None:
+            executor.mischung = mischung
+        if aus_zeit_s is not None:
+            executor.aus_zeit_s = round(float(aus_zeit_s), 2)
         self.belegung_speichern()
 
     def taste(self, nummer: int, taste: str, jetzt: float, an: bool = True, erwartet: Optional[bool] = None) -> None:
@@ -1165,20 +1213,23 @@ class Pult:
                     self.go(executor.nummer, jetzt)
         else:
             ziel, zeit = {}, 0.0
-            if executor.aus_seit is not None and jetzt - executor.aus_seit >= 1.0:
+            if executor.aus_seit is not None and jetzt - executor.aus_seit >= executor.aus_zeit_s:
                 executor.aus_seit, executor.vorher = None, {}
                 return zustand
         anteil = 1.0 if zeit <= 0 or executor.sofort else min(1.0, (jetzt - executor.start) / zeit)
         if cue is None:
-            anteil = min(1.0, (jetzt - executor.aus_seit) / 1.0)
+            anteil = min(1.0, (jetzt - executor.aus_seit) / executor.aus_zeit_s)
         bild = {}
+        ltp = {}       # Master: wie weit Farbe/Position schon von unten zum Executor gewechselt sind
         for geraet_id in set(ziel) | set(executor.vorher):
             alt = executor.vorher.get(geraet_id)
             neu = ziel.get(geraet_id)
             if neu is None:
                 neu = alt.kopie(helligkeit=0.0)
+                ltp[geraet_id] = 1.0 - anteil         # geht aus: Farbe/Position gehen nach unten zurück
             if alt is None:
                 bild[geraet_id] = neu.kopie(helligkeit=neu.helligkeit * anteil)
+                ltp[geraet_id] = anteil               # kommt dazu: Farbe/Position mit der Cue-Zeit
             elif self._weg_gesperrt(geraet_id, alt, neu):
                 # Kein weicher Schwenk durchs Publikum: direkt hinfahren und dort aufblenden.
                 bild[geraet_id] = mischen(alt, neu, anteil).kopie(
@@ -1188,6 +1239,15 @@ class Pult:
         executor.zuletzt = bild
         fader = executor.wirksam()
         ergebnis = dict(zustand)
+        if executor.mischung == "master":
+            an = fader > FADER_NULL
+            for geraet_id, e in bild.items():
+                unten = ergebnis.get(geraet_id, Eigenschaften())
+                wechsel = ltp.get(geraet_id, 1.0) if an else 0.0
+                if 0 < wechsel < 1 and self._weg_gesperrt(geraet_id, unten, e):
+                    wechsel = 1.0                     # kein weicher Schwenk durchs Publikum
+                ergebnis[geraet_id] = ueberlagern(unten, e, fader, wechsel)
+            return ergebnis
         for geraet_id, e in bild.items():
             unten = ergebnis.get(geraet_id, Eigenschaften(farbe=e.farbe, pan=e.pan, tilt=e.tilt))
             gemischt = mischen(unten, e, fader)
@@ -1220,7 +1280,8 @@ class Pult:
                 "fader": round(executor.fader, 3), "flash": executor.flash_seit is not None,
                 "stumm": executor.stumm, "song": executor.zeitcode == "song",
                 "laeuft": executor.index >= 0 if executor.art != "gruppe" else not executor.stumm,
-                "tasten": self.tasten_fuer(executor), "farbe": executor.farbe}
+                "tasten": self.tasten_fuer(executor), "farbe": executor.farbe,
+                "mischung": executor.mischung, "aus_zeit_s": executor.aus_zeit_s}
         if 0 <= executor.index < len(cues):
             info["cue"] = cues[executor.index]["name"]
         if cues:

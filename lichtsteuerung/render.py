@@ -51,6 +51,35 @@ def mischen(a: Eigenschaften, b: Eigenschaften, anteil: float) -> Eigenschaften:
                    pan=zahl(a.pan, b.pan), tilt=zahl(a.tilt, b.tilt))
 
 
+
+def ueberlagern(unten: Eigenschaften, oben: Eigenschaften, stufe: float, ltp: float = 1.0) -> Eigenschaften:
+    """Ein Executor mit Fader-Funktion „Master“ (wie am grandMA) legt sich über das, was darunter liegt.
+
+    Helligkeit und Nebel: HTP, die höhere gewinnt (oben mal Fader-Stufe).
+    Farbe, Position, Gobo, Tempo, Strobo: LTP, oben gewinnt, wo es etwas festlegt. ltp blendet dorthin
+    (0 = noch ganz unten, 1 = ganz oben), zum Beispiel mit der Cue-Zeit. Strobo nur bei vollem Fader."""
+    def zahl(x, y):
+        if y is None:
+            return x
+        if x is None:
+            return y
+        return x + (y - x) * ltp
+
+    farbe = unten.farbe
+    if oben.farbe is not None:
+        farbe = oben.farbe if unten.farbe is None else tuple(zahl(x, y) for x, y in zip(unten.farbe, oben.farbe))
+    halb = ltp >= 0.5
+
+    def schalten(x, y):
+        return y if y is not None and halb else x
+
+    return unten.kopie(
+        helligkeit=max(unten.helligkeit, oben.helligkeit * stufe), nebel=max(unten.nebel, oben.nebel * stufe),
+        farbe=farbe, pan=zahl(unten.pan, oben.pan), tilt=zahl(unten.tilt, oben.tilt),
+        tempo=schalten(unten.tempo, oben.tempo), gobo=schalten(unten.gobo, oben.gobo),
+        gobo_drehung=schalten(unten.gobo_drehung, oben.gobo_drehung),
+        strobo_hz=oben.strobo_hz if oben.strobo_hz > 0 and halb and stufe >= 0.99 else unten.strobo_hz)
+
 def _kanal_wert(bereich: dict, hz: float) -> int:
     """DMX-Wert innerhalb eines Strobo-Bereichs für die gewünschten Hertz."""
     von, bis = bereich["hz_von"], bereich["hz_bis"]

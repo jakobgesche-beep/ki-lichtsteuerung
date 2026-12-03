@@ -755,6 +755,39 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
             sequenz = show.pult.aktualisieren(nummer)
         return {"sequenz": sequenz["name"], "status": show.pult.status()}
 
+    @app.post("/api/executor/{nummer}/tasten")
+    def executor_tasten(nummer: int, auftrag: dict = Body(default={})):
+        """Eigene Tastenbelegung {"tasten": {"oben": "go", …}} oder {} für Standard."""
+        with show.sperre:
+            show.pult.tasten_setzen(nummer, auftrag.get("tasten") or None)
+        return show.pult.status()
+
+    @app.post("/api/executor/{nummer}/farbe")
+    def executor_farbe(nummer: int, auftrag: dict = Body(default={})):
+        with show.sperre:
+            show.pult.farbe_setzen(nummer, auftrag.get("farbe") or None)
+        return show.pult.status()
+
+    @app.post("/api/executor/{nummer}/einstellungen")
+    def executor_einstellungen(nummer: int, auftrag: dict = Body(default={})):
+        """Fader-Funktion {"mischung": "master"|"ueberblenden"} und {"aus_zeit_s": 2}."""
+        with show.sperre:
+            show.pult.einstellungen_setzen(nummer, auftrag.get("mischung"), auftrag.get("aus_zeit_s"))
+        return show.pult.status()
+
+    @app.post("/api/executor/{nummer}/taste")
+    def executor_taste(nummer: int, auftrag: dict = Body(...)):
+        """Eine Executor-Taste wie am Pult: {"taste": "toggle", "an": true} (Flash: an beim Drücken, aus beim Loslassen)."""
+        taste, jetzt = str(auftrag.get("taste", "")), time.monotonic()
+        with show.sperre:
+            executor = show.pult.executor(nummer)
+            if taste in ("go", "zurueck", "aus", "toggle") and executor.zeitcode is True:
+                executor.zeitcode = False         # Probe ansehen endet, Song-Start bleibt
+            if taste == "aus" and show.song.laeuft_auf(nummer):
+                show.song.stoppen(jetzt)
+            show.pult.taste(nummer, taste, jetzt, an=bool(auftrag.get("an", True)))
+        return show.pult.status()
+
     @app.post("/api/executor/{nummer}/{aktion}")
     def executor_aktion(nummer: int, aktion: str, auftrag: dict = Body(default={})):
         jetzt = time.monotonic()

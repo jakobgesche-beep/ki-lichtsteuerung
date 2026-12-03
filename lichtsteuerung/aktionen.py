@@ -291,6 +291,13 @@ def exec_farbe(show, d, sitzung):
         show.pult.farbe_setzen(_nr(d), d.get("farbe") or None)
 
 
+def exec_einstellungen(show, d, sitzung):
+    zeit = d.get("aus_zeit_s")
+    with show.sperre:
+        show.pult.einstellungen_setzen(_nr(d), d.get("mischung") or None,
+                                       float(zeit) if isinstance(zeit, (int, float)) else None)
+
+
 # --- Show: Looks, Farben, Halten, Tempo, Songs, Automatik ---------------------------------
 
 def look(show, d, sitzung):
@@ -424,7 +431,7 @@ AKTIONEN: dict = {
     "effekt_weg": effekt_weg, "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
     "preset": preset, "preset_speichern": preset_speichern, "kommando": kommando,
     "speichern": speichern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,
-    "exec_farbe": exec_farbe,
+    "exec_farbe": exec_farbe, "exec_einstellungen": exec_einstellungen,
     # Show
     "look": look, "farben": farben, "halten": halten, "tap": tap, "song": song, "automatik": automatik,
     "profil": profil, "regie": regie, "followspot": followspot, "dmx": dmx, "aufblitzen": aufblitzen,
