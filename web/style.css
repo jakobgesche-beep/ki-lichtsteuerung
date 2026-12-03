@@ -99,6 +99,26 @@ tr.rot td { background: #44201d; }
 /* Live */
 .live { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 8px; align-items: start; }
 @media (max-width: 900px) { .live { grid-template-columns: minmax(0, 1fr); } }
+/* Live zum Fahren: Bühne | Cue-Liste mit GO | Ton und Profil, darunter große Fader */
+.live.fahren { grid-template-columns: minmax(0, 1fr) minmax(300px, 380px) 300px; }
+.fahren .drei-d { height: 36vh; min-height: 220px; }                 /* Fader bleiben ohne Scrollen sichtbar */
+.fahren-cues .tabelle-huelle { position: relative; max-height: max(120px, calc(36vh - 110px)); min-height: 120px; overflow: auto; }
+.go-block { display: grid; gap: 8px; padding: 8px; border-top: 1px solid var(--linie); }
+.go-info { display: grid; gap: 2px; min-height: 36px; }
+.go-wartet { color: var(--auswahl); animation: blinken 0.5s steps(2) infinite; }
+.go-pause-text { color: var(--auswahl); font-weight: 700; }
+.go-tasten { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 6px; }
+.go-tasten button { padding: 14px 6px; font-size: 15px; font-weight: 700; }
+.go-tasten .go-gross { background: var(--gruen); border-color: var(--gruen); color: #fff; font-size: 20px; }
+.go-tasten .go-gross:hover:not(:disabled) { background: #46b86a; }
+.go-tasten #go-pause.an { background: var(--auswahl); border-color: var(--auswahl); color: #000; }
+.cue-zeit, .cue-ausloeser { white-space: nowrap; font-size: 12px; }
+.live-fader .regler { min-height: 120px; }
+@media (max-width: 1250px) {
+  .live.fahren { grid-template-columns: minmax(0, 1fr) 340px; }
+  .fahren-rechts { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+}
+@media (max-width: 800px) { .live.fahren, .fahren-rechts { grid-template-columns: minmax(0, 1fr); } }
 .drei-d { height: 58vh; min-height: 300px; background: #070708; overflow: hidden; }
 .drei-d.klein { height: 300px; min-height: 0; }
 .drei-d canvas { display: block; }

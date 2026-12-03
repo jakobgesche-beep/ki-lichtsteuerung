@@ -1,4 +1,5 @@
-// View "Live": 3D-Bühne, Cue-Liste des Haupt-Executors, Ton, Profil und Executoren.
+// View "Live" zum Fahren der Show: 3D-Bühne, Cue-Liste des gewählten Faders mit großem GO (Go−, Pause, GO+),
+// Ton und Profil, unten die Fader-Leiste (Seiten mit Namen, Fortschritt der Überblendung, Grand).
 import { api, senden, t } from "./api.js";
 import { Buehne3D } from "./buehne3d.js";
 import { abonnieren } from "./verbindung.js";
@@ -6,12 +7,20 @@ import { executorLeiste } from "./executoren.js";
 
 export function liveSeite(wurzel) {
   wurzel.innerHTML = `
-    <div class="live">
-      <section class="fenster"><header>Bühne <span class="leise" id="engine"></span></header>
+    <div class="live fahren">
+      <section class="fenster fahren-buehne"><header>Bühne <span class="leise" id="engine"></span></header>
         <div class="drei-d" id="drei"></div></section>
-      <div>
-        <section class="fenster"><header><span id="cue-titel">Cue-Liste</span><span class="leise">Klick = Goto</span></header>
-          <div class="inhalt tabelle-huelle"><table class="cueliste" id="cues"></table></div></section>
+      <section class="fenster fahren-cues"><header><span id="cue-titel">Cue-Liste</span><span class="leise">Klick = Goto</span></header>
+        <div class="inhalt tabelle-huelle"><table class="cueliste" id="cues"></table></div>
+        <div class="go-block">
+          <div class="go-info" id="go-info"></div>
+          <div class="go-tasten">
+            <button id="go-zurueck" title="Go− (Pfeil links)">Go−</button>
+            <button id="go-pause" title="Überblendung anhalten / weiter">Pause</button>
+            <button id="go-vor" class="go-gross" title="Leertaste oder Pfeil rechts">GO+</button>
+          </div>
+        </div></section>
+      <div class="fahren-rechts">
         <section class="fenster"><header>Ton <span id="beat" class="beat"></span></header>
           <div class="inhalt">
             <label>Quelle <select id="quelle"></select></label>
@@ -35,7 +44,8 @@ export function liveSeite(wurzel) {
         <div id="meldungen"></div>
       </div>
     </div>
-    <section class="fenster"><header>Executoren</header><div class="inhalt"><div id="executoren"></div></div></section>`;
+    <section class="fenster live-fader"><header>Fader <span class="leise">Kopf anklicken = für GO wählen · Rechtsklick = Einstellungen · Doppelklick auf Seite = benennen</span></header>
+      <div class="inhalt"><div id="executoren"></div></div></section>`;
   const feld = (id) => wurzel.querySelector("#" + id);
   const leiste = executorLeiste(feld("executoren"));
   let buehne = null;
@@ -73,19 +83,58 @@ export function liveSeite(wurzel) {
     quelleWaehlen();
   }
 
+  let cueDaten = null;            // die Sequenz des gewählten Faders (Zeiten, Auslöser), nur bei Änderung neu geholt
+  let cueHolt = "";
+
+  function ausloeserText(cues, i) {
+    const c = cues[i];
+    if (c.ausloeser === "folgen" || c.ausloeser === "zeit") return `${c.ausloeser === "folgen" ? "Folgen" : "Zeit"} ${c.warten_s ?? 0} s`;
+    const davor = cues[(i - 1 + cues.length) % cues.length];
+    if (!c.ausloeser && cues.length > 1 && davor?.folgen_s != null) return `Folgen ${davor.folgen_s} s`;
+    return c.eins ? "Go ♩" : "Go";
+  }
+
   function cuesZeigen(pult) {
     const executor = pult.haupt_info;
     const cues = pult.haupt_cues;
-    const stand = JSON.stringify([executor.nummer, executor.sequenz, cues, executor.index]);
+    const stand = JSON.stringify([executor.nummer, executor.sequenz, cues, pult.haupt_nrs, executor.index, executor.wartet_nr, cueDaten?.name]);
+    goZeigen(executor);
     if (stand === cueStand) return;
     cueStand = stand;
     const platz = executor.song ? "Song" : `Fader ${executor.nummer}`;
     feld("cue-titel").textContent = executor.sequenz ? `${platz}: ${executor.sequenz}` : `${platz}: frei`;
+    const daten = cueDaten?.name === executor.sequenz && cueDaten.cues.length === cues.length ? cueDaten.cues : null;
+    const holen = JSON.stringify([executor.sequenz, cues, pult.haupt_nrs]);
+    if (executor.sequenz && !daten && cueHolt !== holen) {
+      cueHolt = holen;
+      api("/sequenzen/" + encodeURIComponent(executor.sequenz)).then((d) => { cueDaten = d; cueStand = ""; }).catch(() => {});
+    }
     feld("cues").innerHTML = cues.map((name, i) => `
-      <tr data-goto="${i}" class="${i === executor.index ? "aktiv" : ""} ${i === executor.index + 1 ? "naechster" : ""}">
-        <td style="width:34px">${pult.haupt_nrs?.[i] ?? i + 1}</td><td>${t(name)}</td></tr>`).join("")
-      || `<tr><td class="leise">Eine Sequenz unten auf einen Executor legen, dann Go+.</td></tr>`;
+      <tr data-goto="${i}" class="${i === executor.index ? "aktiv" : ""} ${i === executor.index + 1 ? "naechster" : ""} ${executor.wartet && executor.wartet_nr === pult.haupt_nrs?.[i] ? "wartet" : ""}">
+        <td style="width:34px">${pult.haupt_nrs?.[i] ?? i + 1}</td><td>${t(name)}</td>
+        <td class="leise cue-zeit">${daten ? `${daten[i].zeit_s ?? 0} s${daten[i].verzoegerung_s ? ` +${daten[i].verzoegerung_s}` : ""}` : ""}</td>
+        <td class="leise cue-ausloeser">${daten ? ausloeserText(daten, i) : ""}</td></tr>`).join("")
+      || `<tr><td class="leise">Fader-Kopf anklicken (unten) – oder im Pult eine Sequenz bauen und mit Store auf einen Fader legen.</td></tr>`;
     feld("cues").dataset.executor = executor.nummer;
+    // Den laufenden Cue sichtbar halten (nur in der Liste scrollen, nie die ganze Seite)
+    const zeile = feld("cues").querySelector("tr.aktiv"), huelle = feld("cues").parentElement;
+    if (zeile && (zeile.offsetTop < huelle.scrollTop || zeile.offsetTop + zeile.offsetHeight > huelle.scrollTop + huelle.clientHeight)) {
+      huelle.scrollTop = Math.max(0, zeile.offsetTop - huelle.clientHeight / 3);
+    }
+  }
+
+  // Großer GO-Block: was jetzt läuft und was als Nächstes kommt
+  let goStand = "";
+  function goZeigen(e) {
+    const sig = JSON.stringify([e.nummer, e.art, e.index, e.cue, e.cue_nr, e.naechster, e.naechster_nr, e.wartet, e.wartet_nr, e.pausiert, e.anzahl]);
+    if (sig === goStand) return;
+    goStand = sig;
+    const seq = e.art === "sequenz";
+    feld("go-info").innerHTML = !seq ? `<span class="leise">Kein Fader mit Cues gewählt.</span>`
+      : `<div><span class="leise">Jetzt</span> <b>${e.index >= 0 ? `${t(e.cue_nr ?? "")} ${t(e.cue ?? "")}` : "aus"}</b>${e.pausiert ? ' <span class="go-pause-text">⏸ Pause</span>' : ""}</div>
+         <div class="${e.wartet ? "go-wartet" : ""}"><span class="leise">${e.wartet ? "wartet auf die Eins" : "Als nächstes"}</span> <b>${t(e.wartet ? e.wartet_nr : e.naechster_nr ?? "")} ${t(e.wartet ? "" : e.naechster ?? "")}</b></div>`;
+    for (const id of ["go-zurueck", "go-pause", "go-vor"]) feld(id).disabled = !seq;
+    feld("go-pause").classList.toggle("an", Boolean(e.pausiert));
   }
 
   function zeigen(live) {
@@ -141,6 +190,9 @@ export function liveSeite(wurzel) {
     }
   }
 
+  feld("go-vor").onclick = () => senden("/go/plus").catch(() => {});
+  feld("go-zurueck").onclick = () => senden("/go/minus").catch(() => {});
+  feld("go-pause").onclick = () => senden(`/executor/${feld("cues").dataset.executor}/taste`, { taste: "pause" }).catch(() => {});
   wurzel.addEventListener("click", (ereignis) => {
     if (ereignis.target.matches("[data-update-suchen]")) senden("/update/suchen");
     const zeile = ereignis.target.closest("[data-goto]");
