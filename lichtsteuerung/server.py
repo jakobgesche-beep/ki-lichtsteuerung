@@ -310,7 +310,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     @app.post("/api/netz/aus")
     def netz_aus():
-        show.fernbedienung.ausschalten()
+        show.fernbedienung.ausschalten(merken=True)
         return show.fernbedienung.ipad_zustand()
 
     @app.post("/api/override/{taste}")
@@ -1004,7 +1004,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         if auftrag.get("an"):
             show.fernbedienung.einschalten()
         else:
-            show.fernbedienung.ausschalten()
+            show.fernbedienung.ausschalten(merken=True)
         return show.fernbedienung.zustand()
 
     @app.post("/api/fernbedienung/neue_pin")

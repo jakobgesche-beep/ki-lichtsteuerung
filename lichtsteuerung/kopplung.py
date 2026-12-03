@@ -31,6 +31,8 @@ SPERRE_GERAET_S = 30.0
 FEHLVERSUCHE_GESAMT = 30
 MAX_GERAETE = 10
 ZULETZT_SPEICHERN_S = 60.0     # „zuletzt gesehen“ höchstens einmal pro Minute auf die Platte
+# Wo auf dem Gerät gekoppelt wurde: Safari und das Symbol auf dem Home-Bildschirm merken sich die Kopplung getrennt
+ARTEN = {"symbol": "Symbol", "safari": "Safari", "browser": "Browser"}
 
 
 def fingerabdruck(token: str) -> str:
@@ -49,6 +51,7 @@ class Kopplung:
         self.fehlversuche: dict = {}                 # Adresse -> (Anzahl, gesperrt bis)
         self.fehlversuche_gesamt = 0
         self._gespeichert = 0.0
+        self.aenderung = 0                            # zählt hoch, wenn Geräte wegfallen (verbundene werden getrennt)
 
     # --- Fenster am MacBook -----------------------------------------------------------
 
@@ -71,7 +74,10 @@ class Kopplung:
 
     # --- iPad meldet sich ------------------------------------------------------------
 
-    def koppeln(self, pin: str, name: str, adresse: str, rolle: str = "ipad") -> str:
+    def koppeln(self, pin: str, name: str, adresse: str, rolle: str = "ipad", art: str = "") -> str:
+        """Neues Gerät. `art`: wo auf dem Gerät gekoppelt wurde („symbol“ = Home-Bildschirm, „safari“, „browser“).
+        Koppelt dasselbe Gerät (gleicher Name, gleiche Adresse) noch einmal, ersetzt es seinen alten Eintrag –
+        so sammeln sich keine gleichnamigen Einträge, von denen man am Abend den falschen entfernt."""
         jetzt = self.monoton()
         with self.sperre:
             if self.pin is None or jetzt >= self.fenster_bis:
@@ -86,24 +92,36 @@ class Kopplung:
                 if self.fehlversuche_gesamt >= FEHLVERSUCHE_GESAMT:
                     self.pin, self.fenster_bis = None, 0.0
                     logging.warning("Kopplung: zu viele falsche PINs, Fenster geschlossen")
+                logging.warning("Kopplung: falsche PIN von %s", adresse)
                 raise PermissionError("Falsche PIN.")
             token = secrets.token_urlsafe(32)
             name = " ".join(str(name or "iPad").split())[:40] or "iPad"
+            art = art if art in ARTEN else ""
+            ersetzt = [g for g in self.geraete if g["name"] == name and g.get("ip") == adresse]
+            self.geraete = [g for g in self.geraete if g not in ersetzt]
+            if not ersetzt:
+                name = self._freier_name(name)
             self.geraete.append({"name": name, "rolle": rolle if rolle in ("ipad", "handy") else "ipad",
-                                 "hash": fingerabdruck(token), "seit": self._datum(), "zuletzt": self._datum()})
+                                 "hash": fingerabdruck(token), "seit": self._datum(), "zuletzt": self._datum(),
+                                 "ip": adresse, "art": art})
             del self.geraete[:-MAX_GERAETE]
             self.pin, self.fenster_bis = None, 0.0           # ein Fenster koppelt genau ein Gerät
+            if ersetzt:
+                self.aenderung += 1                          # alte Verbindung dieses Geräts trennen
             self._speichern()
-        logging.info("Kopplung: neues Gerät „%s“", name)
+        logging.info("Kopplung: %s „%s“ (%s%s)", "Gerät neu gekoppelt, alter Eintrag ersetzt:" if ersetzt else "neues Gerät",
+                     name, adresse, f", {ARTEN[art]}" if art else "")
         return token
 
-    def pruefen(self, token: str) -> Optional[dict]:
+    def pruefen(self, token: str, adresse: Optional[str] = None) -> Optional[dict]:
         """Das gekoppelte Gerät zu diesem Schlüssel, oder None."""
         gesucht = fingerabdruck(token)
         with self.sperre:
             for geraet in self.geraete:
                 if hmac.compare_digest(gesucht, geraet["hash"]):
                     geraet["zuletzt"] = self._datum()
+                    if adresse:
+                        geraet["ip"] = adresse
                     if self.monoton() - self._gespeichert > ZULETZT_SPEICHERN_S:
                         self._speichern()
                     return dict(geraet)
@@ -111,26 +129,49 @@ class Kopplung:
 
     # --- Verwalten am MacBook --------------------------------------------------------
 
-    def liste(self) -> list:
+    def liste(self, verbunden=frozenset()) -> list:
+        """Für die Anzeige am MacBook. `verbunden`: Fingerabdrücke der Geräte, die gerade verbunden sind."""
         return [{"nummer": i, "name": g["name"], "rolle": g.get("rolle", "ipad"), "seit": g.get("seit", ""),
-                 "zuletzt": g.get("zuletzt", "")} for i, g in enumerate(self.geraete)]
+                 "zuletzt": g.get("zuletzt", ""), "ip": g.get("ip", ""), "art": ARTEN.get(g.get("art", ""), ""),
+                 "verbunden": g["hash"] in verbunden} for i, g in enumerate(self.geraete)]
+
+    def hashes(self) -> set:
+        with self.sperre:
+            return {g["hash"] for g in self.geraete}
 
     def entfernen(self, nummer: int) -> None:
+        """Am MacBook entfernt: Steht im Logbuch (wer, welche Adresse) – und das Gerät wird sofort getrennt."""
         with self.sperre:
             if not 0 <= nummer < len(self.geraete):
                 raise ValueError("Dieses Gerät gibt es nicht.")
-            del self.geraete[nummer]
+            weg = self.geraete.pop(nummer)
+            self.aenderung += 1
             self._speichern()
+        logging.warning("Kopplung: „%s“ (%s) am MacBook entfernt – muss neu gekoppelt werden",
+                        weg["name"], weg.get("ip") or "Adresse unbekannt")
 
     def alle_entfernen(self) -> None:
         with self.sperre:
+            anzahl = len(self.geraete)
             self.geraete = []
+            self.aenderung += 1
             self._speichern()
+        logging.warning("Kopplung: alle %d Geräte am MacBook entfernt", anzahl)
 
     def hat_ipad(self) -> bool:
         return any(g.get("rolle", "ipad") == "ipad" for g in self.geraete)
 
     # --- intern -------------------------------------------------------------------
+
+    def _freier_name(self, name: str) -> str:
+        """Zwei verschiedene iPads mit demselben Namen bekommen „… 2“: Sonst weiß am MacBook niemand, welches welches ist."""
+        vorhanden = {g["name"] for g in self.geraete}
+        if name not in vorhanden:
+            return name
+        nummer = 2
+        while f"{name[:36]} {nummer}" in vorhanden:
+            nummer += 1
+        return f"{name[:36]} {nummer}"
 
     def _datum(self) -> str:
         return time.strftime("%d.%m.%Y %H:%M", time.localtime(self.uhr()))

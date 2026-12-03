@@ -473,6 +473,8 @@ table.ausrichtung td.zeile { gap: 4px; flex-wrap: wrap; }
 .ipad-koppeln { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
 .ipad-koppeln .qr svg { width: 220px; height: 220px; background: #fff; padding: 6px; border-radius: 8px; }
 .ipad-koppeln .pin { font-size: 32px; letter-spacing: 6px; color: var(--auswahl); }
+.ipad-punkt { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--linie, #555); }
+.ipad-punkt.an { background: var(--gruen); }
 
 /* Kanal-Finder (Live → Kanäle vom X32) */
 dialog.kanalfinder { width: min(760px, 94vw); background: var(--fenster); color: var(--text); border: 1px solid var(--linie); border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6); }

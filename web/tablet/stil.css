@@ -278,6 +278,13 @@ body.getrennt .inhalt .taste, body.getrennt .master .taste, body.getrennt .fader
 .koppeln label { display: flex; flex-direction: column; gap: 6px; color: var(--leise); }
 .eingabe.pin { font-size: 2em; letter-spacing: 8px; text-align: center; }
 .erst-symbol { border: 2px solid var(--auswahl); border-radius: 10px; padding: 12px 16px; }
+.koppel-formular { display: flex; flex-direction: column; gap: 14px; }
+.koppel-formular[hidden] { display: none; }
+.abgelehnt { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); z-index: 60; display: flex; align-items: center; justify-content: center; }
+.abgelehnt[hidden] { display: none; }
+.abgelehnt-kasten { max-width: 520px; background: var(--fenster); border: 2px solid var(--programmer); border-radius: 12px; padding: 20px 24px; }
+.abgelehnt-kasten h2 { margin: 0 0 8px; color: var(--programmer); }
+.abgelehnt-kasten .zeile { display: flex; gap: 12px; margin-top: 14px; }
 .erst-symbol h2 { margin: 0 0 6px; color: var(--auswahl); font-size: 1.1em; }
 .erst-symbol ol { margin: 0 0 6px; padding-left: 22px; } .erst-symbol li { margin: 4px 0; }
 

@@ -1,7 +1,7 @@
 // Das iPad-Pult: Rahmen mit Kopfleiste (Verbindung, Ansichten, Musik), Master-Spalte rechts,
 // Ansichten Wing / Programmieren / Show / Bühne / Setup, KI-Chat zum Hereinschieben.
 // Ohne Kopplung zuerst der Koppel-Bildschirm (PIN vom MacBook).
-import { verbinden, koppeln, token, stand, abonnieren, befehl } from "./verbindung.js";
+import { verbinden, koppeln, token, stand, abonnieren, befehl, IST_IOS, IM_SYMBOL } from "./verbindung.js";
 import { el, t, tippen, erinnern, merken, meldung } from "./hilfe.js";
 import { wingAnsicht } from "./wing.js";
 import { masterSpalte } from "./master.js";
@@ -28,7 +28,7 @@ function buehneAnsicht(wurzel) {
   return () => { weg(); b.ende(); };
 }
 
-function koppelBildschirm() {
+function koppelBildschirm({ neu = false } = {}) {
   const pin = new URLSearchParams(location.search).get("pin") || "";
   const pinFeld = el("input.eingabe.pin", { inputmode: "numeric", maxlength: 6, placeholder: "123456", value: pin, autocomplete: "one-time-code" });
   const name = el("input.eingabe", { value: erinnern("name", "iPad Licht"), maxlength: 40 });
@@ -37,31 +37,47 @@ function koppelBildschirm() {
     try {
       merken("name", name.value);
       await koppeln(pinFeld.value.trim(), name.value.trim());
-      history.replaceState(null, "", "/pult/");
-      start();
+      // Neu laden: sauberer Start mit dem neuen Schlüssel (der alte wurde erst jetzt überschrieben)
+      location.replace("/pult/");
     } catch (e) { text.textContent = e.message; }
   });
+  const formular = el("div.koppel-formular", {}, el("label", {}, "PIN vom MacBook", pinFeld),
+    el("label", {}, "Name dieses iPads", name), knopf, text);
   // Safari und das Symbol auf dem Home-Bildschirm speichern getrennt: Eine Kopplung in Safari kennt das Symbol nicht.
-  // Darum im Browser zuerst „Zum Home-Bildschirm“ und erst im Symbol koppeln.
-  const imSymbol = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-  const erstSymbol = imSymbol ? null : el("div.erst-symbol", {},
+  // Darum auf dem iPad in Safari zuerst „Zum Home-Bildschirm“ – das Formular gibt es hier nur auf Nachfrage.
+  const nurSafari = IST_IOS && !IM_SYMBOL;
+  const erstSymbol = nurSafari ? el("div.erst-symbol", {},
     el("h2", {}, "Zuerst aufs iPad legen"),
     el("ol", {},
       el("li", {}, "In Safari auf Teilen (□↑) → „Zum Home-Bildschirm“ → „Hinzufügen“."),
       el("li", {}, "Das neue Symbol „Lichtpult“ öffnen und dort die PIN eingeben.")),
-    el("p.leise", {}, "Safari und das Symbol merken sich die Kopplung getrennt. Wer hier in Safari koppelt, muss im Symbol noch einmal koppeln."));
+    el("p.leise", {}, "Safari und das Symbol merken sich die Kopplung getrennt. Wer hier in Safari koppelt, muss im Symbol noch einmal koppeln.")) : null;
+  const trotzdem = nurSafari ? tippen(el("button.taste.klein", {}, "Trotzdem hier in Safari koppeln"), () => {
+    formular.hidden = false; trotzdem.remove(); setTimeout(() => pinFeld.focus(), 50);
+  }) : null;
+  if (nurSafari) formular.hidden = true;
   document.body.replaceChildren(el("main.koppeln", {},
-    el("h1", {}, "Lichtpult koppeln"),
+    el("h1", {}, neu ? "Neu koppeln" : "Lichtpult koppeln"),
     erstSymbol || "",
-    el("p", {}, imSymbol ? "Am MacBook in der Lichtsteuerung: Setup → iPad → „iPad koppeln“. Dort steht die 6-stellige PIN (5 Minuten gültig)."
-                         : "Nur im Browser benutzen (zum Beispiel am Laptop)? Dann hier koppeln:"),
-    el("label", {}, "PIN vom MacBook", pinFeld), el("label", {}, "Name dieses iPads", name), knopf, text,
+    el("p", {}, "Am MacBook in der Lichtsteuerung: Setup → iPad → „iPad koppeln“. Dort steht die 6-stellige PIN (5 Minuten gültig)."),
+    formular, trotzdem || "",
     el("div.anleitung", {}, el("h2", {}, "Danach einmalig"),
       el("ol", {},
         el("li", {}, "Einstellungen → Anzeige & Helligkeit → Automatische Sperre → „Nie“."),
         el("li", {}, "Einstellungen → Multitasking & Gesten → Gesten aus (sonst wechseln 4 Finger auf 4 Fadern die App)."),
-        el("li", {}, "Am Abend: Bedienungshilfen → Geführter Zugriff (dreimal die obere Taste), dann bleibt das Pult vorne.")))));
-  if (pin) setTimeout(() => pinFeld.focus(), 100);
+        el("li", {}, "Am Abend: Bedienungshilfen → Geführter Zugriff (dreimal die obere Taste), dann bleibt das Pult vorne."),
+        el("li", {}, "Kein privates Surfen benutzen: Ein privater Tab vergisst die Kopplung.")))));
+  if (pin && !formular.hidden) setTimeout(() => pinFeld.focus(), 100);
+}
+
+// Das MacBook kennt dieses iPad nicht (mehr) – zum Beispiel wurde es dort in Setup → iPad entfernt.
+function abgelehntFenster() {
+  return el("div.abgelehnt", { hidden: true }, el("div.abgelehnt-kasten", {},
+    el("h2", {}, "Dieses iPad ist am MacBook nicht mehr gekoppelt"),
+    el("p", {}, "Vermutlich wurde es am MacBook in Setup → iPad entfernt. Das Licht läuft am MacBook normal weiter."),
+    el("div.zeile", {},
+      tippen(el("button.taste.gruen.gross", {}, "Neu koppeln"), () => koppelBildschirm({ neu: true })),
+      tippen(el("button.taste.gross", {}, "Nochmal versuchen"), () => verbinden()))));
 }
 
 function kopfleiste(wechseln) {
@@ -126,6 +142,7 @@ function start() {
   const banner = el("div.banner", {}, "Keine Verbindung zum MacBook – das Licht läuft dort weiter. Verbinde neu …");
   const gesangBanner = el("div.gesang-banner", { hidden: true });
   const quer = el("div.quer-hinweis", {}, "Bitte das iPad quer halten.");
+  const abgelehnt = abgelehntFenster();
   let aufraeumen = null;
   const kopf = kopfleiste(wechseln);
   function wechseln(id) {
@@ -138,11 +155,12 @@ function start() {
   }
   const chatSteuerung = chatLeiste(chat);
   document.body.replaceChildren(el("div.rahmen", {}, kopf.element, el("div.mitte", {}, inhalt, master), banner, gesangBanner),
-    chat, el("div.toasts", { id: "toasts" }), quer);
+    chat, el("div.toasts", { id: "toasts" }), quer, abgelehnt);
   masterSpalte(master, { chatOeffnen: () => chatSteuerung.oeffnen() });
   wechseln(erinnern("ansicht", "wing"));
   abonnieren((s, teile) => {
     if (teile.includes("verbunden")) document.body.classList.toggle("getrennt", !s.verbunden);
+    if (teile.includes("abgelehnt")) abgelehnt.hidden = !s.abgelehnt;
     if (teile.includes("meld")) for (const text of s.z.meld || []) meldung(text, "hinweis");
     if (teile.includes("gesang")) {
       // Großes Banner, wenn das Gesang-Programm Hilfe am Pult braucht (rot) oder etwas ausgelassen hat (gelb)

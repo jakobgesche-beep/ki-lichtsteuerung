@@ -199,7 +199,8 @@ class Fernbedienung:
         with self.sperre:
             if self.server is not None:
                 return
-            port = port or _freier_port(host, PORT_WUNSCH, warten_s=8.0 if self.kopplung.hat_ipad() else 0.0)
+            port = port or _freier_port(host, PORT_WUNSCH,
+                                        warten_s=8.0 if self.kopplung.hat_ipad() or self.war_an() else 0.0)
             if port != PORT_WUNSCH and host == self.host:
                 logging.warning("Netz-Server: Port %d belegt, nehme %d (Lesezeichen auf dem iPad passen dann nicht)",
                                 PORT_WUNSCH, port)
@@ -217,8 +218,20 @@ class Fernbedienung:
             self.pin, self.handys, self.fehler = self._neue_pin(), {}, None
             self.fehlversuche, self.fehlversuche_gesamt, self.gesperrt_bis = {}, 0, 0.0
         self.show.rueckblick.ereignis("fernbedienung", an=True)
+        if host == self.host and not self.war_an():
+            try:
+                self._einstellung_setzen(war_an=True)
+            except OSError as fehler:
+                logging.warning("Netz-Einstellung nicht gespeichert: %s", fehler)
 
-    def ausschalten(self) -> None:
+    def ausschalten(self, merken: bool = False) -> None:
+        """`merken`: von Hand ausgeschaltet – dann beim nächsten Start nicht von selbst wieder an.
+        (Beim Beenden der App bleibt der Merker, damit er beim nächsten Start wieder läuft.)"""
+        if merken:
+            try:
+                self._einstellung_setzen(war_an=False)
+            except OSError as fehler:
+                logging.warning("Netz-Einstellung nicht gespeichert: %s", fehler)
         with self.sperre:
             server, faden = self.server, self._faden
             self.server, self._faden, self.pin, self.handys = None, None, None, {}
@@ -237,15 +250,26 @@ class Fernbedienung:
 
     # --- iPad-Pult ---------------------------------------------------------------------
 
+    def _einstellungen(self) -> dict:
+        return daten.lese_json_sicher(self.einstellung_pfad, {}) or {}
+
+    def _einstellung_setzen(self, **werte) -> None:
+        daten.schreibe_json(self.einstellung_pfad, {**self._einstellungen(), **werte})
+
     def beim_start(self) -> bool:
-        return bool((daten.lese_json_sicher(self.einstellung_pfad, {}) or {}).get("beim_start", True))
+        return bool(self._einstellungen().get("beim_start", True))
 
     def beim_start_setzen(self, an: bool) -> None:
-        daten.schreibe_json(self.einstellung_pfad, {"beim_start": bool(an)})
+        self._einstellung_setzen(beim_start=bool(an))
+
+    def war_an(self) -> bool:
+        """Lief der Netz-Server beim letzten Mal (und wurde nicht von Hand ausgeschaltet)?"""
+        return bool(self._einstellungen().get("war_an", False))
 
     def automatisch_starten(self) -> None:
-        """Beim Programmstart: Ist ein iPad gekoppelt (und nicht abgeschaltet), läuft der Netz-Server gleich mit."""
-        if self.kopplung.hat_ipad() and self.beim_start():
+        """Beim Programmstart: Ist ein iPad gekoppelt oder lief der Netz-Server beim letzten Mal, läuft er gleich mit.
+        (Früher nur mit gekoppeltem iPad – nachdem am 3.12. alle iPads entfernt waren, kam das neue nicht mehr rein.)"""
+        if self.beim_start() and (self.kopplung.hat_ipad() or self.war_an()):
             try:
                 self.einschalten()
             except Exception as fehler:
@@ -280,7 +304,7 @@ class Fernbedienung:
                 self._qr = (link, qr_svg(link))
             qr = self._qr[1]
         return {"an": self.server is not None, "port": self.port, "links": links, "qr": qr, "fenster": fenster,
-                "geraete": self.kopplung.liste(), "verbunden": self.hub.anzahl(), "beim_start": self.beim_start(),
+                "geraete": self.kopplung.liste(self.hub.verbundene()), "verbunden": self.hub.anzahl(), "beim_start": self.beim_start(),
                 "fehler": self.fehler}
 
     @staticmethod
@@ -418,7 +442,8 @@ class Fernbedienung:
         @app.post("/pult/koppeln")
         def pult_koppeln(anfrage: Request, auftrag: dict = Body(...)):
             adresse = anfrage.client.host if anfrage.client else "?"
-            token = fern.kopplung.koppeln(str(auftrag.get("pin", "")), str(auftrag.get("name", "iPad")), adresse)
+            token = fern.kopplung.koppeln(str(auftrag.get("pin", "")), str(auftrag.get("name", "iPad")), adresse,
+                                          art=str(auftrag.get("art", "")))
             fern.show.rueckblick.ereignis("fernbedienung", handy="iPad gekoppelt")
             return {"token": token}
 

@@ -18,7 +18,7 @@ export function ipadSeite(wurzel) {
         <div class="kasten"><h2>Gekoppelte iPads</h2>
           <div id="geraete" class="leise">Noch keins.</div>
           <label class="schalter"><input type="checkbox" id="beim-start"> iPad-Pult beim Start der Lichtsteuerung einschalten
-            (wenn ein iPad gekoppelt ist)</label>
+            (wenn ein iPad gekoppelt ist oder der Netz-Server beim letzten Mal lief)</label>
           <p><button id="an">Netz-Server einschalten</button> <button id="aus">Ausschalten</button> <span id="status" class="leise"></span></p>
         </div>
       </div>
@@ -51,10 +51,18 @@ export function ipadSeite(wurzel) {
           ${z.links.map((l) => `<p><span class="leise">${l.art === "name" ? "Adresse (bleibt gleich):" : "oder über die IP:"}</span><br><code>${t(l.link.replace(/\?pin=\d+/, ""))}</code></p>`).join("")}
         </div>
       </div>` : (z.links.length ? `<p class="leise">Adresse fürs iPad: <code>${t(z.links[0].link)}</code></p>` : "");
-    feld("geraete").innerHTML = z.geraete.length ? `<table><tr><th>Name</th><th>gekoppelt</th><th>zuletzt</th><th></th></tr>${z.geraete.map((g) => `
-      <tr><td>${t(g.name)}</td><td>${t(g.seit)}</td><td>${t(g.zuletzt)}</td><td><button class="gefahr" data-weg="${g.nummer}">Entfernen</button></td></tr>`).join("")}</table>` : "Noch keins.";
+    feld("geraete").innerHTML = z.geraete.length ? `<table><tr><th></th><th>Name</th><th>wo</th><th>Adresse</th><th>gekoppelt</th><th>zuletzt</th><th></th></tr>${z.geraete.map((g) => `
+      <tr><td><span class="ipad-punkt${g.verbunden ? " an" : ""}" title="${g.verbunden ? "gerade verbunden" : "nicht verbunden"}"></span></td>
+        <td>${t(g.name)}</td><td>${t(g.art || "–")}</td><td>${t(g.ip || "–")}</td><td>${t(g.seit)}</td><td>${g.verbunden ? "<b>jetzt</b>" : t(g.zuletzt)}</td>
+        <td><button class="gefahr" data-weg="${g.nummer}" data-verbunden="${g.verbunden ? 1 : 0}" data-name="${t(g.name)}">Entfernen</button></td></tr>`).join("")}</table>
+      <p class="leise">„wo“: Symbol = vom Home-Bildschirm (so soll es sein), Safari = im Browser gekoppelt. Grüner Punkt = gerade verbunden.</p>` : "Noch keins.";
     wurzel.querySelectorAll("[data-weg]").forEach((knopf) => {
-      knopf.onclick = async () => { if (confirm("Dieses iPad entfernen? Es muss danach neu gekoppelt werden.")) zeigen(await senden("/netz/entfernen", { nummer: Number(knopf.dataset.weg) })); };
+      knopf.onclick = async () => {
+        const frage = knopf.dataset.verbunden === "1"
+          ? `„${knopf.dataset.name}“ ist GERADE VERBUNDEN und wird sofort getrennt. Wirklich entfernen? Es muss danach neu gekoppelt werden.`
+          : "Dieses iPad entfernen? Es muss danach neu gekoppelt werden.";
+        if (confirm(frage)) zeigen(await senden("/netz/entfernen", { nummer: Number(knopf.dataset.weg) }));
+      };
     });
   }
   async function laden() { try { zeigen(await api("/netz")); } catch {} }

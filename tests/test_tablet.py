@@ -52,6 +52,46 @@ def test_zu_viele_falsche_pins_sperren(tmp_path):
     assert k.koppeln(pin, "anderes iPad", "6.6.6.6")                       # andere Geräte nicht
 
 
+def test_gleiches_geraet_ersetzt_alten_eintrag(tmp_path, caplog):
+    """3.12.: Vier gleiche „iPad Licht“-Einträge – am Abend wurde der falsche entfernt. Jetzt ersetzt eine neue
+    Kopplung desselben Geräts (gleicher Name, gleiche Adresse) den alten Eintrag; ein anderes iPad heißt „… 2“."""
+    k = Kopplung(tmp_path / "netz_geraete.json")
+    alt = k.koppeln(k.fenster_oeffnen()["pin"], "iPad Licht", "10.0.0.5", art="safari")
+    neu = k.koppeln(k.fenster_oeffnen()["pin"], "iPad Licht", "10.0.0.5", art="symbol")
+    assert [g["name"] for g in k.liste()] == ["iPad Licht"] and k.liste()[0]["art"] == "Symbol"
+    assert k.pruefen(alt) is None and k.pruefen(neu) is not None
+    k.koppeln(k.fenster_oeffnen()["pin"], "iPad Licht", "10.0.0.9", art="symbol")
+    assert [g["name"] for g in k.liste()] == ["iPad Licht", "iPad Licht 2"]
+    assert k.liste()[1]["ip"] == "10.0.0.9"
+    with caplog.at_level("WARNING"):
+        k.entfernen(1)
+    assert "„iPad Licht 2“ (10.0.0.9) am MacBook entfernt" in caplog.text
+    with caplog.at_level("WARNING"):
+        k.alle_entfernen()
+    assert "alle 1 Geräte" in caplog.text
+
+
+def test_netz_server_startet_auch_ohne_ipad_wenn_er_zuletzt_lief(show, monkeypatch):
+    """3.12.: Alle iPads entfernt → beim nächsten Start lief der Netz-Server nicht → das neue iPad kam nicht rein."""
+    fern = show.fernbedienung
+    gestartet = []
+    monkeypatch.setattr(fern, "einschalten", lambda *a, **k: gestartet.append(1))
+    fern.automatisch_starten()
+    assert gestartet == []                                   # nie benutzt: bleibt aus
+    fern._einstellung_setzen(war_an=True)
+    fern.automatisch_starten()
+    assert gestartet == [1]
+    fern.beim_start_setzen(False)                            # „beim Start einschalten“ aus: bleibt aus
+    assert fern.war_an() is True
+    fern.automatisch_starten()
+    assert gestartet == [1]
+    fern.beim_start_setzen(True)
+    fern.ausschalten()                                       # Beenden der App: Merker bleibt
+    assert fern.war_an() is True
+    fern.ausschalten(merken=True)                            # von Hand aus: nächstes Mal nicht von selbst
+    assert fern.war_an() is False
+
+
 # --- Seite und Dateien -------------------------------------------------------------------------------
 
 def test_seite_dateien_und_kein_ausbruch(show):
@@ -97,6 +137,33 @@ def test_falscher_schluessel_und_fremde_seite_kommen_nicht_rein(show):
         with pytest.raises(WebSocketDisconnect) as fehler:
             ws.receive_json()
         assert fehler.value.code == 4403
+
+
+def test_ablehnung_steht_im_logbuch(show, caplog):
+    client = TestClient(show.fernbedienung.app)
+    with caplog.at_level("WARNING"):
+        with client.websocket_connect("/pult/ws") as ws:
+            ws.send_json({"typ": "hallo", "token": "entfernt"})
+            with pytest.raises(WebSocketDisconnect):
+                ws.receive_json()
+    assert "abgelehnt (nicht oder nicht mehr gekoppelt)" in caplog.text
+
+
+def test_am_mac_entferntes_ipad_wird_sofort_getrennt(show):
+    """Vorher blieb ein entferntes iPad verbunden, bis es zufällig neu verband – und war dann plötzlich weg."""
+    token = _koppeln(show)
+    client = TestClient(show.fernbedienung.app)
+    with client.websocket_connect("/pult/ws") as ws:
+        ws.send_json({"typ": "hallo", "token": token})
+        _bis(ws, lambda n: n.get("typ") == "zustand")
+        liste = show.fernbedienung.ipad_zustand()["geraete"]
+        assert liste[0]["verbunden"] is True and liste[0]["ip"] and "hash" not in liste[0]
+        show.fernbedienung.kopplung.entfernen(0)
+        with pytest.raises(WebSocketDisconnect) as fehler:
+            for _ in range(500):
+                ws.receive_json()
+        assert fehler.value.code == 4401
+    assert show.fernbedienung.ipad_zustand()["geraete"] == []
 
 
 def test_stand_fader_tasten_und_verbotenes(show):

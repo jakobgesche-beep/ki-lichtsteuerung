@@ -175,6 +175,7 @@ class Verbindung:
         self.fader_neu: dict = {}         # Fader-Nummer -> (Wert, seq): nur der neueste zählt
         self.sperre = asyncio.Lock()      # nie zwei Nachrichten gleichzeitig senden
         self.tot = False                  # eine Sendung hing: nichts mehr schicken, Verbindung wird beendet
+        self.hash = ""                    # Fingerabdruck des Geräts (fällt es am MacBook weg, wird getrennt)
 
     async def senden(self, nachricht: dict) -> None:
         if self.tot:
@@ -219,11 +220,27 @@ class Hub:
         self._fest: Optional[dict] = None
         self._fest_kennung = 0
         self._fest_zeit = 0.0
+        self._kopplung_stand = kopplung.aenderung
         self.internet: Optional[bool] = None
         self._internet_zeit = -INTERNET_S
 
     def anzahl(self) -> int:
         return len(self.verbindungen)
+
+    def verbundene(self) -> set:
+        """Fingerabdrücke der Geräte, die gerade verbunden sind (für die Liste am MacBook)."""
+        return {v.hash for v in list(self.verbindungen)}
+
+    async def _entfernte_trennen(self) -> None:
+        """Am MacBook entfernt (oder neu gekoppelt): Die alte Verbindung sofort trennen, nicht erst beim nächsten Neuverbinden."""
+        if self.kopplung.aenderung == self._kopplung_stand:
+            return
+        self._kopplung_stand = self.kopplung.aenderung
+        erlaubt = self.kopplung.hashes()
+        for verbindung in [v for v in list(self.verbindungen) if v.hash not in erlaubt]:
+            verbindung.tot = True
+            self.verbindungen.discard(verbindung)
+            await self._schliessen(verbindung.ws, 4401)
 
     # --- Eine Verbindung --------------------------------------------------------------
 
@@ -237,11 +254,15 @@ class Hub:
         except Exception:
             await self._schliessen(websocket, 4400)
             return
-        geraet = self.kopplung.pruefen(str(hallo.get("token") or "")) if isinstance(hallo, dict) else None
+        adresse = websocket.client.host if getattr(websocket, "client", None) else "?"
+        geraet = self.kopplung.pruefen(str(hallo.get("token") or ""), adresse) if isinstance(hallo, dict) else None
         if not isinstance(hallo, dict) or hallo.get("typ") != "hallo" or geraet is None:
+            # Steht im Logbuch: Nach dem Abend soll man sehen, warum ein iPad plötzlich neu koppeln wollte
+            logging.warning("iPad-Pult: Gerät von %s abgelehnt (nicht oder nicht mehr gekoppelt)", adresse)
             await self._schliessen(websocket, 4401)
             return
         verbindung = Verbindung(websocket, aktionen.Sitzung(self.show, geraet["name"]))
+        verbindung.hash = geraet["hash"]
         try:
             await self._fest_senden(verbindung, erzwingen=True)
             self.verbindungen.add(verbindung)
@@ -391,6 +412,7 @@ class Hub:
         while self.verbindungen:
             beginn = schleife.time()
             try:
+                await self._entfernte_trennen()
                 if time.monotonic() - self._internet_zeit > INTERNET_S:
                     self._internet_zeit = time.monotonic()
                     threading.Thread(target=self._internet_pruefen, name="Internet?", daemon=True).start()

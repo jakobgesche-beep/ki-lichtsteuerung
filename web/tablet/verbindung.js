@@ -3,7 +3,7 @@
 import { erinnern, merken, meldung } from "./hilfe.js";
 
 const zuhoerer = new Set();
-export const stand = { fest: null, z: { exec: {} }, verbunden: false, rtt: null, version: null };
+export const stand = { fest: null, z: { exec: {} }, verbunden: false, rtt: null, version: null, abgelehnt: false };
 let ws = null;
 let seq = 0;
 const offen = new Map();          // seq -> {fertig, fehler, uhr}
@@ -22,9 +22,14 @@ function melden(teile) { for (const f of zuhoerer) { try { f(stand, teile); } ca
 export function token() { return erinnern("token"); }
 export function abmelden() { merken("token", null); location.reload(); }
 
+// Wo gekoppelt wird: Safari und das Symbol auf dem Home-Bildschirm merken sich die Kopplung getrennt.
+export const IST_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const IM_SYMBOL = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+export const KOPPEL_ART = IM_SYMBOL ? "symbol" : IST_IOS ? "safari" : "browser";
+
 export async function koppeln(pin, name) {
   const antwort = await fetch("/pult/koppeln", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pin, name }) });
+    body: JSON.stringify({ pin, name, art: KOPPEL_ART }) });
   const daten = await antwort.json().catch(() => ({}));
   if (!antwort.ok) throw new Error(daten.fehler || "Koppeln ging nicht.");
   merken("token", daten.token);
@@ -33,6 +38,7 @@ export async function koppeln(pin, name) {
 
 export function verbinden() {
   clearTimeout(neuUhr);
+  if (stand.abgelehnt) { stand.abgelehnt = false; melden(["abgelehnt"]); }
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   const adresse = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/pult/ws`;
   const dieser = new WebSocket(adresse);
@@ -81,7 +87,9 @@ function getrennt(dieser, code, text) {
   for (const [, w] of offen) { clearTimeout(w.uhr); w.fehler(new Error("Keine Verbindung zum MacBook.")); }
   offen.clear();
   melden(["verbunden"]);
-  if (code === 4401) { meldung("Dieses iPad ist nicht (mehr) gekoppelt. Bitte neu koppeln.", "fehler", 8000); merken("token", null); setTimeout(() => location.reload(), 2500); return; }
+  // Abgelehnt: Den Schlüssel NICHT löschen (vielleicht war es nur ein falsches MacBook oder ein Versehen) –
+  // nicht endlos neu versuchen, sondern fragen: „Neu koppeln“ oder „Nochmal versuchen“.
+  if (code === 4401) { stand.abgelehnt = true; melden(["abgelehnt"]); return; }
   if (warVerbunden) meldung(text || "Verbindung zum MacBook weg – das Licht läuft dort weiter. Verbinde neu …", "fehler");
   neuUhr = setTimeout(verbinden, warten);
   warten = Math.min(2000, warten * 2);
