@@ -76,7 +76,9 @@ export function halten(element, an, aus) {
 // Lange drücken (0,6 s): zum Beispiel Executor-Einstellungen öffnen
 export function langDruecken(element, aktion, ms = 600) {
   let uhr = null;
-  element.addEventListener("pointerdown", () => { uhr = setTimeout(() => { uhr = null; aktion(); }, ms); });
+  // Wurde der Knopf beim Antippen neu gebaut (zum Beispiel die Seiten-Knöpfe), kommt kein Loslassen mehr an:
+  // Dann zählt es nicht als langes Drücken.
+  element.addEventListener("pointerdown", () => { uhr = setTimeout(() => { uhr = null; if (element.isConnected) aktion(); }, ms); });
   for (const e of ["pointerup", "pointercancel", "pointerleave", "pointermove"]) {
     element.addEventListener(e, (ev) => {
       if (e === "pointermove" && Math.abs(ev.movementY) + Math.abs(ev.movementX) < 6) return;
