@@ -24,6 +24,7 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Fader 3 auf 50           Exec 3 At 50            Fader schieben
     Go Fader 3 / Go- / Aus   Go Exec 3 / Off Exec 3  ohne Nummer: zuletzt benutzter Fader
     Gehe zu Cue 3            Goto Cue 3              direkt zu Cue 3 (zuletzt benutzter Fader)
+    Pause / Pause Fader 3    Pause Exec 3            Überblendung anhalten, nochmal: weiter
     Gehe zu Fader 2 Cue 4    Goto Exec 2 Cue 4       direkt zu Cue 4 auf Fader 2
     Löschen Fader 3          Delete Exec 3           Fader frei machen (die Sequenz bleibt)
     Löschen Cue 2            Delete Sequence Show    Cue im laufenden Fader / ganze Sequenz
@@ -55,6 +56,7 @@ WOERTER = {
     "label": "label", "beschriften": "label", "oops": "oops", "undo": "oops", "rückgängig": "oops",
     "rueckgaengig": "oops", "page": "seite", "seite": "seite", "highlight": "highlight",
     "hervorheben": "highlight", "grandmaster": "grand", "grand": "grand", "gm": "grand", "tempo": "tempo",
+    "pause": "pause",
     "copy": "kopieren", "kopieren": "kopieren", "kopiere": "kopieren", "move": "bewegen", "bewegen": "bewegen",
     "fade": "zeit", "zeit": "zeit", "delay": "verzoegerung", "verzögerung": "verzoegerung",
     "verzoegerung": "verzoegerung", "merge": "zusammenfuehren", "zusammenführen": "zusammenfuehren",
@@ -65,7 +67,8 @@ STORE_ARTEN = ("zusammenfuehren", "ueberschreiben", "einfuegen")
 DEUTSCHE_FARBEN = {"red": "rot", "green": "gruen", "grün": "gruen", "blue": "blau", "white": "weiss",
                    "weiß": "weiss", "yellow": "gelb", "warm": "warmweiss", "warmweiß": "warmweiss"}
 # Wörter, die einen Namen beenden ("Zuweisen Sequenz Rote Show auf Fader 3")
-ENDE_DES_NAMENS = set(WOERTER.values()) - {"plus", "bis", "voll", "cue", "tempo"}
+# („Pause“ nicht: eine Sequenz darf „Pause“ heißen)
+ENDE_DES_NAMENS = set(WOERTER.values()) - {"plus", "bis", "voll", "cue", "tempo", "pause"}
 
 
 class BefehlsFehler(ValueError):
@@ -158,6 +161,11 @@ class Befehlszeile:
                                         + (f" Es gibt: {', '.join(nrs[:12])}{' …' if len(nrs) > 12 else ''}." if nrs else ""))
                 pult.goto(nummer, stelle, time.monotonic())
                 antworten.append(f"Fader {nummer}: Cue {nr_text(cue)} ({executor.sequenz['cues'][stelle].get('name', '')})")
+                continue
+            if wort == "pause":
+                nummer, i = self._optionaler_fader(teile, i + 1)
+                pausiert = pult.pause(nummer, time.monotonic())
+                antworten.append(f"Fader {nummer}: " + ("Pause" if pausiert else "läuft weiter"))
                 continue
             if wort in ("go", "zurueck", "aus"):
                 nummer, i = self._optionaler_fader(teile, i + 1)

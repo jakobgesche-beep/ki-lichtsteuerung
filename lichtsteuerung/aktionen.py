@@ -30,6 +30,7 @@ class Sitzung:
         self.show = show
         self.name = name
         self.flashes: set = set()
+        self.temps: set = set()           # gehaltene Temp-Tasten (Fader-Nummern)
         self.halten: set = set()
         self.befehlszeile = Befehlszeile(show)
 
@@ -70,6 +71,8 @@ def taste(show, d, sitzung):
         show.pult.taste(nummer, art, jetzt, an=an, erwartet=erwartet)
     if art == "flash":
         (sitzung.flashes.add if an else sitzung.flashes.discard)(nummer)
+    if art == "temp":
+        (sitzung.temps.add if an else sitzung.temps.discard)(nummer)
 
 
 def grand(show, d, sitzung):
@@ -518,10 +521,16 @@ def loslassen(show, sitzung: Sitzung) -> None:
                 show.pult.flash(nummer, False, jetzt)
             except ValueError:
                 pass
+        for nummer in list(sitzung.temps):
+            try:
+                show.pult.temp(nummer, False, jetzt)
+            except ValueError:
+                pass
         for art in list(sitzung.halten):
             try:
                 show.pult.halten_setzen(art, False, jetzt)
             except ValueError:
                 pass
     sitzung.flashes.clear()
+    sitzung.temps.clear()
     sitzung.halten.clear()

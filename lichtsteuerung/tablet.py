@@ -78,7 +78,8 @@ def _executor(pult, e) -> dict:
     if e.sequenz and 0 <= e.index < len(e.sequenz["cues"]):
         cue = e.sequenz["cues"][e.index]
         dauer = float(cue.get("zeit_s") or 0)
-        info["blende"] = 1.0 if dauer <= 0 else _r(min(1.0, (time.monotonic() - e.start) / dauer), 2)
+        uhr = e.pause_seit if e.pause_seit is not None else time.monotonic()      # Pause: Balken steht
+        info["blende"] = 1.0 if dauer <= 0 else _r(max(0.0, min(1.0, (uhr - e.start) / dauer)), 2)
     return info
 
 

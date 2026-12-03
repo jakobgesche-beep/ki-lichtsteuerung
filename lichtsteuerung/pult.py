@@ -338,7 +338,11 @@ SONG_NUMMER = 99                # eigener Platz für Song-Start: nimmt keinem Fa
 FLASH_MAX_S = 20.0              # eine hängende Flash-Taste geht von selbst aus
 FADER_NULL = 0.02               # so tief = „Fader steht unten“: Go zieht ihn dann auf 100 %
 # Tasten eines Executors (wie die drei Tasten pro Fader am grandMA): was jede Taste macht
-TASTEN_ARTEN = {"go": "Go+", "zurueck": "Go−", "toggle": "An/Aus", "flash": "Flash", "aus": "Aus"}
+TASTEN_ARTEN = {"go": "Go+", "zurueck": "Go−", "toggle": "An/Aus", "flash": "Flash", "aus": "Aus",
+                "temp": "Temp", "pause": "Pause", "anfang": "Anfang"}
+# temp     an, solange gedrückt – mit seinem Fader (Flash geht dagegen auf 100 %). Loslassen: aus, wenn Temp
+#          ihn eingeschaltet hat. pause: hält die Überblendung an (Effekte laufen weiter), nochmal: weiter.
+# anfang   zurück zu Cue 1 (wie „Top“ am Pult)
 TASTEN_PLAETZE = ("oben", "mitte", "unten")
 EXECUTOR_FARBEN = ("#3f7fc0", "#c9a227", "#9b6bd6", "#3aa55c", "#d9534f", "#e07b39", "#2bb3b3", "#d36fb4",
                    "#8d9196", "#5b6cff", "#9acd32", "#f2c200")
@@ -424,6 +428,8 @@ class Executor:
         self.farbe: Optional[str] = None     # eigene Farbe des Executors (wie am Pult), None = nach Art
         self.go_auf_eins = False      # Go wartet auf die nächste Eins im Takt
         self.vorgemerkt: Optional[dict] = None   # Go wartet gerade: {"index", "takt", "seit"}
+        self.temp_seit: Optional[float] = None     # Temp-Taste hält ihn gerade an (und hat ihn eingeschaltet)
+        self.pause_seit: Optional[float] = None    # Pause: Überblendung steht seit …
 
     @property
     def aktiv(self) -> bool:
@@ -434,6 +440,7 @@ class Executor:
         self.art = "sequenz" if sequenz else None
         self.gruppe, self.label, self.zeitcode, self.stumm = None, None, False, False
         self.flash_seit, self.flash_startete, self.sofort, self.vorgemerkt = None, False, False, None
+        self.temp_seit = self.pause_seit = None
         if sequenz is None:
             self.tasten, self.farbe, self.go_auf_eins = None, None, False
             self.mischung, self.aus_zeit_s = self.standard_mischung, AUS_ZEIT_S
@@ -493,10 +500,10 @@ class Executor:
         verzoegerung = (self.sequenz["cues"][index].get("verzoegerung_s") or 0.0) if self.sequenz else 0.0
         self.vorher = dict(self.zuletzt)
         self.index, self.start, self.aus_seit, self.sofort = index, jetzt + verzoegerung, None, False
-        self.vorgemerkt = None
+        self.vorgemerkt = self.pause_seit = None
 
     def aus(self, jetzt: float) -> None:
-        self.vorgemerkt = None
+        self.vorgemerkt = self.pause_seit = self.temp_seit = None
         if self.index >= 0:
             self.vorher = dict(self.zuletzt)
             self.index, self.start, self.aus_seit, self.sofort = -1, jetzt, jetzt, False
@@ -504,7 +511,22 @@ class Executor:
     def sofort_aus(self) -> None:
         """Ohne Ausblenden aus, zum Beispiel beim Loslassen von Flash."""
         self.index, self.aus_seit, self.vorher, self.zuletzt, self.sofort = -1, None, {}, {}, False
-        self.vorgemerkt = None
+        self.vorgemerkt = self.pause_seit = self.temp_seit = None
+
+    def pause(self, jetzt: float) -> bool:
+        """Pause wie am Pult: Die Überblendung (und Folgen-Zeiten) stehen. Nochmal: Es geht weiter, wo es stand.
+        Gibt zurück, ob er jetzt pausiert."""
+        if self.pause_seit is not None:
+            verschoben = jetzt - self.pause_seit
+            self.start += verschoben
+            if self.aus_seit is not None:
+                self.aus_seit += verschoben
+            self.pause_seit = None
+            return False
+        if self.index < 0 and self.aus_seit is None:
+            return False                      # läuft nicht: nichts anzuhalten
+        self.pause_seit = jetzt
+        return True
 
     def naechster_index(self) -> Optional[int]:
         if not self.sequenz or not self.sequenz["cues"]:
@@ -931,6 +953,14 @@ class Pult:
             self.go(nummer, jetzt, -1)
         elif taste == "aus":
             self.aus(nummer, jetzt)                # zweimal Aus schadet nie
+        elif taste == "temp":
+            self.temp(nummer, an, jetzt)
+        elif taste == "pause":
+            if an:
+                self.pause(nummer, jetzt)
+        elif taste == "anfang":
+            if an and executor.art == "sequenz" and executor.sequenz and executor.sequenz["cues"]:
+                self.goto(nummer, 0, jetzt)
         elif taste == "toggle":
             if executor.art == "gruppe":
                 laeuft = not executor.stumm
@@ -950,6 +980,48 @@ class Pult:
                 self.aus(nummer, jetzt)
             else:
                 self.go(nummer, jetzt, 1)
+
+    def temp(self, nummer: int, an: bool, jetzt: float) -> None:
+        """Temp: solange gedrückt an, mit seinem Fader (Flash geht auf 100 %). Loslassen schaltet nur aus, was
+        Temp eingeschaltet hat – ein Fader, der schon lief, läuft weiter."""
+        executor = self.executor(nummer)
+        if executor.art is None:
+            raise ValueError(f"Auf Fader {nummer} liegt nichts.")
+        if executor.art == "tempo":
+            if an:
+                self.tap(jetzt)
+            return
+        if not an:
+            if executor.temp_seit is not None:
+                executor.temp_seit = None
+                if executor.art == "gruppe":
+                    executor.stumm = True
+                elif executor.art == "automatik":
+                    self.automatik_schalten(False, jetzt)
+                else:
+                    self.aus(nummer, jetzt)
+            return
+        if executor.art == "gruppe":
+            if executor.stumm:
+                executor.stumm, executor.temp_seit = False, jetzt
+        elif executor.art == "automatik":
+            if executor.fader <= FADER_NULL:
+                self.automatik_schalten(True, jetzt)
+                executor.temp_seit = jetzt
+        elif executor.index < 0:
+            if executor.sequenz is None or not executor.sequenz["cues"]:
+                raise ValueError(f"Auf Fader {nummer} liegt nichts.")
+            self._fader_hoch(executor, nummer, jetzt)
+            executor.gehe_zu(0, jetzt)            # sofort, auch wenn der Fader sonst auf die Eins wartet
+            self.nach_oben(executor, jetzt, umschalten=False)
+            executor.temp_seit = jetzt
+
+    def pause(self, nummer: int, jetzt: float) -> bool:
+        """Pause-Taste: Überblendung anhalten oder weiterlaufen lassen. Gibt zurück, ob er jetzt pausiert."""
+        executor = self.executor(nummer)
+        if executor.zeitcode:
+            raise ValueError("Dieser Fader läuft nach der Zeit im Song. Pause geht hier nicht.")
+        return executor.pause(jetzt)
 
     def label_setzen(self, nummer: int, text: str) -> None:
         executor = self.executor(nummer)
@@ -1462,6 +1534,8 @@ class Pult:
         for executor in self.executoren + [self.automatik_platz]:
             if executor.flash_seit is not None and jetzt - executor.flash_seit > FLASH_MAX_S:
                 self._flash_loslassen(executor)        # hängende Flash-Taste
+            if executor.temp_seit is not None and jetzt - executor.temp_seit > FLASH_MAX_S:
+                self.temp(executor.nummer, False, jetzt)   # hängende Temp-Taste
         zustand = self._automatik_einmischen(zustand)
         herkunft = self.herkunft
         herkunft.beginnen(jetzt, zustand)
@@ -1554,6 +1628,8 @@ class Pult:
             executor.gehe_zu(ziel, jetzt)
 
     def _executor(self, executor: Executor, zustand: dict, jetzt: float) -> dict:
+        if executor.pause_seit is not None:
+            jetzt = executor.pause_seit          # Pause: Für die Überblendung steht die Uhr
         if executor.zeitcode == "song":
             song = getattr(self.show, "song", None)
             stelle = song.stelle(jetzt) if song is not None and song.laeuft_auf(executor.nummer) else None
@@ -1573,7 +1649,7 @@ class Pult:
             faellig = zeit + warten if art == "folgen" else warten - (cue.get("verzoegerung_s") or 0.0)
             # Läuft die Sequenz nach der Zeit (Song-Start, Probe ansehen), bestimmt nur die Stelle im Song
             # den Cue. Ein Akzent darf dort nicht "Go" auslösen: Im Song-Modus hieße das "nächster Teil".
-            if art != "go" and not executor.zeitcode and jetzt - executor.start >= faellig:
+            if art != "go" and not executor.zeitcode and executor.pause_seit is None and jetzt - executor.start >= faellig:
                 if executor is self.tasten:
                     executor.go(jetzt)          # Show-Tasten: zum Beispiel vom weißen Schlag in den Drop
                 else:
@@ -1671,7 +1747,8 @@ class Pult:
                            else executor.index >= 0),
                 "tasten": self.tasten_fuer(executor), "farbe": executor.farbe,
                 "mischung": executor.mischung, "aus_zeit_s": executor.aus_zeit_s,
-                "go_auf_eins": executor.go_auf_eins, "wartet": executor.vorgemerkt is not None}
+                "go_auf_eins": executor.go_auf_eins, "wartet": executor.vorgemerkt is not None,
+                "pausiert": executor.pause_seit is not None, "temp": executor.temp_seit is not None}
         if executor.vorgemerkt is not None and executor.sequenz:
             stelle = executor.vorgemerkt["index"]
             info["wartet_nr"] = nr_text(executor.sequenz["cues"][stelle].get("nr", stelle + 1))

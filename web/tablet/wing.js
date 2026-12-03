@@ -6,7 +6,9 @@ import { fader } from "./fader.js";
 import { buehne2d } from "./buehne2d.js";
 import { ziel, zielAbonnieren, zielGetroffen, blatt, eingabe, frage } from "./kontext.js";
 
-const TASTE_TEXT = { go: "GO+", zurueck: "GO−", toggle: "AN / AUS", flash: "FLASH", aus: "AUS" };
+const TASTE_TEXT = { go: "GO+", zurueck: "GO−", toggle: "AN / AUS", flash: "FLASH", aus: "AUS", temp: "TEMP",
+  pause: "PAUSE", anfang: "ANFANG" };
+const GEHALTEN = ["flash", "temp"];        // diese Tasten wirken nur, solange der Finger drauf ist
 const ART_FARBE = { sequenz: "#3f7fc0", gruppe: "#c9a227", tempo: "#9b6bd6", automatik: "#2bb3b3" };
 
 function executorSpalte(nr) {
@@ -22,7 +24,7 @@ function executorSpalte(nr) {
   function tasteDruecken(platz, an = true) {
     if (!info || !info.art) return;
     const art = info.tasten?.[platz];
-    if (art === "flash") return befehl("taste", { nr, taste: "flash", an }).catch(() => {});
+    if (GEHALTEN.includes(art)) return befehl("taste", { nr, taste: art, an }).catch(() => {});
     if (!an) return;
     if (art === "toggle") return befehl("taste", { nr, taste: "toggle", erwartet: !info.laeuft }).catch(() => {});
     return befehl("taste", { nr, taste: art }).catch(() => {});
@@ -33,7 +35,7 @@ function executorSpalte(nr) {
       if (zielGetroffen(nr)) return;
       if (!info?.art) return leerAntippen();
       tasteDruecken(platz, true);
-    }, () => { if (info?.tasten?.[platz] === "flash") tasteDruecken(platz, false); });
+    }, () => { if (GEHALTEN.includes(info?.tasten?.[platz])) tasteDruecken(platz, false); });
   }
 
   function leerAntippen() {
@@ -54,11 +56,12 @@ function executorSpalte(nr) {
     spalte.classList.toggle("laeuft", Boolean(neu?.laeuft) && !leer);
     spalte.classList.toggle("wartet", Boolean(neu?.wartet) && !leer);
     spalte.classList.toggle("flash", Boolean(neu?.flash));
+    spalte.classList.toggle("pausiert", Boolean(neu?.pausiert) && !leer);
     spalte.classList.toggle("fader-null", !leer && neu.laeuft && neu.fader <= 0.02);
     spalte.style.setProperty("--exec-farbe", neu?.farbe || ART_FARBE[neu?.art] || "#3a3d42");
     kopfName.textContent = leer ? "leer" : (neu.label || neu.name || neu.sequenz || neu.gruppe || "Tempo");
     kopfCue.textContent = leer ? "" : neu.art === "sequenz"
-      ? (neu.index >= 0 ? `${neu.cue_nr ?? neu.index + 1} ${neu.cue || ""}` : `${neu.anzahl} Cue${neu.anzahl === 1 ? "" : "s"}`)
+      ? (neu.pausiert ? "⏸ " : "") + (neu.index >= 0 ? `${neu.cue_nr ?? neu.index + 1} ${neu.cue || ""}` : `${neu.anzahl} Cue${neu.anzahl === 1 ? "" : "s"}`)
       : neu.art === "gruppe" ? `Gruppe${neu.stumm ? " · aus" : ""}`
       : neu.art === "automatik" ? (neu.laeuft ? "Musik-Licht" : "Musik-Licht aus") : `Tempo ×${neu.faktor ?? 1}`;
     balken.firstChild.style.width = `${Math.round((neu?.blende ?? 0) * 100)}%`;
@@ -66,7 +69,8 @@ function executorSpalte(nr) {
     for (const platz of ["oben", "mitte", "unten"]) {
       const art = neu?.tasten?.[platz];
       tasten[platz].textContent = leer ? "" : neu.art === "tempo" && art !== "aus" ? "TAP" : (TASTE_TEXT[art] || "");
-      tasten[platz].classList.toggle("an", !leer && ((art === "toggle" && neu.laeuft) || (art === "flash" && neu.flash)));
+      tasten[platz].classList.toggle("an", !leer && ((art === "toggle" && neu.laeuft) || (art === "flash" && neu.flash)
+        || (art === "temp" && neu.temp) || (art === "pause" && neu.pausiert)));
       tasten[platz].disabled = leer;
     }
     f.sperren(leer);

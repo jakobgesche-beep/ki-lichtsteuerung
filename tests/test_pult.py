@@ -811,3 +811,84 @@ def test_wechsel_vom_publikum_auf_die_buehne_schwenkt_nie_durch_die_koepfe(show)
         show.baue_bild(1.0 + i / 40)
         assert not any("Sperrzone" in m for m in show.meldungen)
     assert kopf(show, show.baue_bild(7.0))["hell"] == 1
+
+
+# --- Neue Tastenarten: Temp, Pause, Anfang ---------------------------------------------------------------
+
+def _zwei_cues(show, zeit=4.0):
+    show.pult.sequenz_speichern({"name": "Z", "cues": [
+        cue("a", [{"geraet": "par-1", "helligkeit": 1}], zeit=0.0),
+        cue("b", [{"geraet": "par-1", "helligkeit": 0.0}], zeit=zeit)]})
+    show.pult.zuweisen(1, "sequenz", "Z")
+
+
+def test_temp_nur_solange_gedrueckt_und_mit_seinem_fader(show):
+    _zwei_cues(show)
+    p = show.pult
+    p.executor(1).fader = 0.5
+    p.taste(1, "temp", 0.0, an=True)
+    bild = show.baue_bild(0.1)
+    assert p.executor(1).index == 0 and bild[DIMMER] == round(0.5 * 255)     # sein Fader, nicht 100 % wie Flash
+    p.taste(1, "temp", 0.2, an=False)
+    assert p.executor(1).index == -1
+    p.go(1, 1.0)                                         # läuft schon: Temp schaltet beim Loslassen nicht aus
+    p.taste(1, "temp", 1.1, an=True)
+    p.taste(1, "temp", 1.2, an=False)
+    assert p.executor(1).index == 0
+
+
+def test_haengende_temp_taste_geht_von_selbst_los(show):
+    from lichtsteuerung.pult import FLASH_MAX_S
+    _zwei_cues(show)
+    show.pult.taste(1, "temp", 0.0, an=True)
+    show.baue_bild(FLASH_MAX_S + 1)
+    assert show.pult.executor(1).index == -1
+
+
+def test_pause_haelt_die_ueberblendung_an(show):
+    _zwei_cues(show, zeit=4.0)
+    p = show.pult
+    p.go(1, 0.0)
+    show.baue_bild(0.5)
+    p.go(1, 1.0)                                         # Cue b blendet 4 s auf 0
+    assert show.baue_bild(3.0)[DIMMER] == round(0.5 * 255)
+    p.taste(1, "pause", 3.0)
+    assert p.executor_info(p.executor(1))["pausiert"]
+    assert show.baue_bild(10.0)[DIMMER] == round(0.5 * 255)                   # steht
+    p.taste(1, "pause", 10.0)                                                  # weiter, wo es stand
+    assert show.baue_bild(11.0)[DIMMER] == round(0.25 * 255)
+    assert show.baue_bild(12.5)[DIMMER] == 0
+
+
+def test_pause_haelt_auch_folgen_an(show):
+    show.pult.sequenz_speichern({"name": "F", "cues": [
+        cue("a", [{"geraet": "par-1", "helligkeit": 1}], zeit=0.0, folgen=1.0),
+        cue("b", [{"geraet": "par-1", "helligkeit": 0.2}], zeit=0.0)]})
+    show.pult.zuweisen(1, "sequenz", "F")
+    show.pult.go(1, 0.0)
+    show.pult.pause(1, 0.5)
+    show.baue_bild(5.0)
+    assert show.pult.executor(1).index == 0
+    show.pult.pause(1, 5.0)
+    show.baue_bild(5.6)
+    assert show.pult.executor(1).index == 1
+
+
+def test_anfang_springt_zu_cue_1(show):
+    _zwei_cues(show, zeit=0.0)
+    p = show.pult
+    p.go(1, 0.0)
+    p.go(1, 0.5)
+    assert p.executor(1).index == 1
+    p.taste(1, "anfang", 1.0)
+    assert p.executor(1).index == 0
+
+
+def test_ipad_laesst_temp_beim_abbruch_los(show):
+    from lichtsteuerung import aktionen
+    _zwei_cues(show)
+    sitzung = aktionen.Sitzung(show)
+    aktionen.taste(show, {"nr": 1, "taste": "temp", "an": True}, sitzung)
+    assert show.pult.executor(1).index == 0 and sitzung.temps == {1}
+    aktionen.loslassen(show, sitzung)
+    assert show.pult.executor(1).index == -1

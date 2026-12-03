@@ -175,3 +175,13 @@ def test_cue_kopieren_und_bewegen(zeile):
     assert [c["nr"] for c in pult.executor(1).sequenz["cues"]] == [1, 1.5, 2]
     with pytest.raises(BefehlsFehler, match="So geht es"):
         zeile.ausfuehren("Copy 3 At 5")
+
+
+def test_pause_in_der_befehlszeile(zeile):
+    zeile.ausfuehren("Gerät 1 auf 50 Speichern Fader 1")
+    zeile.ausfuehren("Go Fader 1")
+    assert "Pause" in zeile.ausfuehren("Pause Fader 1")
+    assert zeile.show.pult.executor(1).pause_seit is not None
+    assert "läuft weiter" in zeile.ausfuehren("Pause")
+    zeile.ausfuehren("Gerät 1 auf 20 Speichern Sequenz Pause")         # „Pause“ als Name geht weiter
+    assert "Pause" in zeile.show.pult.sequenzen.namen()

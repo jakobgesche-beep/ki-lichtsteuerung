@@ -325,3 +325,4 @@ a.taste { display: inline-flex; align-items: center; justify-content: center; pa
 .store-leiste[hidden] { display: none; }
 .store-leiste .eingabe { width: 220px; }
 .store-leiste .eingabe.zeit { width: 80px; }
+.exec.pausiert .exec-cue { color: var(--auswahl); }
