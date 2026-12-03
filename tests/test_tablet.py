@@ -392,3 +392,16 @@ def test_haengende_verbindung_wird_beendet(show, monkeypatch):
 
     v, gedauert = asyncio.run(ablauf())
     assert v.tot and gedauert < 1.0
+
+
+def test_ipad_name_und_zeit_nach_store(show):
+    from lichtsteuerung import aktionen
+    show.pult.programmer.setzen([show.patch.geraete[0]["id"]], {"helligkeit": 1.0})
+    e = aktionen.speichern(show, {"nr": 3}, None)
+    aktionen.cue_aendern(show, {"sequenz": e["sequenz"], "nr": e["nr"], "felder": {"name": "Intro", "zeit_s": 4, "farbe": "x"}}, None)
+    cue = show.pult.sequenzen.lesen(e["sequenz"])["cues"][0]
+    assert (cue["name"], cue["zeit_s"]) == ("Intro", 4.0)
+    with pytest.raises(ValueError, match="gibt es nicht mehr"):
+        aktionen.cue_aendern(show, {"sequenz": e["sequenz"], "nr": 9, "felder": {"name": "x"}}, None)
+    with pytest.raises(ValueError, match="Nichts"):
+        aktionen.cue_aendern(show, {"sequenz": e["sequenz"], "nr": 1, "felder": {"farbe": "rot"}}, None)

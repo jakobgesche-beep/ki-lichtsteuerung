@@ -321,3 +321,7 @@ a.taste { display: inline-flex; align-items: center; justify-content: center; pa
 
 .taste.pultkey.voll { background: #5a1f1b; border-color: var(--programmer); color: #fff; animation: clear-blinken 1.2s steps(2) infinite; }
 @keyframes clear-blinken { 50% { background: #2a1210; } }
+.store-leiste { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--auswahl); border-radius: 8px; background: #1d1a0c; flex-wrap: wrap; }
+.store-leiste[hidden] { display: none; }
+.store-leiste .eingabe { width: 220px; }
+.store-leiste .eingabe.zeit { width: 80px; }

@@ -14,6 +14,7 @@ import time
 from typing import Callable, Optional
 
 from .befehle import Befehlszeile
+from .cues import index_von_nr, ist_nr
 from .farben import farbe as lies_farbe, ist_farbe
 from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, pruefe_effekt
 from .szenen import pruefe_werte
@@ -292,6 +293,25 @@ def speichern(show, d, sitzung):
     return {"sequenz": sequenz["name"], "cues": len(sequenz["cues"]), "nr": ergebnis["nr"]}
 
 
+def cue_aendern(show, d, sitzung):
+    """Nach Store am iPad: Name, Zeit oder Verzögerung des Cues eintragen ({sequenz, nr, felder})."""
+    name, nr = str(d.get("sequenz") or ""), d.get("nr")
+    felder = {k: v for k, v in (d.get("felder") or {}).items() if k in ("name", "zeit_s", "verzoegerung_s")}
+    if not felder:
+        raise ValueError("Nichts zu ändern.")
+    if "name" in felder:
+        felder["name"] = str(felder["name"])[:60]
+    for feld in ("zeit_s", "verzoegerung_s"):
+        if feld in felder:
+            felder[feld] = _zahl(felder, feld, 0, 600)
+    with show.sperre:
+        sequenz = show.pult.sequenzen.lesen(name)
+        stelle = index_von_nr(sequenz, nr) if sequenz is not None and ist_nr(nr) else None
+        if stelle is None:
+            raise ValueError("Diesen Cue gibt es nicht mehr.")
+        show.pult.cue_aendern(name, stelle + 1, felder)
+
+
 def update(show, d, sitzung):
     with show.sperre:
         return {"sequenz": show.pult.aktualisieren(_nr(d))["name"]}
@@ -470,7 +490,7 @@ AKTIONEN: dict = {
     "auswahl": auswahl, "werte": werte, "encoder": encoder, "xy": xy, "punkt": punkt, "effekt": effekt,
     "effekt_weg": effekt_weg, "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
     "preset": preset, "preset_speichern": preset_speichern, "kommando": kommando,
-    "speichern": speichern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,
+    "speichern": speichern, "cue_aendern": cue_aendern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,
     "exec_farbe": exec_farbe, "exec_einstellungen": exec_einstellungen,
     # Show
     "look": look, "farben": farben, "halten": halten, "tap": tap, "song": song, "automatik": automatik,

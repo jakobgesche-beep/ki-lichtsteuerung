@@ -67,7 +67,7 @@ function kugelFeld() {
 }
 
 // --- Tastenfeld wie am Pult ------------------------------------------------------------------------------
-function tastenfeld(zeile) {
+function tastenfeld(zeile, nachStore) {
   let puffer = "";
   const zeigen = (antwort = "") => { zeile.querySelector(".befehl-text").textContent = puffer || " "; if (antwort) zeile.querySelector(".befehl-antwort").textContent = antwort; };
   const dazu = (text) => { puffer = (puffer + text).replace(/\s+/g, " "); zeigen(); };
@@ -84,7 +84,11 @@ function tastenfeld(zeile) {
       try {
         if (was === "label") { const n = await eingabe(`Executor ${nr} beschriften`); if (n === null) return; await befehl("label", { nr, text: n }); }
         else if (was === "frei") { if (!(await frage(`Executor ${nr} frei machen?`, "Die Sequenz bleibt gespeichert.", "Frei machen"))) return; await befehl("zuweisen", { nr, frei: true }); }
-        else { const e = await befehl(was, { nr, ...felder() }); if (e?.sequenz) meldung(`Gespeichert auf Executor ${nr}: „${e.sequenz}“`, "ok"); }
+        else {
+          const e = await befehl(was, { nr, ...felder() });
+          if (was === "speichern" && e?.sequenz && nachStore) nachStore(e, nr);
+          else if (e?.sequenz) meldung(`Gespeichert auf Executor ${nr}: „${e.sequenz}“`, "ok");
+        }
       } catch {}
     });
   }];
@@ -119,7 +123,25 @@ export function programmierenAnsicht(wurzel) {
   const featureInhalt = el("div.feature-inhalt");
   const streifen = el("div.ziel-streifen");
   const befehlsZeile = el("div.befehlszeile", {}, el("span.befehl-prompt", {}, "Befehl"), el("span.befehl-text", {}, " "), el("span.befehl-antwort"));
-  const tasten = tastenfeld(befehlsZeile);
+  // Nach Store: Leiste wie am Mac – Name und Zeit direkt eintippen (blockiert nichts, geht nach 40 s von selbst)
+  const storeLeiste = el("div.store-leiste", { hidden: true });
+  let leisteUhr = null;
+  function storeLeisteZeigen(e, nr) {
+    const aendern = (felder) => befehl("cue_aendern", { sequenz: e.sequenz, nr: e.nr, felder }).catch(() => {});
+    const name = el("input.eingabe", { placeholder: "Name", "aria-label": "Name des Cues", enterkeyhint: "next" });
+    const zeit = el("input.eingabe.zeit", { type: "number", inputmode: "decimal", min: 0, max: 600, step: 0.5, placeholder: "2", "aria-label": "Zeit in Sekunden" });
+    name.addEventListener("change", () => { if (name.value.trim()) aendern({ name: name.value.trim() }); });
+    name.addEventListener("keydown", (k) => { if (k.key === "Enter") zeit.focus(); });
+    zeit.addEventListener("change", () => { if (zeit.value !== "") aendern({ zeit_s: Number(zeit.value) }); });
+    zeit.addEventListener("keydown", (k) => { if (k.key === "Enter") zu(); });
+    const zu = () => { storeLeiste.hidden = true; clearTimeout(leisteUhr); document.activeElement?.blur?.(); };
+    storeLeiste.replaceChildren(el("b", {}, `Cue ${e.nr} · Executor ${nr} · „${e.sequenz}“`), name,
+      el("label.zeile", {}, zeit, el("span.leise", {}, "s")), tippen(el("button.taste.klein", {}, "Fertig"), zu));
+    storeLeiste.hidden = false;
+    clearTimeout(leisteUhr);
+    leisteUhr = setTimeout(() => { if (!storeLeiste.contains(document.activeElement)) zu(); }, 40000);
+  }
+  const tasten = tastenfeld(befehlsZeile, storeLeisteZeigen);
   const encoderListe = [encoder("Dimmer", "helligkeit", 0.003, "%"), encoder("Pan", "pan", 0.4, "°"), encoder("Tilt", "tilt", 0.4, "°")];
   const fein = tippen(el("button.taste.klein", {}, "Fein"), () => { merken("fein", !erinnern("fein", false)); fein.classList.toggle("an", erinnern("fein", false)); });
   fein.classList.toggle("an", erinnern("fein", false));
@@ -214,7 +236,7 @@ export function programmierenAnsicht(wurzel) {
       tippen(el("button.taste.klein.prog-blind", {}, "Blind"), () => befehl("blind", { an: !stand.z.prog?.blind }).catch(() => {}))), featureInhalt,
       el("div.encoder-leiste", {}, ...encoderListe.map((e) => e.element))),
     el("section.fenster.prog-tasten", {}, el("header", {}, "Tastenfeld"), tasten.feld),
-    el("div.prog-unten", {}, befehlsZeile, streifen)));
+    el("div.prog-unten", {}, storeLeiste, befehlsZeile, streifen)));
   poolsBauen(); featureZeigen(); streifenBauen();
 
   const weg = abonnieren((s, teile) => {
