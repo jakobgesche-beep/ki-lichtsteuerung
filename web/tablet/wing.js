@@ -129,9 +129,20 @@ export function wingAnsicht(wurzel) {
   const looks = el("div.look-raster");
   const zielSchild = el("div.ziel-schild", { hidden: true });
 
+  // Seiten mit Namen („Band“, „Chor“). Lange drücken: umbenennen (gilt auch am Mac).
+  let namenStand = "";
   function seitenZeigen() {
-    seitenLeiste.replaceChildren(el("div.seiten-titel", {}, "Seite"), ...Array.from({ length: fest().seiten || 4 }, (_, i) =>
-      tippen(el(`button.taste.seite${i + 1 === seite ? ".an" : ""}`, {}, String(i + 1)), () => { seite = i + 1; merken("seite", seite); bauen(); })));
+    const namen = stand.z.master?.seiten_namen || [];
+    namenStand = JSON.stringify(namen);
+    seitenLeiste.replaceChildren(el("div.seiten-titel", {}, "Seite"), ...Array.from({ length: fest().seiten || 4 }, (_, i) => {
+      const knopf = tippen(el(`button.taste.seite${i + 1 === seite ? ".an" : ""}`, {}, el("b", {}, String(i + 1)), namen[i] ? el("small", {}, namen[i]) : null),
+        () => { seite = i + 1; merken("seite", seite); bauen(); });
+      langDruecken(knopf, async () => {
+        const name = await eingabe(`Seite ${i + 1} benennen`, namen[i] || "", "Zum Beispiel „Band“, „Chor“ oder „Rede“. Leer: nur die Nummer.");
+        if (name !== null) befehl("seite_name", { seite: i + 1, name }).catch(() => {});
+      });
+      return knopf;
+    }));
   }
   function bauen() {
     seitenZeigen();
@@ -173,6 +184,7 @@ export function wingAnsicht(wurzel) {
     if (teile.includes("exec")) for (const sp of spalten) sp.aktualisieren(s.z.exec[String(sp.nr)]);
     if (teile.includes("buehne") || teile.includes("vorschau")) buehne.setzen(s.z.buehne, s.z.vorschau, s.z.chat?.entwurf && erinnern("vorschau-zeigen", true));
     if (teile.includes("master") || teile.includes("exec") || teile.includes("show")) oben();
+    if (teile.includes("master") && JSON.stringify(s.z.master?.seiten_namen || []) !== namenStand) seitenZeigen();
     if (teile.includes("verbunden")) wurzel.classList.toggle("getrennt", !s.verbunden);
   });
   const weg2 = zielAbonnieren((z) => {

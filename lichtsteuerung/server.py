@@ -885,6 +885,12 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
             show.pult.seite_setzen(int(auftrag["seite"]))
         return show.pult.status()
 
+    @app.post("/api/pult/seite/name")
+    def fader_seite_benennen(auftrag: dict = Body(...)):
+        with show.sperre:
+            show.pult.seite_benennen(int(auftrag["seite"]), str(auftrag.get("name", "")))
+            return show.pult.status()
+
     @app.post("/api/oops")
     def oops():
         with show.sperre:

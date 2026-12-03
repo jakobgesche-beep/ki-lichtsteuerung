@@ -909,3 +909,28 @@ def test_blende_zeigt_wie_weit_die_ueberblendung_ist(show, monkeypatch):
     p.taste(1, "pause", 2.0)
     uhr[0] = 9.0
     assert p.executor_info(p.executor(1))["blende"] == 0.25          # Pause: Balken steht
+
+
+def test_seiten_namen_bleiben_gespeichert(show, pfade):
+    p = show.pult
+    p.seite_benennen(2, "  Band   live ")
+    assert p.status()["seiten_namen"][:2] == ["", "Band live"]
+    p.seite_benennen(3, "x" * 40)
+    assert len(p.seiten_namen[2]) == 16                    # kurz: steht auf kleinen Knöpfen
+    with pytest.raises(ValueError, match="Seite 9"):
+        p.seite_benennen(9, "Zu weit")
+    assert Show(pfade).pult.seiten_namen[1] == "Band live"
+    p.seite_benennen(2, "")
+    assert Show(pfade).pult.seiten_namen[1] == ""
+
+
+def test_seiten_namen_ueber_befehlszeile_server_und_ipad(show):
+    from lichtsteuerung import aktionen
+    with TestClient(erstelle_app(show)) as client:
+        assert client.post("/api/befehl", json={"text": "Label Seite 2 Chor"}).status_code == 200
+        assert show.pult.seiten_namen[1] == "Chor"
+        status = client.post("/api/pult/seite/name", json={"seite": 3, "name": "Rede"}).json()
+        assert status["seiten_namen"][2] == "Rede"
+    aktionen.ausfuehren(show, "seite_name", {"seite": 1, "name": "Band"}, aktionen.Sitzung(show))
+    aktionen.ausfuehren(show, "seite", {"seite": 4}, aktionen.Sitzung(show))
+    assert show.pult.seiten_namen[0] == "Band" and show.pult.seite == 4

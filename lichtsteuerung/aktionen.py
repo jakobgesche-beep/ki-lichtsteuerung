@@ -16,7 +16,7 @@ from typing import Callable, Optional
 from .befehle import Befehlszeile
 from .cues import index_von_nr, ist_nr
 from .farben import farbe as lies_farbe, ist_farbe
-from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, pruefe_effekt
+from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, SEITEN, pruefe_effekt
 from .szenen import pruefe_werte
 
 FEINER = 0.25            # Encoder „fein“: so viel langsamer
@@ -340,6 +340,17 @@ def label(show, d, sitzung):
         show.pult.label_setzen(_nr(d), str(d.get("text", "")))
 
 
+def seite(show, d, sitzung):
+    """Fader-Seite wechseln: gilt für alle (Mac, iPad mit gemeinsamer Seite, MIDI)."""
+    with show.sperre:
+        show.pult.seite_setzen(int(_zahl(d, "seite", 1, SEITEN)))
+
+
+def seite_name(show, d, sitzung):
+    with show.sperre:
+        show.pult.seite_benennen(int(_zahl(d, "seite", 1, SEITEN)), str(d.get("name", "")))
+
+
 def tasten(show, d, sitzung):
     with show.sperre:
         show.pult.tasten_setzen(_nr(d), d.get("tasten") or None)
@@ -494,6 +505,7 @@ AKTIONEN: dict = {
     "effekt_weg": effekt_weg, "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
     "preset": preset, "preset_speichern": preset_speichern, "kommando": kommando,
     "speichern": speichern, "cue_aendern": cue_aendern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,
+    "seite": seite, "seite_name": seite_name,
     "exec_farbe": exec_farbe, "exec_einstellungen": exec_einstellungen,
     # Show
     "look": look, "farben": farben, "halten": halten, "tap": tap, "song": song, "automatik": automatik,

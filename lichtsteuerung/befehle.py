@@ -200,9 +200,18 @@ class Befehlszeile:
                 i, antwort = self._loeschen(teile, i + 1)
                 antworten.append(antwort)
                 continue
+            if wort == "label" and i + 1 < len(teile) and self._wort(teile[i + 1]) == "seite":
+                if i + 2 >= len(teile):
+                    raise BefehlsFehler("Welche Seite? Zum Beispiel: Label Seite 2 Band")
+                seite = self._zahl(teile[i + 2])
+                text = " ".join(teile[i + 3:])
+                pult.seite_benennen(seite, text)
+                antworten.append(f"Seite {seite} heißt jetzt {text}" if text else f"Seite {seite} hat keinen Namen mehr")
+                i = len(teile)
+                continue
             if wort == "label":
                 if i + 1 >= len(teile) or self._wort(teile[i + 1]) != "fader":
-                    raise BefehlsFehler("So geht Label: Label Fader 3 Intro")
+                    raise BefehlsFehler("So geht Label: Label Fader 3 Intro (oder Label Seite 2 Band)")
                 nummer, i = self._fader_nummer(teile, i + 2)
                 text = " ".join(teile[i:])
                 if not text:

@@ -93,7 +93,8 @@ def stand(show, mit_buehne: bool) -> dict:
                    "haupt_cues": [c["name"] for c in haupt.sequenz["cues"]] if haupt.sequenz else [],
                    "haupt_nrs": [nr_text(c.get("nr", i + 1)) for i, c in enumerate(haupt.sequenz["cues"])]
                    if haupt.sequenz else [],
-                   "haupt_index": haupt.index, "tempo_faktor": _r(pult.effekte.faktor if pult.effekte else 1.0, 2),
+                   "haupt_index": haupt.index, "seite": pult.seite, "seiten_namen": list(pult.seiten_namen),
+                   "tempo_faktor": _r(pult.effekte.faktor if pult.effekte else 1.0, 2),
                    "oops": len(pult.oops)},
         "ov": dict(vars(show.overrides)),
         # Kopien: Der Programmer ändert seine Werte an Ort und Stelle. Ohne Kopie sähe der Vergleich mit dem

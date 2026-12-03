@@ -140,9 +140,49 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       regler.set(nummer, senkrechterRegler(element, (wert) =>
         senden(`/executor/${nummer}/fader`, { wert }).catch(() => {})));
     });
-    seiten.innerHTML = Array.from({ length: pult.seiten }, (_, i) =>
-      `<button data-seite="${i + 1}" class="${i + 1 === seite ? "an" : ""}">Seite ${i + 1}</button>`).join("");
+    seitenStand = "";
+    seitenZeigen(pult);
   }
+
+  // Seiten-Knöpfe mit Namen („Band“, „Chor“). Doppelklick: umbenennen (nicht neu zeichnen, solange getippt wird).
+  let seitenStand = "";
+  function seitenZeigen(pult) {
+    const namen = pult.seiten_namen || [];
+    const sig = JSON.stringify([seite, pult.seiten, namen]);
+    if (sig === seitenStand || seiten.querySelector("input")) return;
+    seitenStand = sig;
+    seiten.innerHTML = Array.from({ length: pult.seiten }, (_, i) =>
+      `<button data-seite="${i + 1}" class="${i + 1 === seite ? "an" : ""}" title="Doppelklick: Seite benennen">Seite ${i + 1}${
+        namen[i] ? `<small>${t(namen[i])}</small>` : ""}</button>`).join("");
+  }
+  seiten.addEventListener("dblclick", (ereignis) => {
+    const knopf = ereignis.target.closest("[data-seite]");
+    if (!knopf) return;
+    const nummer = Number(knopf.dataset.seite);
+    const feld = document.createElement("input");
+    feld.className = "seiten-name";
+    feld.maxLength = 16;
+    feld.placeholder = `Seite ${nummer}`;
+    feld.value = pultStand?.seiten_namen?.[nummer - 1] || "";
+    knopf.replaceWith(feld);
+    feld.focus();
+    feld.select();
+    let fertig = false;
+    const ende = (speichern) => {
+      if (fertig) return;
+      fertig = true;
+      feld.remove();
+      seitenStand = "";
+      if (speichern) senden("/pult/seite/name", { seite: nummer, name: feld.value }).then(zeigen).catch(() => {});
+      else if (pultStand) seitenZeigen(pultStand);
+    };
+    feld.addEventListener("keydown", (e) => {
+      e.stopPropagation();                       // Tastenkürzel (Store, Go …) nicht auslösen
+      if (e.key === "Enter") ende(true);
+      if (e.key === "Escape") ende(false);
+    });
+    feld.addEventListener("blur", () => ende(true));
+  });
 
   function streifen(e, pult) {
     const element = reihe.querySelector(`[data-ex="${e.nummer}"]`);
@@ -202,6 +242,7 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       stand = `${pult.seiten}/${pult.pro_seite}`;
       aufbauen(pult);
     }
+    seitenZeigen(pult);
     const von = (seite - 1) * pult.pro_seite;
     pult.executoren.slice(von, von + pult.pro_seite).forEach((e) => streifen(e, pult));
     grandRegler.setzen(pult.grand);

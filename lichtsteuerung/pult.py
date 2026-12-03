@@ -333,6 +333,7 @@ class Programmer:
 
 SEITEN = 4                      # Fader-Seiten, wie die Pages am Pult
 PRO_SEITE = 10                  # Fader pro Seite
+SEITENNAME_MAX = 16             # Seiten-Namen kurz halten: Sie stehen auf kleinen Knöpfen
 ANZAHL_EXECUTOREN = SEITEN * PRO_SEITE
 SONG_NUMMER = 99                # eigener Platz für Song-Start: nimmt keinem Fader etwas weg
 FLASH_MAX_S = 20.0              # eine hängende Flash-Taste geht von selbst aus
@@ -585,6 +586,8 @@ class Pult:
         self.einstellungen = {k: einstellungen[k] if isinstance(einstellungen.get(k), type(v)) else v
                               for k, v in STANDARD_EINSTELLUNGEN.items()}
         self._eintraege_anwenden(roh.get("executoren", []))
+        namen = roh.get("seiten_namen") if isinstance(roh.get("seiten_namen"), list) else []
+        self.seiten_namen = [str(n)[:SEITENNAME_MAX] if isinstance(n, str) else "" for n in (namen + [""] * SEITEN)[:SEITEN]]
         self.presets_pfad = Path(self.belegung_pfad).parent / "presets.json"
         self.presets = [p for p in (daten.lese_json_sicher(self.presets_pfad, {}) or {}).get("presets", [])
                         if isinstance(p, dict) and p.get("name") and p.get("art") in PRESET_ARTEN
@@ -645,7 +648,8 @@ class Pult:
     def belegung_speichern(self) -> None:
         self._speichern_ab = None
         daten.schreibe_json(self.belegung_pfad, {"executoren": [e.eintrag() for e in self.executoren],
-                                                 "grand": round(self.grand, 3), "einstellungen": self.einstellungen})
+                                                 "grand": round(self.grand, 3), "einstellungen": self.einstellungen,
+                                                 "seiten_namen": self.seiten_namen})
 
     def einstellung_setzen(self, **werte) -> None:
         """Pult-Einstellungen, zum Beispiel store_leeren (Programmer nach Store leeren)."""
@@ -824,6 +828,13 @@ class Pult:
 
     def seite_setzen(self, seite: int) -> None:
         self.seite = max(1, min(SEITEN, int(seite)))
+
+    def seite_benennen(self, seite: int, name: str) -> None:
+        """Name einer Fader-Seite („Band“, „Chor“, „Rede“). Leer: wieder nur die Nummer."""
+        if not isinstance(seite, int) or not 1 <= seite <= SEITEN:
+            raise ValueError(f"Seite {seite} gibt es nicht (1 bis {SEITEN}).")
+        self.seiten_namen[seite - 1] = " ".join(str(name or "").split())[:SEITENNAME_MAX]
+        self.belegung_speichern()
 
     def _tempo_anwenden(self) -> None:
         if self.effekte is None:
@@ -1781,7 +1792,7 @@ class Pult:
             "haupt_info": self.executor_info(haupt),
             "haupt_cues": [c["name"] for c in haupt.sequenz["cues"]] if haupt.sequenz else [],
             "haupt_nrs": [nr_text(c.get("nr", i + 1)) for i, c in enumerate(haupt.sequenz["cues"])] if haupt.sequenz else [],
-            "seite": self.seite, "seiten": SEITEN, "pro_seite": PRO_SEITE,
+            "seite": self.seite, "seiten": SEITEN, "pro_seite": PRO_SEITE, "seiten_namen": list(self.seiten_namen),
             "grand": round(self.grand, 3), "highlight": self.highlight, "oops": len(self.oops),
             "einstellungen": dict(self.einstellungen),
             "presets": [{"nummer": i, "name": p["name"], "art": p["art"]} for i, p in enumerate(self.presets)],
