@@ -288,6 +288,59 @@ def test_cue_ueberschreiben(show):
     assert len(sequenz["cues"]) == 1 and sequenz["cues"][0]["werte"][0]["helligkeit"] == 0.3
 
 
+
+def test_effekte_laufen_nach_store_weiter(show):
+    """3.12.: Jeder gespeicherte Cue hielt alle Effekte an. Jetzt tracken Effekte wie am Pult."""
+    p = show.pult.programmer
+    p.setzen(["kopf-1", "kopf-2"], {"helligkeit": 1})
+    p.effekt_dazu(KREIS)
+    show.pult.cue_speichern("Song", "Kreis", 0.0, None)
+    p.leeren()
+    p.setzen(["kopf-1", "kopf-2"], {"farbe": "rot"})
+    sequenz = show.pult.cue_speichern("Song", "Rot", 0.0, None)
+    assert "effekte" not in sequenz["cues"][1]
+    show.pult.executor(1).belegen(show.pult.sequenzen.lesen("Song"))
+    show.pult.go(1, 0.0)
+    show.pult.go(1, 1.0)                     # Cue 2 wurde ohne Effekte gespeichert: Der Kreis läuft weiter
+    a = kopf(show, show.baue_bild(1.1))["richtung"]
+    b = kopf(show, show.baue_bild(1.6))["richtung"]
+    assert a != b and kopf(show, show.baue_bild(1.7))["farbe"] == [1, 0, 0]
+
+
+def test_store_fuehrt_effekte_zusammen(show):
+    p = show.pult.programmer
+    farbwechsel = {"art": "farbwechsel", "ziel": {"gruppe": "Farb-PARs"}, "farben": ["rot", "blau"], "tempo": 120}
+    p.setzen(["kopf-1"], {"helligkeit": 1})
+    p.effekt_dazu(KREIS)
+    show.pult.cue_speichern("Song", "Kreis", 0.0, None)
+    p.leeren()
+    p.effekt_dazu(farbwechsel)
+    sequenz = show.pult.cue_speichern("Song", "Farben dazu", 0.0, None)
+    assert [e["art"] for e in sequenz["cues"][1]["effekte"]] == ["kreis", "farbwechsel"]
+    p.leeren()
+    acht = dict(KREIS, art="acht")           # gleiche Sorte (Bewegung) auf denselben Geräten ersetzt den Kreis
+    p.effekt_dazu(acht)
+    sequenz = show.pult.cue_speichern("Song", "Acht", 0.0, None)
+    assert [e["art"] for e in sequenz["cues"][2]["effekte"]] == ["farbwechsel", "acht"]
+    p.leeren()
+    p.setzen(["par-1"], {"helligkeit": 0})
+    sequenz = show.pult.cue_speichern("Song", "Stopp", 0.0, None, effekte_stoppen=True)
+    assert sequenz["cues"][3]["effekte"] == []
+    p.leeren()
+    p.effekt_dazu(farbwechsel)               # Überschreiben von Cue 2 schaut nur auf Cue 1 davor
+    sequenz = show.pult.cue_speichern("Song", "Neu 2", 0.0, None, nummer=2)
+    assert [e["art"] for e in sequenz["cues"][1]["effekte"]] == ["kreis", "farbwechsel"]
+
+
+def test_update_fuegt_effekt_zu_getrackten_dazu(show):
+    sequenz_anlegen(show, [cue("Kreis", [{"gruppe": "Spots", "helligkeit": 1}], [KREIS]),
+                           cue("Rot", [{"gruppe": "Spots", "farbe": "rot"}])])
+    show.pult.go(1, 0.0)
+    show.pult.go(1, 1.0)
+    show.pult.programmer.effekt_dazu({"art": "farbwechsel", "ziel": {"gruppe": "Farb-PARs"}, "farben": ["rot", "blau"]})
+    sequenz = show.pult.aktualisieren(1)
+    assert [e["art"] for e in sequenz["cues"][1]["effekte"]] == ["kreis", "farbwechsel"]
+
 def test_cue_ueberlebt_den_geraetetausch(show):
     sequenz_anlegen(show, [cue("Rot", [{"gruppe": "Farb-PARs", "farbe": "rot", "helligkeit": 1}])])
     show.patch.tauschen("par-1", "test/par", "4")

@@ -52,6 +52,27 @@ def effekt_sorte(art: str) -> str:
 
 # --- Prüfen ------------------------------------------------------------------
 
+def effekte_zusammenfuehren(alt: list, neu: list) -> list:
+    """Neue Effekte ersetzen alte derselben Sorte auf denselben Geräten, alle anderen laufen weiter."""
+    ergebnis = [dict(e) for e in alt]
+    for effekt in neu:
+        sorte = effekt_sorte(effekt["art"])
+        ergebnis = [e for e in ergebnis
+                    if not (effekt_sorte(e["art"]) == sorte and e.get("ziel") == effekt.get("ziel"))]
+        ergebnis.append(dict(effekt))
+    return ergebnis
+
+
+def effekte_bis(cues: list) -> list:
+    """Welche Effekte nach diesen Cues laufen (Tracking): Ein Cue ohne „effekte“ ändert nichts,
+    „effekte“: [] hält alle an, sonst gilt seine Liste."""
+    effekte = []
+    for cue in cues:
+        if "effekte" in cue:
+            effekte = cue["effekte"]
+    return effekte
+
+
 def pruefe_effekt(effekt: dict, gruppen: list, geraete: list) -> list:
     fehler = []
     if effekt.get("art") not in EFFEKT_ARTEN:
@@ -243,10 +264,7 @@ class Programmer:
         Sorten: Bewegung, Helligkeit, Farbe. Ein Kopf kann nicht gleichzeitig
         einen Kreis und eine Acht fahren.
         """
-        sorte = effekt_sorte(effekt["art"])
-        self.effekte = [e for e in self.effekte
-                        if not (effekt_sorte(e["art"]) == sorte and e.get("ziel") == effekt.get("ziel"))]
-        self.effekte.append(effekt)
+        self.effekte = effekte_zusammenfuehren(self.effekte, [effekt])
 
     def leeren(self) -> None:
         self.werte, self.effekte = {}, []
@@ -255,9 +273,12 @@ class Programmer:
         return not self.werte and not self.effekte
 
     def als_cue(self, name: str, zeit_s: float = 2.0, folgen_s: Optional[float] = None) -> dict:
+        """Ohne Effekte im Programmer bekommt der Cue keinen „effekte“-Eintrag: Laufende Effekte bleiben."""
         werte = [{"geraet": geraet_id, **eintrag} for geraet_id, eintrag in self.werte.items() if eintrag]
-        return {"name": name, "zeit_s": zeit_s, "folgen_s": folgen_s, "werte": werte,
-                "effekte": [dict(e) for e in self.effekte]}
+        cue = {"name": name, "zeit_s": zeit_s, "folgen_s": folgen_s, "werte": werte}
+        if self.effekte:
+            cue["effekte"] = [dict(e) for e in self.effekte]
+        return cue
 
     def aus_cue(self, cue: dict, patch) -> None:
         """Holt einen Cue zum Ändern in den Programmer. Gruppen werden zu Geräten."""
@@ -415,13 +436,11 @@ class Executor:
 
     def tracking(self, patch, buehne, positionen: dict) -> tuple:
         """Alle Cues bis zum aktuellen übereinandergelegt: Was nicht neu ist, bleibt."""
-        zustand, effekte, meldungen = {}, [], []
-        for cue in self.sequenz["cues"][: self.index + 1]:
-            zustand, neu = loese_auf(cue.get("werte", []), patch, buehne, positionen, zustand)
-            meldungen = neu
-            if "effekte" in cue:
-                effekte = cue["effekte"]
-        return zustand, effekte, meldungen
+        zustand, meldungen = {}, []
+        cues = self.sequenz["cues"][: self.index + 1]
+        for cue in cues:
+            zustand, meldungen = loese_auf(cue.get("werte", []), patch, buehne, positionen, zustand)
+        return zustand, effekte_bis(cues), meldungen
 
 
 class Pult:
@@ -766,13 +785,9 @@ class Pult:
                     vorhanden.pop(alt, None)
             vorhanden.update(wert)
         cue["werte"] = werte
-        if neu["effekte"]:
-            effekte = [dict(e) for e in cue.get("effekte", [])]
-            for effekt in neu["effekte"]:
-                sorte = effekt_sorte(effekt["art"])
-                effekte = [e for e in effekte if not (effekt_sorte(e["art"]) == sorte and e.get("ziel") == effekt.get("ziel"))]
-                effekte.append(effekt)
-            cue["effekte"] = effekte
+        if neu.get("effekte"):
+            laufen = effekte_bis(sequenz["cues"][: executor.index + 1])
+            cue["effekte"] = effekte_zusammenfuehren(laufen, neu["effekte"])
         self.sequenz_speichern(sequenz)
         return sequenz
 
@@ -1022,12 +1037,21 @@ class Pult:
                 executor.index = min(executor.index, len(sequenz["cues"]) - 1)
 
     def cue_speichern(self, sequenz_name: str, name: str, zeit_s: float, folgen_s: Optional[float],
-                      nummer: Optional[int] = None) -> dict:
-        """Speichert den Programmer als Cue. Ohne Nummer kommt er ans Ende."""
+                      nummer: Optional[int] = None, effekte_stoppen: bool = False) -> dict:
+        """Speichert den Programmer als Cue. Ohne Nummer kommt er ans Ende.
+
+        Effekte tracken wie am Pult: Effekte aus früheren Cues laufen weiter, neue Effekte aus dem Programmer
+        kommen dazu (gleiche Sorte auf denselben Geräten wird ersetzt). Nur mit effekte_stoppen hält der Cue
+        alle laufenden Effekte an (außer denen, die gerade im Programmer stehen)."""
         if self.programmer.ist_leer():
             raise ValueError("Der Programmer ist leer: erst Geräte wählen und Werte setzen.")
         sequenz = self.sequenzen.lesen(sequenz_name) or {"name": sequenz_name, "cues": []}
         cue = self.programmer.als_cue(name, zeit_s, folgen_s)
+        if effekte_stoppen:
+            cue["effekte"] = cue.get("effekte", [])
+        elif cue.get("effekte"):
+            davor = sequenz["cues"] if nummer is None else sequenz["cues"][: nummer - 1]
+            cue["effekte"] = effekte_zusammenfuehren(effekte_bis(davor), cue["effekte"])
         if nummer is None:
             sequenz["cues"].append(cue)
         else:
