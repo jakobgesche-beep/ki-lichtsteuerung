@@ -83,6 +83,18 @@ def test_automatische_sicherung_behaelt_zehn(wurzel, monkeypatch):
     assert len(list((wurzel / "sicherungen").glob("automatisch-*.zip"))) == 10
 
 
+def test_sicherung_vor_version_3_einmal_und_bleibt(wurzel, monkeypatch):
+    import datetime as dt
+    erste = sicherung.vor_umstellung_sichern(wurzel)
+    assert erste is not None and erste.name.startswith("vor-version-3.0-")
+    assert any(n.startswith("cues/") for n in namen(erste))
+    assert sicherung.vor_umstellung_sichern(wurzel) is None                 # nur einmal
+    for nummer in range(12):                                                # automatische löschen sie nicht
+        monkeypatch.setattr(sicherung, "_jetzt", lambda z=dt.datetime(2026, 12, 5, 9, 0, nummer): z)
+        sicherung.automatisch_sichern(wurzel)
+    assert erste.exists()
+
+
 def test_ueber_den_server(wurzel, tmp_path, monkeypatch):
     monkeypatch.setattr(sicherung, "downloads_ordner", lambda: tmp_path)
     show = Show(daten.Pfade(wurzel, daten.PROJEKT / "catalog"))

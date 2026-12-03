@@ -149,6 +149,16 @@ def automatisch_sichern(wurzel: Path) -> Optional[Path]:
     return ziel
 
 
+def vor_umstellung_sichern(wurzel: Path, version: str = "3.0") -> Optional[Path]:
+    """Einmal vor einer großen Umstellung (3.0: Pult wie grandMA, Cue-Nummern, Master-Fader): eine Sicherung,
+    die nie automatisch gelöscht wird. So kommt man immer zum Stand davor zurück."""
+    wurzel = Path(wurzel)
+    ordner = wurzel / SICHERUNGEN
+    if not (wurzel / "fixtures.json").is_file() or any(ordner.glob(f"vor-version-{version}-*.zip")):
+        return None
+    return exportieren(wurzel, ordner / f"vor-version-{version}-{_jetzt():%Y-%m-%d_%H-%M-%S}.zip", mit_proben=False)
+
+
 VON_HAND = "daten/letzte_sicherung.json"
 
 

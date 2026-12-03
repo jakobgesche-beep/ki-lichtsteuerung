@@ -160,8 +160,10 @@ def main() -> None:
     if not args.selbsttest:
         # Bei jedem Start eine kleine Sicherung der Show (die letzten 10 bleiben, ohne Aufnahmen)
         from lichtsteuerung import sicherung
-        threading.Thread(target=lambda: _sicher(sicherung.automatisch_sichern, show.pfade.wurzel),
-                         name="Sicherung", daemon=True).start()
+        def sichern():
+            _sicher(sicherung.vor_umstellung_sichern, show.pfade.wurzel)    # einmal, bleibt für immer
+            _sicher(sicherung.automatisch_sichern, show.pfade.wurzel)
+        threading.Thread(target=sichern, name="Sicherung", daemon=True).start()
     port = freier_port(args.port)
     adresse = f"http://localhost:{port}"
     server = starte_server(show, "0.0.0.0" if args.netz else "127.0.0.1", port)
