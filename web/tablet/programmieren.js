@@ -6,6 +6,7 @@ import { el, t, tippen, erinnern, merken, meldung, FARBWERTE, FARBNAMEN } from "
 import { effektEditor } from "./effekt.js";
 import { buehne2d } from "./buehne2d.js";
 import { zielWaehlen, zielEnde, zielGetroffen, ziel, eingabe, frage } from "./kontext.js";
+import { faderSeite } from "./wing.js";
 
 const FEATURES = [["dimmer", "Dimmer"], ["position", "Position"], ["farbe", "Farbe"], ["gobo", "Gobo"], ["effekt", "Effekt"]];
 
@@ -185,8 +186,10 @@ export function programmierenAnsicht(wurzel) {
     const voll = Object.keys(stand.z.prog?.werte || {}).length > 0 || (stand.z.prog?.effekte || []).length > 0;
     wurzel.querySelector('[data-taste="Clear"]')?.classList.toggle("voll", voll);
   }
+  let streifenSeite = null;
   function streifenBauen() {
-    const seite = erinnern("seite", 1), pro = fest().pro_seite || 10;
+    const seite = faderSeite(), pro = fest().pro_seite || 10;
+    streifenSeite = seite;
     streifen.replaceChildren(el("span.leise", {}, `Seite ${seite}:`), ...Array.from({ length: pro }, (_, i) => {
       const nr = (seite - 1) * pro + i + 1;
       const info = stand.z.exec[String(nr)] || {};
@@ -243,7 +246,7 @@ export function programmierenAnsicht(wurzel) {
     if (teile.includes("fest")) { poolsBauen(); featureZeigen(); }
     if (teile.includes("prog") || teile.includes("buehne")) auswahlZeigen();
     if (teile.includes("buehne") && buehne) buehne.setzen(s.z.buehne);
-    if (teile.includes("exec")) streifenBauen();
+    if (teile.includes("exec") || (teile.includes("master") && faderSeite() !== streifenSeite)) streifenBauen();
   });
   return () => { weg(); editor?.ende?.(); buehne?.ende?.(); zielEnde(); };
 }

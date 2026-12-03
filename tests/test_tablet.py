@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from lichtsteuerung import daten
+from lichtsteuerung import aktionen, daten, tablet
 from lichtsteuerung.kopplung import Kopplung, fingerabdruck
 from lichtsteuerung.show import Show
 
@@ -405,3 +405,14 @@ def test_ipad_name_und_zeit_nach_store(show):
         aktionen.cue_aendern(show, {"sequenz": e["sequenz"], "nr": 9, "felder": {"name": "x"}}, None)
     with pytest.raises(ValueError, match="Nichts"):
         aktionen.cue_aendern(show, {"sequenz": e["sequenz"], "nr": 1, "felder": {"farbe": "rot"}}, None)
+
+
+def test_ipad_kennt_die_gemeinsame_seite_und_blaettert_mit(show):
+    """Gemeinsame Seite: Blättert jemand am Mac (oder per MIDI), sieht das iPad es; blättert das iPad, gilt es für alle."""
+    with show.sperre:
+        show.pult.seite_setzen(3)
+        show.pult.seite_benennen(3, "Rede")
+        master = tablet.stand(show, False)["master"]
+    assert master["seite"] == 3 and master["seiten_namen"][2] == "Rede"
+    aktionen.ausfuehren(show, "seite", {"seite": 2}, aktionen.Sitzung(show))
+    assert show.pult.seite == 2

@@ -80,6 +80,7 @@ button { font: inherit; color: inherit; }
 .seiten { display: flex; flex-direction: column; gap: 5px; }
 .seiten-titel { font-size: 0.75em; color: var(--leise); text-align: center; text-transform: uppercase; }
 .seiten .taste { min-height: 0; flex: 1; font-size: 1.2em; }
+.seiten .seiten-art { flex: 0 0 auto; min-height: 36px; font-size: 0.7em; }
 .seiten .taste small { display: block; max-width: 68px; margin: 0 auto; font-size: 0.55em; font-weight: 500; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .exec-reihe { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; min-height: 0; }
 .exec { --exec-farbe: #3a3d42; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; gap: 4px; min-height: 0;

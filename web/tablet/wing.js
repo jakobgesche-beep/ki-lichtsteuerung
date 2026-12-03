@@ -117,9 +117,15 @@ function einstellungenBlatt(nr, info) {
       tippen(el("button.taste.klein.warnung", {}, "Fader frei machen"), async () => { if (await frage("Fader frei machen?", "Die Sequenz bleibt gespeichert, sie liegt nur nicht mehr auf diesem Fader.", "Frei machen")) befehl("zuweisen", { nr, frei: true }).catch(() => {}); }))));
 }
 
+// Welche Fader-Seite das iPad zeigt: die gemeinsame (wie Mac und MIDI) oder eine eigene (iPad als Flügel neben dem Mac)
+export function faderSeite() {
+  return erinnern("eigene-seite", false) ? erinnern("seite", 1) : (stand.z.master?.seite || 1);
+}
+
 export function wingAnsicht(wurzel) {
   const fest = () => stand.fest || {};
-  let seite = erinnern("seite", 1);
+  let eigene = erinnern("eigene-seite", false);
+  let seite = faderSeite();
   const spalten = [];
   const reihe = el("div.exec-reihe");
   const seitenLeiste = el("div.seiten");
@@ -136,12 +142,25 @@ export function wingAnsicht(wurzel) {
     namenStand = JSON.stringify(namen);
     seitenLeiste.replaceChildren(el("div.seiten-titel", {}, "Seite"), ...Array.from({ length: fest().seiten || 4 }, (_, i) => {
       const knopf = tippen(el(`button.taste.seite${i + 1 === seite ? ".an" : ""}`, {}, el("b", {}, String(i + 1)), namen[i] ? el("small", {}, namen[i]) : null),
-        () => { seite = i + 1; merken("seite", seite); bauen(); });
+        () => {
+          seite = i + 1;
+          if (eigene) merken("seite", seite);
+          else befehl("seite", { seite }, { still: true }).catch(() => {});      // Mac und MIDI blättern mit
+          bauen();
+        });
       langDruecken(knopf, async () => {
         const name = await eingabe(`Seite ${i + 1} benennen`, namen[i] || "", "Zum Beispiel „Band“, „Chor“ oder „Rede“. Leer: nur die Nummer.");
         if (name !== null) befehl("seite_name", { seite: i + 1, name }).catch(() => {});
       });
       return knopf;
+    }), tippen(el(`button.taste.seiten-art${eigene ? "" : ".an"}`, {}, eigene ? "Eigene" : "Mit Mac"), () => {
+      eigene = !eigene;
+      merken("eigene-seite", eigene);
+      if (eigene) merken("seite", seite);            // bleibt erst einmal, wo sie gerade ist
+      else seite = stand.z.master?.seite || 1;
+      bauen();
+      meldung(eigene ? "Eigene Seite: Das iPad blättert allein (zum Beispiel Seite 2 neben dem Mac)."
+        : "Gemeinsame Seite: iPad, Mac und MIDI zeigen dieselbe Seite.");
     }));
   }
   function bauen() {
@@ -184,7 +203,8 @@ export function wingAnsicht(wurzel) {
     if (teile.includes("exec")) for (const sp of spalten) sp.aktualisieren(s.z.exec[String(sp.nr)]);
     if (teile.includes("buehne") || teile.includes("vorschau")) buehne.setzen(s.z.buehne, s.z.vorschau, s.z.chat?.entwurf && erinnern("vorschau-zeigen", true));
     if (teile.includes("master") || teile.includes("exec") || teile.includes("show")) oben();
-    if (teile.includes("master") && JSON.stringify(s.z.master?.seiten_namen || []) !== namenStand) seitenZeigen();
+    if (teile.includes("master") && !eigene && (s.z.master?.seite || 1) !== seite) { seite = s.z.master?.seite || 1; bauen(); }
+    else if (teile.includes("master") && JSON.stringify(s.z.master?.seiten_namen || []) !== namenStand) seitenZeigen();
     if (teile.includes("verbunden")) wurzel.classList.toggle("getrennt", !s.verbunden);
   });
   const weg2 = zielAbonnieren((z) => {
