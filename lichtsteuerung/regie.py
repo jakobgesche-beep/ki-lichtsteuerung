@@ -310,7 +310,7 @@ class KiRegie:
         if show.ki.kosten.get("regie", 0.0) >= show.ki.regie_limit_cent():
             return f"Limit von {show.ki.regie_limit_cent():.0f} Cent für diese Sitzung erreicht"
         if not show.automatik_an:
-            return "Automatik ist aus"
+            return "Automatik-Fader steht unten"
         if show.overrides.blackout or show.overrides.warmweiss or show.overrides.pause:
             return "Override-Taste gedrückt"
         if show.song.folger is not None:

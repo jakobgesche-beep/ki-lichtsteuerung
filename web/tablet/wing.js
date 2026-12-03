@@ -7,7 +7,7 @@ import { buehne2d } from "./buehne2d.js";
 import { ziel, zielAbonnieren, zielGetroffen, blatt, eingabe, frage } from "./kontext.js";
 
 const TASTE_TEXT = { go: "GO+", zurueck: "GO−", toggle: "AN / AUS", flash: "FLASH", aus: "AUS" };
-const ART_FARBE = { sequenz: "#3f7fc0", gruppe: "#c9a227", tempo: "#9b6bd6" };
+const ART_FARBE = { sequenz: "#3f7fc0", gruppe: "#c9a227", tempo: "#9b6bd6", automatik: "#2bb3b3" };
 
 function executorSpalte(nr) {
   const kopfName = el("div.exec-name");
@@ -58,7 +58,8 @@ function executorSpalte(nr) {
     kopfName.textContent = leer ? "leer" : (neu.label || neu.name || neu.sequenz || neu.gruppe || "Tempo");
     kopfCue.textContent = leer ? "" : neu.art === "sequenz"
       ? (neu.index >= 0 ? `${neu.index + 1}/${neu.anzahl} ${neu.cue || ""}` : `${neu.anzahl} Cue${neu.anzahl === 1 ? "" : "s"}`)
-      : neu.art === "gruppe" ? `Gruppe${neu.stumm ? " · aus" : ""}` : `Tempo ×${neu.faktor ?? 1}`;
+      : neu.art === "gruppe" ? `Gruppe${neu.stumm ? " · aus" : ""}`
+      : neu.art === "automatik" ? (neu.laeuft ? "Musik-Licht" : "Musik-Licht aus") : `Tempo ×${neu.faktor ?? 1}`;
     balken.firstChild.style.width = `${Math.round((neu?.blende ?? 0) * 100)}%`;
     balken.hidden = !(neu?.laeuft && neu?.art === "sequenz" && (neu.blende ?? 1) < 1);
     for (const platz of ["oben", "mitte", "unten"]) {
@@ -82,7 +83,9 @@ export async function zuweisenBlatt(nr) {
     el("h3", {}, "Gruppen-Master (Fader regelt die Helligkeit einer Gruppe)"),
     el("div.auswahl-liste", {}, (fest.gruppen || []).map((g) => tippen(el("button.taste.klein", {}, g), () => { befehl("zuweisen", { nr, gruppe: g }).then(() => zu()).catch(() => {}); }))),
     el("h3", {}, "Sonstiges"),
-    el("div.auswahl-liste", {}, tippen(el("button.taste.klein", {}, "Tempo-Fader"), () => { befehl("zuweisen", { nr, art: "tempo" }).then(() => zu()).catch(() => {}); }))));
+    el("div.auswahl-liste", {},
+      tippen(el("button.taste.klein", {}, "Tempo-Fader"), () => { befehl("zuweisen", { nr, art: "tempo" }).then(() => zu()).catch(() => {}); }),
+      tippen(el("button.taste.klein", {}, "Automatik-Fader (Musik-Licht)"), () => { befehl("zuweisen", { nr, art: "automatik" }).then(() => zu()).catch(() => {}); }))));
   for (const name of fest.sequenzen || []) {
     liste.append(tippen(el("button.taste.klein", {}, name), () => { befehl("zuweisen", { nr, sequenz: name }).then(() => zu()).catch(() => {}); }));
   }

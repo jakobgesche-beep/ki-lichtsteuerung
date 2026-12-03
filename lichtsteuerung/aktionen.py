@@ -13,7 +13,7 @@ import time
 from typing import Callable, Optional
 
 from .befehle import Befehlszeile
-from .pult import EFFEKT_ARTEN, pruefe_effekt
+from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, pruefe_effekt
 from .szenen import pruefe_werte
 
 FEINER = 0.25            # Encoder „fein“: so viel langsamer
@@ -268,12 +268,12 @@ def zuweisen(show, d, sitzung):
             show.pult.zuweisen(nummer, "sequenz", str(d["sequenz"]))
         elif d.get("gruppe"):
             show.pult.zuweisen(nummer, "gruppe", str(d["gruppe"]))
-        elif d.get("art") == "tempo":
-            show.pult.zuweisen(nummer, "tempo")
+        elif d.get("art") in ("tempo", "automatik"):
+            show.pult.zuweisen(nummer, str(d["art"]))
         elif d.get("frei"):
             show.pult.zuweisen(nummer, None)
         else:
-            raise ValueError("Was soll auf den Fader? (sequenz, gruppe, art tempo oder frei)")
+            raise ValueError("Was soll auf den Fader? (sequenz, gruppe, art tempo/automatik oder frei)")
 
 
 def label(show, d, sitzung):
@@ -346,7 +346,10 @@ def song(show, d, sitzung):
 
 def automatik(show, d, sitzung):
     with show.sperre:
-        show.automatik_an = bool(d.get("an"))
+        if isinstance(d.get("fader"), (int, float)):
+            show.pult.fader_setzen(AUTOMATIK_NUMMER, _zahl(d, "fader", 0, 1), time.monotonic())
+        else:
+            show.automatik_an = bool(d.get("an"))
     show._sitzung_speichern()
 
 

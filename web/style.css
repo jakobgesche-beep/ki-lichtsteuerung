@@ -196,6 +196,7 @@ td input[type=number] { width: 66px; }
 .ex.art-sequenz { border-top-color: var(--blau); }
 .ex.art-gruppe { border-top-color: #c9a227; }
 .ex.art-tempo { border-top-color: #9b6bd6; }
+.ex.art-automatik { border-top-color: #2bb3b3; }
 .ex.frei { opacity: .62; }
 .ex.laeuft { border-color: var(--gruen); border-top-color: var(--gruen); }
 .ex.haupt { box-shadow: inset 0 0 0 1px var(--auswahl); }
@@ -218,6 +219,7 @@ td input[type=number] { width: 66px; }
 .regler-fuellung { position: absolute; left: 50%; bottom: 7px; width: 6px; margin-left: -3px; max-height: calc(100% - 14px); background: var(--blau); border-radius: 3px; pointer-events: none; }
 .ex.art-gruppe .regler-fuellung { background: #c9a227; }
 .ex.art-tempo .regler-fuellung { background: #9b6bd6; }
+.ex.art-automatik .regler-fuellung { background: #2bb3b3; }
 .regler-griff { position: absolute; left: 50%; width: 34px; height: 14px; margin-left: -17px; background: #c9ccd1; border: 1px solid #000; border-radius: 2px; box-shadow: inset 0 -2px 0 #8d9196; pointer-events: none; }
 .regler.zieht .regler-griff, .regler:hover .regler-griff { background: #fff; }
 .fader-rechts { display: flex; gap: 4px; }
@@ -227,6 +229,9 @@ td input[type=number] { width: 66px; }
 .grand .regler-fuellung { background: #c8372d; }
 .grand.warn { box-shadow: inset 0 0 0 1px #c8372d; }
 .grand .ex-wert { text-align: center; align-self: center; }
+.auto-fader { width: 52px; border-top-color: #2bb3b3; }
+.auto-fader .regler-fuellung { background: #2bb3b3; }
+.auto-fader:not(.laeuft) .ex-name { color: var(--leise, #8d9196); }
 @media (max-width: 1000px) { .fader-reihe { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 
 /* View "Pult": alles auf einem Bildschirm wie an einem großen Pult */

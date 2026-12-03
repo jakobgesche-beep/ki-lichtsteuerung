@@ -448,6 +448,7 @@ def test_drop_bleibt_unter_der_blitz_grenze_auch_bei_174_bpm(pfade):
     from lichtsteuerung.show import Show
     daten.einrichten(pfade.wurzel / "d")
     show = Show(daten.Pfade(pfade.wurzel / "d", daten.PROJEKT / "catalog"))
+    show.automatik_an = True                  # der Automatik-Fader startet bei 0
 
     class Ton:
         name, fehler, beat_zaehler, beat_erkennung, werte = "t", None, 0, "t", None

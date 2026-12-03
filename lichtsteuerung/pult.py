@@ -310,7 +310,8 @@ TASTEN_ARTEN = {"go": "Go+", "zurueck": "Go−", "toggle": "An/Aus", "flash": "F
 TASTEN_PLAETZE = ("oben", "mitte", "unten")
 EXECUTOR_FARBEN = ("#3f7fc0", "#c9a227", "#9b6bd6", "#3aa55c", "#d9534f", "#e07b39", "#2bb3b3", "#d36fb4",
                    "#8d9196", "#5b6cff", "#9acd32", "#f2c200")
-EXECUTOR_ARTEN = {"sequenz": "Sequenz", "gruppe": "Gruppen-Master", "tempo": "Tempo"}
+EXECUTOR_ARTEN = {"sequenz": "Sequenz", "gruppe": "Gruppen-Master", "tempo": "Tempo", "automatik": "Automatik"}
+AUTOMATIK_NUMMER = 98           # der Automatik-Fader, wenn er auf keiner Seite liegt (versteckter Platz)
 # Fader-Funktion einer Sequenz (wie „Master“ am grandMA):
 #   master        Fader regelt nur die Helligkeit, die höchste gewinnt (HTP). Farbe, Position, Gobo kommen
 #                 vom zuletzt gestarteten Executor (LTP), mit der Cue-Zeit.
@@ -350,6 +351,7 @@ class Executor:
         Sequenz          Go+, Go-, Flash, Aus. Fader hoch startet sie, Fader ganz runter schaltet sie aus.
         Gruppen-Master   Der Fader regelt die Helligkeit einer Gruppe. Flash: Gruppe voll. Aus: Gruppe dunkel.
         Tempo            Der Fader macht alle Effekte langsamer oder schneller. Learn: im Takt tippen.
+        Automatik        Der Fader bestimmt, wie viel vom Musik-Licht (Automatik) zu sehen ist. Startet bei 0.
     """
 
     def __init__(self, nummer: int, mischung: str = "ueberblenden"):
@@ -396,6 +398,10 @@ class Executor:
     def belegen_tempo(self) -> None:
         self.belegen(None)
         self.art, self.fader = "tempo", 0.5
+
+    def belegen_automatik(self) -> None:
+        self.belegen(None)
+        self.art, self.fader = "automatik", 0.0
 
     def eintrag(self) -> Optional[dict]:
         """So steht die Belegung in der Datei."""
@@ -481,6 +487,9 @@ class Pult:
         self.letzte_zeit: Optional[float] = None
         # Show-Tasten: ein eigener Executor (nicht unter den acht), dazu Halten und Tap
         self.tasten = Executor(0)
+        # Automatik-Fader: liegt er auf keiner Seite, regelt ihn dieser versteckte Platz (Schalter „Automatik“)
+        self.automatik_platz = Executor(AUTOMATIK_NUMMER)
+        self.automatik_platz.belegen_automatik()
         self.extra = []                 # weitere eigene Plätze, zum Beispiel das Zwischenlicht
         self.look: Optional[str] = None
         self.farbe_1, self.farbe_2 = "rot", "blau"
@@ -515,6 +524,10 @@ class Pult:
             elif art == "tempo":
                 if executor.art != "tempo":
                     executor.belegen_tempo()
+            elif art == "automatik":
+                if executor.art != "automatik":
+                    executor.belegen_automatik()       # startet immer bei 0
+                eintrag = {k: v for k, v in eintrag.items() if k != "fader"}
             else:
                 executor.belegen(None)
                 continue
@@ -551,9 +564,41 @@ class Pult:
     def executor(self, nummer: int) -> Executor:
         if nummer == SONG_NUMMER:
             return self.song_platz
+        if nummer == AUTOMATIK_NUMMER:
+            return self.automatik_executor()
         if not 1 <= nummer <= ANZAHL_EXECUTOREN:
             raise ValueError(f"Fader {nummer} gibt es nicht (1 bis {ANZAHL_EXECUTOREN}).")
         return self.executoren[nummer - 1]
+
+    # --- Automatik-Fader ------------------------------------------------------
+
+    def automatik_executor(self) -> Executor:
+        """Der Automatik-Fader: auf einer Seite, sonst der versteckte Platz."""
+        return next((e for e in self.executoren if e.art == "automatik"), self.automatik_platz)
+
+    def automatik_anteil(self) -> float:
+        """Wie viel vom Musik-Licht gerade zu sehen ist (0 bis 1, Flash zählt als 1)."""
+        return self.automatik_executor().wirksam()
+
+    def automatik_schalten(self, an: bool, jetzt: Optional[float] = None) -> None:
+        """Der alte Schalter „Automatik an/aus“: fährt nur den Automatik-Fader (an: 100 %, wenn er unten stand)."""
+        executor = self.automatik_executor()
+        if an and executor.fader <= FADER_NULL:
+            executor.fader = 1.0
+        elif not an:
+            executor.fader = 0.0
+        if jetzt is not None:
+            self._speichern_ab = jetzt + 1.5
+
+    def _automatik_einmischen(self, zustand: dict) -> dict:
+        """Das Musik-Licht liegt ganz unten. Sein Fader regelt Helligkeit und Nebel, Strobo nur ganz oben."""
+        stufe = self.automatik_anteil()
+        if stufe >= 0.999:
+            return zustand
+        if stufe <= FADER_NULL:
+            return {}
+        return {i: e.kopie(helligkeit=e.helligkeit * stufe, nebel=e.nebel * stufe, strobo_hz=0.0)
+                for i, e in zustand.items()}
 
     # --- Fader und ihre Tasten ----------------------------------------------
 
@@ -565,6 +610,10 @@ class Pult:
         if executor.art == "tempo":
             if schritt > 0:
                 self.tap(jetzt)
+            return
+        if executor.art == "automatik":
+            if schritt > 0:
+                self.automatik_schalten(True, jetzt)
             return
         if executor.sequenz is None:
             raise ValueError(f"Auf Fader {nummer} liegt nichts. Erst eine Sequenz zuweisen (Assign) oder speichern (Store).")
@@ -600,6 +649,8 @@ class Pult:
             executor.stumm = not executor.stumm          # Aus-Taste beim Gruppen-Master: dunkel und wieder an
         elif executor.art == "tempo":
             self.fader_setzen(nummer, 0.5, jetzt)        # Tempo wieder normal
+        elif executor.art == "automatik":
+            self.automatik_schalten(False, jetzt)
         else:
             executor.aus(jetzt)
 
@@ -672,9 +723,13 @@ class Pult:
         elif art == "gruppe":
             if ziel not in self.show.patch.gruppen():
                 raise ValueError(f"Gruppe „{ziel}“ gibt es nicht. Es gibt: {', '.join(self.show.patch.gruppen())}.")
-        elif art not in ("tempo", None):
+        elif art not in ("tempo", "automatik", None):
             raise ValueError(f"Unbekannte Fader-Art {art!r}.")
+        if executor is self.automatik_platz:
+            raise ValueError("Der versteckte Automatik-Platz wird nicht belegt. Lege die Automatik auf einen Fader.")
         self.merke_belegung(zusammen=zusammen)
+        automatik_vorher = self.automatik_executor()
+        automatik_stand = (automatik_vorher.fader, automatik_vorher.flash_seit)
         if art == "sequenz":
             frei = executor.art != "sequenz"
             executor.belegen(sequenz)
@@ -689,8 +744,16 @@ class Pult:
                 if andere.art == "tempo":
                     andere.belegen(None)
             executor.belegen_tempo()
+        elif art == "automatik":
+            for andere in self.executoren:          # es gibt nur einen Automatik-Fader
+                if andere.art == "automatik":
+                    andere.belegen(None)
+            executor.belegen_automatik()
         else:
             executor.belegen(None)
+        automatik = self.automatik_executor()
+        if automatik is not automatik_vorher:          # Fader-Stand wandert mit: kein Sprung im Licht
+            automatik.fader, automatik.flash_seit = automatik_stand
         self._tempo_anwenden()
         self.belegung_speichern()
 
@@ -766,12 +829,16 @@ class Pult:
         elif taste == "toggle":
             if executor.art == "gruppe":
                 laeuft = not executor.stumm
+            elif executor.art == "automatik":
+                laeuft = executor.fader > FADER_NULL
             else:
                 laeuft = executor.index >= 0
             if erwartet is not None and erwartet == laeuft:
                 return
             if executor.art == "gruppe":
                 executor.stumm = laeuft
+            elif executor.art == "automatik":
+                self.automatik_schalten(not laeuft, jetzt)
             elif executor.art == "tempo":
                 self.tap(jetzt)
             elif laeuft:
@@ -797,8 +864,8 @@ class Pult:
     def speichern_auf(self, nummer: int, cue_name: Optional[str] = None, zeit_s: float = 2.0) -> dict:
         """Store auf einen Fader: Programmer als neuer Cue. Leerer Fader bekommt eine neue Sequenz."""
         executor = self.executor(nummer)
-        if executor.art in ("gruppe", "tempo"):
-            raise ValueError(f"Auf Fader {nummer} liegt ein {EXECUTOR_ARTEN[executor.art]}. Erst löschen (Delete).")
+        if executor.art in ("gruppe", "tempo", "automatik"):
+            raise ValueError(f"Auf Fader {nummer} liegt ein {EXECUTOR_ARTEN[executor.art]}-Fader. Erst löschen (Delete).")
         if self.programmer.ist_leer():
             raise ValueError("Der Programmer ist leer: erst Geräte wählen und Werte setzen.")
         name = executor.sequenz["name"] if executor.sequenz else self.neuer_sequenzname()
@@ -1117,9 +1184,10 @@ class Pult:
         self.letzte_zeit = jetzt
         self.effekte.takt(dauer, musik_bpm, beat, eins, takt_stelle)
         self.meldungen = []
-        for executor in self.executoren:
+        for executor in self.executoren + [self.automatik_platz]:
             if executor.flash_seit is not None and jetzt - executor.flash_seit > FLASH_MAX_S:
                 self._flash_loslassen(executor)        # hängende Flash-Taste
+        zustand = self._automatik_einmischen(zustand)
         aktive = sorted((e for e in self.executoren + [self.song_platz, self.tasten] + self.extra if e.aktiv),
                         key=lambda e: e.reihenfolge)
         for executor in aktive:
@@ -1269,6 +1337,8 @@ class Pult:
             return executor.sequenz["name"]
         if executor.art == "gruppe":
             return executor.gruppe or ""
+        if executor.art == "automatik":
+            return "Automatik"
         return "Tempo" if executor.art == "tempo" else ""
 
     def executor_info(self, executor: Executor) -> dict:
@@ -1279,7 +1349,9 @@ class Pult:
                 "gruppe": executor.gruppe, "index": executor.index, "anzahl": len(cues),
                 "fader": round(executor.fader, 3), "flash": executor.flash_seit is not None,
                 "stumm": executor.stumm, "song": executor.zeitcode == "song",
-                "laeuft": executor.index >= 0 if executor.art != "gruppe" else not executor.stumm,
+                "laeuft": (not executor.stumm if executor.art == "gruppe"
+                           else executor.wirksam() > FADER_NULL if executor.art == "automatik"
+                           else executor.index >= 0),
                 "tasten": self.tasten_fuer(executor), "farbe": executor.farbe,
                 "mischung": executor.mischung, "aus_zeit_s": executor.aus_zeit_s}
         if 0 <= executor.index < len(cues):
@@ -1300,6 +1372,7 @@ class Pult:
             "programmer": {"werte": self.programmer.werte, "effekte": self.programmer.effekte},
             "executoren": [self.executor_info(e) for e in self.executoren],
             "song_platz": self.executor_info(self.song_platz),
+            "automatik": self.executor_info(self.automatik_executor()),
             "haupt_info": self.executor_info(haupt),
             "haupt_cues": [c["name"] for c in haupt.sequenz["cues"]] if haupt.sequenz else [],
             "seite": self.seite, "seiten": SEITEN, "pro_seite": PRO_SEITE,

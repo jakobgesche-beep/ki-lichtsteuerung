@@ -32,7 +32,7 @@ from .patch import FUNKTIONS_GRUPPEN, PatchFehler
 from .pantilt import gespiegelt
 from .probe import akzente_alle
 from .profile import pruefe_profil
-from .pult import EFFEKT_ARTEN, SONG_NUMMER, pruefe_effekt
+from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, SONG_NUMMER, pruefe_effekt
 from .szenen import pruefe_werte
 from .show import Show
 
@@ -580,10 +580,14 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     @app.post("/api/automatik")
     def automatik(auftrag: dict = Body(...)):
+        """{"an": true/false} fährt den Automatik-Fader auf 100 % / 0, {"fader": 0.4} stellt ihn genau."""
         with show.sperre:
-            show.automatik_an = bool(auftrag.get("an"))
+            if isinstance(auftrag.get("fader"), (int, float)):
+                show.pult.fader_setzen(AUTOMATIK_NUMMER, float(auftrag["fader"]), time.monotonic())
+            else:
+                show.automatik_an = bool(auftrag.get("an"))
         show._sitzung_speichern()
-        return {"automatik": show.automatik_an}
+        return {"automatik": show.automatik_an, "fader": round(show.pult.automatik_executor().fader, 3)}
 
     # --- Licht-Chat: Vorschlag nur in der Vorschau, gespeichert erst bei Übernehmen ---------
 
@@ -730,8 +734,8 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
                 show.pult.zuweisen(nummer, "sequenz", auftrag["sequenz"])
             elif auftrag.get("gruppe"):
                 show.pult.zuweisen(nummer, "gruppe", auftrag["gruppe"])
-            elif auftrag.get("art") == "tempo":
-                show.pult.zuweisen(nummer, "tempo")
+            elif auftrag.get("art") in ("tempo", "automatik"):
+                show.pult.zuweisen(nummer, auftrag["art"])
             else:
                 show.pult.zuweisen(nummer, None)
         return show.pult.status()

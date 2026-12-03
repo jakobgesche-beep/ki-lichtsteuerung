@@ -2,10 +2,11 @@
 //   Sequenz          Go+, Go−, Flash (solange gedrückt), Aus. Fader hoch startet, ganz runter schaltet aus.
 //   Gruppen-Master   Fader = Helligkeit der Gruppe. Flash: voll. Aus: dunkel (nochmal: wieder an).
 //   Tempo            Fader = Tempo aller Effekte (Mitte normal). Learn: im Takt tippen. 1×: zurück.
+//   Automatik        Fader = wie viel vom Musik-Licht zu sehen ist (startet bei 0). Auch rechts neben Grand als „Auto“.
 // Die Fader sind selbst gebaut (kein Browser-Schieberegler): So sehen sie auf Mac und Windows gleich aus.
 import { senden, t } from "./api.js";
 
-const ART_KURZ = { sequenz: "SEQ", gruppe: "GRP", tempo: "TEMPO" };
+const ART_KURZ = { sequenz: "SEQ", gruppe: "GRP", tempo: "TEMPO", automatik: "AUTO" };
 
 function prozent(wert) {
   return Math.round(wert * 100);
@@ -99,6 +100,9 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
   huelle.innerHTML = `<div class="fader-reihe"></div>
     <div class="fader-rechts">
       <div class="seiten"></div>
+      <div class="grand auto-fader" title="Automatik: wie viel vom Musik-Licht zu sehen ist (startet bei 0)">
+        <div class="ex-kopf"><span class="ex-name">Auto</span></div>
+        ${reglerHtml("auto")}<div class="ex-wert" data-auto-wert>0</div></div>
       <div class="grand"><div class="ex-kopf"><span class="ex-name">Grand</span></div>
         ${reglerHtml("grand")}<div class="ex-wert" data-grand-wert>100</div></div>
     </div>`;
@@ -111,6 +115,8 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
 
   const grandRegler = senkrechterRegler(huelle.querySelector('[data-regler="grand"]'),
     (wert) => senden("/grand", { wert }).catch(() => {}));
+  const autoRegler = senkrechterRegler(huelle.querySelector('[data-regler="auto"]'),
+    (fader) => senden("/automatik", { fader }).catch(() => {}));
 
   function aufbauen(pult) {
     const von = (seite - 1) * pult.pro_seite;
@@ -141,10 +147,11 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     const element = reihe.querySelector(`[data-ex="${e.nummer}"]`);
     if (!element) return;
     const sig = JSON.stringify([e.art, e.name, e.index, e.anzahl, e.cue, e.naechster, e.flash, e.stumm, e.song,
-      e.faktor, pult.haupt === e.nummer]);
+      e.faktor, e.laeuft, pult.haupt === e.nummer]);
     if (element.dataset.sig !== sig) {
       element.dataset.sig = sig;
-      element.className = `ex ${e.art ? "art-" + e.art : "frei"} ${e.index >= 0 ? "laeuft" : ""} ${pult.haupt === e.nummer ? "haupt" : ""} ${e.stumm ? "stumm" : ""}`;
+      const laeuft = e.art === "automatik" ? e.laeuft : e.index >= 0;
+      element.className = `ex ${e.art ? "art-" + e.art : "frei"} ${laeuft ? "laeuft" : ""} ${pult.haupt === e.nummer ? "haupt" : ""} ${e.stumm ? "stumm" : ""}`;
       element.querySelector(".ex-name").textContent = e.name || "frei";
       element.querySelector(".ex-art").textContent = ART_KURZ[e.art] ?? "";
       let cue = "";
@@ -156,6 +163,8 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
         cue = e.stumm ? "Gruppe aus" : "Helligkeit";
       } else if (e.art === "tempo") {
         cue = "Tempo der Effekte";
+      } else if (e.art === "automatik") {
+        cue = e.laeuft ? "Musik-Licht" : "Musik-Licht aus";
       } else {
         cue = "Store oder Assign";
       }
@@ -163,10 +172,10 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       element.querySelector(".ex-next").textContent = next;
       const [go, zurueck, flash, aus] = element.querySelectorAll(".ex-tasten button");
       const leer = !e.art;
-      go.textContent = e.art === "tempo" ? "Learn" : e.art === "gruppe" ? "An" : "Go+";
+      go.textContent = e.art === "tempo" ? "Learn" : e.art === "gruppe" || e.art === "automatik" ? "An" : "Go+";
       zurueck.textContent = e.art === "tempo" ? "" : "Go−";
       aus.textContent = e.art === "tempo" ? "1×" : e.art === "gruppe" ? (e.stumm ? "An" : "Aus") : "Aus";
-      zurueck.hidden = e.art === "tempo" || e.art === "gruppe";
+      zurueck.hidden = e.art === "tempo" || e.art === "gruppe" || e.art === "automatik";
       go.hidden = e.art === "gruppe";
       flash.hidden = e.art === "tempo";
       [go, zurueck, flash, aus].forEach((knopf) => (knopf.disabled = leer));
@@ -193,7 +202,14 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     const gw = huelle.querySelector("[data-grand-wert]");
     const gText = String(prozent(pult.grand));
     if (gw.textContent !== gText) gw.textContent = gText;
-    huelle.querySelector(".grand").classList.toggle("warn", pult.grand < 0.999);
+    huelle.querySelector(".grand:not(.auto-fader)").classList.toggle("warn", pult.grand < 0.999);
+    if (pult.automatik) {
+      autoRegler.setzen(pult.automatik.fader);
+      const aw = huelle.querySelector("[data-auto-wert]");
+      const aText = String(prozent(pult.automatik.flash ? 1 : pult.automatik.fader));
+      if (aw.textContent !== aText) aw.textContent = aText;
+      huelle.querySelector(".auto-fader").classList.toggle("laeuft", Boolean(pult.automatik.laeuft));
+    }
   }
 
   // Tasten: Flash nur solange gedrückt. Loslassen auch, wenn der Finger abrutscht oder das Fenster wechselt.

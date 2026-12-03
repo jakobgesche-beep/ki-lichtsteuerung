@@ -47,7 +47,7 @@ from .midi import Midi
 from .zwischenlicht import Zwischenlicht
 from .tonwunsch import TonWunsch
 from .stromwache import Stromwache
-from .pult import Executor, Pult
+from .pult import FADER_NULL, Executor, Pult
 from .profile import Profile, RUHE_PROFIL, strobo_grenzen
 from .pruefung import Pruefer, Vorgaben
 from .render import Eigenschaften, Renderer
@@ -131,7 +131,6 @@ class Show:
         self.aufnahme_name: Optional[str] = None
         self.aufnahme_marken = []
         self.aufnahme_weitere = False          # die Aufnahme ist eine weitere Aufnahme eines Songs
-        self.automatik_an = True
         self.audio_auftrag: Optional[dict] = None
         self.vorlauf_ms: Optional[int] = None    # None: automatisch je nach Tonquelle (siehe vorlauf_fuer)
         self.vorschau = Vorschau(self)
@@ -215,6 +214,15 @@ class Show:
             return "eingemessen"
         rein = not typen & {"rot", "gruen", "blau", "weiss", "amber", "uv", "pan", "tilt", "farbrad", "gobo"}
         return "software" if rein and "dimmer" in typen else "gesperrt"
+
+    @property
+    def automatik_an(self) -> bool:
+        """Läuft das Musik-Licht? Das bestimmt jetzt der Automatik-Fader (über 0 = an)."""
+        return self.pult.automatik_anteil() > FADER_NULL
+
+    @automatik_an.setter
+    def automatik_an(self, an: bool) -> None:
+        self.pult.automatik_schalten(bool(an))
 
     # --- Ein Bild bauen ---------------------------------------------------
 
@@ -704,7 +712,7 @@ class Show:
             self.profil = self.profile.laden(sitzung.get("profil") or ERSTES_PROFIL)
         except ValueError:
             self.profil = RUHE_PROFIL
-        self.automatik_an = sitzung.get("automatik", True)
+        # Der Automatik-Fader startet immer bei 0 (3.12.: Das Licht soll ein Mensch fahren). Alter Schalter egal.
         self.audio_auftrag = sitzung.get("audio") if isinstance(sitzung.get("audio"), dict) else None
         vorlauf = sitzung.get("vorlauf_ms")
         self.vorlauf_ms = int(vorlauf) if isinstance(vorlauf, (int, float)) else None

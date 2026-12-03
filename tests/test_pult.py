@@ -357,6 +357,66 @@ def test_executor_einstellungen_ueber_den_mac(show, pfade):
     show.pult.rueckgaengig()
     assert show.pult.executor(3).mischung == show.pult.executor(3).standard_mischung
 
+
+# --- Automatik-Fader ---------------------------------------------------------------
+
+def test_automatik_fader_startet_bei_0(pfade):
+    from lichtsteuerung import daten
+    daten.schreibe_json(pfade.sitzung, {"automatik": True})     # so stand es bis 2.6 in der Sitzung
+    neu = Show(pfade)
+    assert not neu.automatik_an and neu.pult.automatik_executor().fader == 0.0
+    assert neu.pult.status()["automatik"]["art"] == "automatik"
+
+
+def test_automatik_fader_regelt_den_anteil(show):
+    from lichtsteuerung.render import Eigenschaften
+    musik = {"par-1": Eigenschaften(helligkeit=0.8, farbe=(1.0, 0.0, 0.0), strobo_hz=5.0, nebel=0.5)}
+    show.pult.fader_setzen(98, 0.5, 0.0)
+    halb = show.pult._automatik_einmischen(musik)["par-1"]
+    assert abs(halb.helligkeit - 0.4) < 1e-9 and halb.farbe == (1.0, 0.0, 0.0) and halb.strobo_hz == 0.0
+    assert abs(halb.nebel - 0.25) < 1e-9
+    show.pult.fader_setzen(98, 1.0, 0.0)
+    assert show.pult._automatik_einmischen(musik)["par-1"].strobo_hz == 5.0
+    show.pult.fader_setzen(98, 0.0, 0.0)
+    assert show.pult._automatik_einmischen(musik) == {} and not show.automatik_an
+    show.pult.flash(98, True, 0.0)            # Flash: so lange gedrückt, Automatik voll
+    assert show.automatik_an and show.pult.automatik_anteil() == 1.0
+    show.pult.flash(98, False, 0.1)
+    assert not show.automatik_an
+
+
+def test_automatik_auf_einen_fader_legen(show):
+    show.pult.automatik_schalten(True)
+    show.pult.fader_setzen(98, 0.6, 0.0)
+    show.pult.zuweisen(5, "automatik")
+    assert show.pult.executor(5).art == "automatik" and show.pult.executor(98) is show.pult.executor(5)
+    assert show.pult.executor(5).fader == 0.6                 # der Stand wandert mit: kein Sprung
+    show.pult.zuweisen(6, "automatik")                        # nur ein Automatik-Fader
+    assert show.pult.executor(5).art is None and show.pult.executor(6).fader == 0.6
+    show.pult.taste(6, "toggle", 1.0)
+    assert not show.automatik_an
+    show.pult.go(6, 1.1)
+    assert show.automatik_an and show.pult.executor(6).fader == 1.0
+    show.pult.aus(6, 1.2)
+    assert not show.automatik_an
+    show.pult.programmer.setzen(["par-1"], {"helligkeit": 1})
+    with pytest.raises(ValueError):
+        show.pult.speichern_auf(6, None)                      # Store auf den Automatik-Fader geht nicht
+    show.pult.fader_setzen(6, 0.3, 2.0)
+    show.pult.zuweisen(6, None)                               # wieder frei: der versteckte Platz übernimmt
+    assert show.pult.executor(98) is show.pult.automatik_platz and show.pult.automatik_platz.fader == 0.3
+    info = show.pult.status()["automatik"]
+    assert info["name"] == "Automatik" and info["laeuft"] and info["fader"] == 0.3
+
+
+def test_automatik_schalter_faehrt_den_fader(show):
+    client = TestClient(erstelle_app(show))
+    assert client.post("/api/automatik", json={"an": True}).json() == {"automatik": True, "fader": 1.0}
+    assert client.post("/api/automatik", json={"fader": 0.25}).json() == {"automatik": True, "fader": 0.25}
+    assert client.post("/api/automatik", json={"an": True}).json()["fader"] == 0.25   # an bleibt an
+    assert client.post("/api/automatik", json={"an": False}).json() == {"automatik": False, "fader": 0.0}
+    assert client.post("/api/executor/98/fader", json={"wert": 0.5}).json()["automatik"]["fader"] == 0.5
+
 def test_effekte_im_cue_und_tracking_der_effekte(show):
     sequenz_anlegen(show, [cue("Kreis", [{"gruppe": "Spots", "helligkeit": 1}], [KREIS]),
                            cue("Rot", [{"gruppe": "Spots", "farbe": "rot"}]),

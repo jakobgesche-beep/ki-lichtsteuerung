@@ -33,6 +33,9 @@ class FesterTon:
 
     abholen = aktuell
 
+    def frisch(self, jetzt):
+        return jetzt
+
     def stoppen(self):
         pass
 
@@ -52,6 +55,7 @@ def show(pfade, katalog):
     s = Show(pfade)
     s.profil_laden("Party")
     s.audio = FesterTon()
+    s.automatik_an = True         # der Automatik-Fader startet bei 0
     return s
 
 

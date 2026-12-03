@@ -238,7 +238,8 @@ export function pultSeite(wurzel) {
     html("sequenzen", pool.map((s, i) => kachel(i + 1, s.name, { sequenz: s.name },
       `${s.name === (sheetSequenz ?? haupt) ? "aktiv" : ""} ${modus === "assign" && assignQuelle?.sequenz === s.name ? "quelle" : ""}`, "",
       `<span class="unten">${s.song ? "♪ " : ""}${s.cues} Cues${s.fader.length ? " · F" + s.fader.join(",") : ""}</span>`)).join("")
-      + kachel("", "Tempo-Fader", { tempo: 1 }, modus === "assign" && assignQuelle?.art === "tempo" ? "quelle" : "", "", `<span class="unten">für Effekte</span>`));
+      + kachel("", "Tempo-Fader", { tempo: 1 }, modus === "assign" && assignQuelle?.art === "tempo" ? "quelle" : "", "", `<span class="unten">für Effekte</span>`)
+      + kachel("", "Automatik-Fader", { automatik: 1 }, modus === "assign" && assignQuelle?.art === "automatik" ? "quelle" : "", "", `<span class="unten">Musik-Licht</span>`));
     const titel = pult.blind ? "Vorschau (Blind)" : live?.chat_vorschau ? "Vorschau Licht-Chat" : "Bühne live";
     if (feld("buehne-titel").textContent !== titel) feld("buehne-titel").textContent = titel;
     feld("buehne-titel").classList.toggle("vorschau-titel", titel !== "Bühne live");
@@ -424,9 +425,9 @@ export function pultSeite(wurzel) {
         return featureZeigen(true);
       }
       // Assign: erst die Quelle
-      if (modus === "assign" && (d.sequenz || d.gruppe || d.tempo)) {
-        assignQuelle = d.sequenz ? { sequenz: d.sequenz } : d.gruppe ? { gruppe: d.gruppe } : { art: "tempo" };
-        feld("modus-text").textContent = `Assign ${d.sequenz ?? d.gruppe ?? "Tempo"} → jetzt den Fader antippen.  (Esc = abbrechen)`;
+      if (modus === "assign" && (d.sequenz || d.gruppe || d.tempo || d.automatik)) {
+        assignQuelle = d.sequenz ? { sequenz: d.sequenz } : d.gruppe ? { gruppe: d.gruppe } : { art: d.automatik ? "automatik" : "tempo" };
+        feld("modus-text").textContent = `Assign ${d.sequenz ?? d.gruppe ?? (d.automatik ? "Automatik" : "Tempo")} → jetzt den Fader antippen.  (Esc = abbrechen)`;
         zuletzt.delete("sequenzen"); zuletzt.delete("gruppen");
         return poolsZeigen();
       }
@@ -489,7 +490,7 @@ export function pultSeite(wurzel) {
         poolsZeigen();
         return sheetZeigen();
       }
-      if (d.tempo) return;
+      if (d.tempo || d.automatik) return;
       if (d.dimmer !== undefined) return setzen({ helligkeit: Number(d.dimmer) / 100 });
       if (d.farbe) return setzen({ farbe: d.farbe });
       if (d.gobo) return setzen({ gobo: d.gobo });
