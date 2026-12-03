@@ -100,3 +100,25 @@ def test_goto_cue_wie_am_grandma(tmp_path):
     for falsch in ("Goto Cue 9", "Goto", "Goto Fader 2"):
         with pytest.raises(BefehlsFehler):
             zeile.ausfuehren(falsch)
+
+
+def test_cue_nummern_mit_komma(zeile):
+    """Wie am grandMA: Store Cue 2.5 fügt zwischen 2 und 3 ein, die anderen behalten ihre Nummer."""
+    for nr in (1, 2, 3):
+        zeile.ausfuehren(f"Gerät 1 auf {nr * 20} Speichern Cue {nr}")
+    zeile.ausfuehren("Gerät 2 auf 50")
+    assert "Cue 2.5" in zeile.ausfuehren("Speichern Cue 2,5")
+    sequenz = zeile.show.pult.sequenzen.lesen("Show")
+    assert [c["nr"] for c in sequenz["cues"]] == [1, 2, 2.5, 3]
+    assert [c["name"] for c in sequenz["cues"]] == ["Cue 1", "Cue 2", "Cue 2.5", "Cue 3"]
+    zeile.ausfuehren("Zuweisen Sequenz Show auf Fader 1")
+    assert "Cue 2.5" in zeile.ausfuehren("Goto Fader 1 Cue 2.5")
+    assert zeile.show.pult.executor(1).index == 2
+    assert zeile.show.pult.executor_info(zeile.show.pult.executor(1))["cue_nr"] == "2.5"
+    assert zeile.show.pult.executor_info(zeile.show.pult.executor(1))["naechster_nr"] == "3"
+    with pytest.raises(BefehlsFehler, match="Es gibt: 1, 2, 2.5, 3"):
+        zeile.ausfuehren("Goto Fader 1 Cue 7")
+    zeile.ausfuehren("Löschen Cue 2")
+    assert [c["nr"] for c in zeile.show.pult.sequenzen.lesen("Show")["cues"]] == [1, 2.5, 3]
+    zeile.ausfuehren("Gerät 3 auf 10")
+    assert "Cue 4" in zeile.ausfuehren("Speichern")                          # hinten dran: nächste ganze Zahl

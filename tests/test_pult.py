@@ -375,6 +375,46 @@ def test_alte_belegung_wird_master_songs_blenden_ueber(show, pfade):
     assert neu.pult.executor(3).mischung == "ueberblenden" and neu.pult.executor(4).mischung == "master"
     assert daten.lese_json(pfade.executoren, {})["executoren"][1]["mischung"] == "master"
 
+
+def test_alte_sequenz_bekommt_cue_nummern_nur_im_speicher(show, pfade):
+    from lichtsteuerung import daten
+    alt = {"name": "Alt", "cues": [cue("a", [{"geraet": "par-1", "helligkeit": 1}]), cue("b", [{"geraet": "par-1", "helligkeit": 0.5}])]}
+    datei = pfade.sequenzen / "Alt.json"
+    daten.schreibe_json(datei, alt)
+    roh = datei.read_bytes()
+    sequenz = show.pult.sequenzen.lesen("Alt")
+    assert [c["nr"] for c in sequenz["cues"]] == [1, 2] and datei.read_bytes() == roh
+    show.pult.cue_aendern("Alt", 2, {"name": "B"})         # beim nächsten Speichern kommen sie in die Datei
+    assert [c["nr"] for c in daten.lese_json(datei, {})["cues"]] == [1, 2]
+
+
+def test_kaputte_cue_nummern_werden_neu_vergeben(show, pfade, caplog):
+    import logging
+    from lichtsteuerung import daten
+    daten.schreibe_json(pfade.sequenzen / "Kaputt.json", {"name": "Kaputt", "cues": [
+        dict(cue("a", [{"geraet": "par-1", "helligkeit": 1}]), nr=3), dict(cue("b", [{"geraet": "par-1", "helligkeit": 1}]), nr=2)]})
+    with caplog.at_level(logging.INFO):
+        assert [c["nr"] for c in show.pult.sequenzen.lesen("Kaputt")["cues"]] == [1, 2]
+        show.pult.sequenzen.lesen("Kaputt")
+    assert caplog.text.count("neu vergeben") == 1
+
+
+def test_verschieben_behaelt_die_nummern(show):
+    show.pult.sequenz_speichern({"name": "S", "cues": [cue("a", [{"geraet": "par-1", "helligkeit": 1}]),
+                                                      cue("b", [{"geraet": "par-1", "helligkeit": 0.5}])]})
+    sequenz = show.pult.cue_verschieben("S", 1, 1)
+    assert [c["name"] for c in sequenz["cues"]] == ["b", "a"] and [c["nr"] for c in sequenz["cues"]] == [1, 2]
+
+
+def test_store_mit_nummer_im_song_nicht_einfuegen(show):
+    show.pult.sequenz_speichern({"name": "Song", "zeitcode": [0.0, 5.0], "cues": [
+        cue("a", [{"geraet": "par-1", "helligkeit": 1}]), cue("b", [{"geraet": "par-1", "helligkeit": 0.5}])]})
+    show.pult.programmer.setzen(["par-1"], {"helligkeit": 0.2})
+    with pytest.raises(ValueError, match="Song"):
+        show.pult.cue_speichern("Song", "neu", 1.0, None, nr=1.5)
+    sequenz = show.pult.cue_speichern("Song", "b neu", 1.0, None, nr=2)          # überschreiben geht
+    assert len(sequenz["cues"]) == 2 and sequenz["cues"][1]["name"] == "b neu" and sequenz["cues"][1]["nr"] == 2
+
 # --- Automatik-Fader ---------------------------------------------------------------
 
 def test_automatik_fader_startet_bei_0(pfade):

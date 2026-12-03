@@ -57,7 +57,7 @@ function executorSpalte(nr) {
     spalte.style.setProperty("--exec-farbe", neu?.farbe || ART_FARBE[neu?.art] || "#3a3d42");
     kopfName.textContent = leer ? "leer" : (neu.label || neu.name || neu.sequenz || neu.gruppe || "Tempo");
     kopfCue.textContent = leer ? "" : neu.art === "sequenz"
-      ? (neu.index >= 0 ? `${neu.index + 1}/${neu.anzahl} ${neu.cue || ""}` : `${neu.anzahl} Cue${neu.anzahl === 1 ? "" : "s"}`)
+      ? (neu.index >= 0 ? `${neu.cue_nr ?? neu.index + 1} ${neu.cue || ""}` : `${neu.anzahl} Cue${neu.anzahl === 1 ? "" : "s"}`)
       : neu.art === "gruppe" ? `Gruppe${neu.stumm ? " · aus" : ""}`
       : neu.art === "automatik" ? (neu.laeuft ? "Musik-Licht" : "Musik-Licht aus") : `Tempo ×${neu.faktor ?? 1}`;
     balken.firstChild.style.width = `${Math.round((neu?.blende ?? 0) * 100)}%`;
@@ -148,7 +148,7 @@ export function wingAnsicht(wurzel) {
     const m = stand.z.master || {};
     const haupt = stand.z.exec[String(m.haupt)] || {};
     hauptTitel.innerHTML = `<b>${t(m.haupt || "")}</b> ${t(haupt.label || haupt.name || "–")}`;
-    cueListe.replaceChildren(...(m.haupt_cues || []).map((name, i) => tippen(el(`button.cue${i === m.haupt_index ? ".aktiv" : ""}`, {}, el("b", {}, String(i + 1)), name),
+    cueListe.replaceChildren(...(m.haupt_cues || []).map((name, i) => tippen(el(`button.cue${i === m.haupt_index ? ".aktiv" : ""}`, {}, el("b", {}, String(m.haupt_nrs?.[i] ?? i + 1)), name),
       () => befehl("goto", { nr: m.haupt, index: i }).catch(() => {}))));
     for (const knopf of looks.children) knopf.classList.toggle("an", knopf.dataset.look === stand.z.show?.look);
   }

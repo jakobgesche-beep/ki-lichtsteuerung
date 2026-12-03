@@ -391,7 +391,7 @@ export function pultSeite(wurzel) {
     feld("sheet").innerHTML = `<table class="cueliste sheet-tabelle">
       <tr><th>#</th><th>Cue</th><th>Zeit</th><th>Folgen</th>${sheetBearbeiten ? "<th></th>" : ""}</tr>
       ${sheetDaten.cues.map((c, i) => `<tr data-cue="${i}" class="${i === index ? "aktiv" : ""} ${i === index + 1 ? "naechster" : ""}">
-        <td>${i + 1}</td>
+        <td>${c.nr ?? i + 1}</td>
         <td>${sheetBearbeiten ? `<input data-cue-name="${i + 1}" value="${t(c.name)}">` : t(c.name)}</td>
         <td>${sheetBearbeiten ? `<input type="number" min="0" step="0.5" data-cue-zeit="${i + 1}" value="${c.zeit_s ?? 0}">` : `${c.zeit_s ?? 0} s`}</td>
         <td>${sheetBearbeiten ? `<input type="number" min="0" step="0.1" data-cue-folgen="${i + 1}" value="${c.folgen_s ?? ""}" placeholder="Go">` : c.folgen_s == null ? "Go" : `nach ${c.folgen_s} s`}</td>

@@ -83,7 +83,7 @@ export function liveSeite(wurzel) {
     feld("cue-titel").textContent = executor.sequenz ? `${platz}: ${executor.sequenz}` : `${platz}: frei`;
     feld("cues").innerHTML = cues.map((name, i) => `
       <tr data-goto="${i}" class="${i === executor.index ? "aktiv" : ""} ${i === executor.index + 1 ? "naechster" : ""}">
-        <td style="width:34px">${i + 1}</td><td>${t(name)}</td></tr>`).join("")
+        <td style="width:34px">${pult.haupt_nrs?.[i] ?? i + 1}</td><td>${t(name)}</td></tr>`).join("")
       || `<tr><td class="leise">Eine Sequenz unten auf einen Executor legen, dann Go+.</td></tr>`;
     feld("cues").dataset.executor = executor.nummer;
   }

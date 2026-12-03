@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import daten, showtasten
-from .cues import Sammlung
+from .cues import Sequenzen, index_von_nr, ist_nr, naechste_nr, nr_dazwischen, nr_text, nr_wert, nummern_ordnen
 from .farben import farbe as lies_farbe, ist_farbe
 from .pantilt import ZielAusserhalb
 from .render import Eigenschaften, mischen, ueberlagern
@@ -108,6 +108,8 @@ def pruefe_cue(cue: dict, patch, positionen: dict) -> list:
         wert = cue.get(feld)
         if wert is not None and not (isinstance(wert, (int, float)) and wert >= 0):
             fehler.append(f"{feld} darf nicht negativ sein.")
+    if "nr" in cue and not ist_nr(cue["nr"]):
+        fehler.append("Die Cue-Nummer muss eine Zahl über 0 sein (zum Beispiel 2 oder 2.5).")
     return fehler
 
 
@@ -468,7 +470,7 @@ class Executor:
 class Pult:
     def __init__(self, show, ordner: Path, belegung_pfad: Path):
         self.show = show
-        self.sequenzen = Sammlung(ordner)
+        self.sequenzen = Sequenzen(ordner)
         self.belegung_pfad = Path(belegung_pfad)
         self.programmer = Programmer()
         self.auswahl = []              # gewählte Geräte, wie die gelbe Auswahl bei grandMA
@@ -945,6 +947,7 @@ class Pult:
             return sequenz
         cues = sequenz["cues"]
         cues[nummer - 1], cues[ziel] = cues[ziel], cues[nummer - 1]
+        cues[nummer - 1]["nr"], cues[ziel]["nr"] = cues[ziel].get("nr"), cues[nummer - 1].get("nr")
         self.sequenz_speichern(sequenz)
         return sequenz
 
@@ -1137,6 +1140,8 @@ class Pult:
 
     def sequenz_speichern(self, sequenz: dict, merken: bool = True) -> None:
         fehler = pruefe_sequenz(sequenz, self.show.patch, self.show.positionen)
+        if not fehler:
+            nummern_ordnen(sequenz)
         if fehler:
             raise ValueError(" ".join(fehler))
         if merken:
@@ -1152,8 +1157,9 @@ class Pult:
                 executor.index = min(executor.index, len(sequenz["cues"]) - 1)
 
     def cue_speichern(self, sequenz_name: str, name: str, zeit_s: float, folgen_s: Optional[float],
-                      nummer: Optional[int] = None, effekte_stoppen: bool = False) -> dict:
-        """Speichert den Programmer als Cue. Ohne Nummer kommt er ans Ende.
+                      nummer: Optional[int] = None, effekte_stoppen: bool = False, nr=None) -> dict:
+        """Speichert den Programmer als Cue. Ohne Angabe kommt er ans Ende. nummer: Stelle (1 …) überschreiben.
+        nr: Cue-Nummer wie am Pult (2.5) – gibt es sie, wird sie überschrieben, sonst an ihrer Stelle eingefügt.
 
         Effekte tracken wie am Pult: Effekte aus früheren Cues laufen weiter, neue Effekte aus dem Programmer
         kommen dazu (gleiche Sorte auf denselben Geräten wird ersetzt). Nur mit effekte_stoppen hält der Cue
@@ -1162,14 +1168,30 @@ class Pult:
             raise ValueError("Der Programmer ist leer: erst Geräte wählen und Werte setzen.")
         sequenz = self.sequenzen.lesen(sequenz_name) or {"name": sequenz_name, "cues": []}
         cue = self.programmer.als_cue(name, zeit_s, folgen_s)
+        einfuegen_bei = None
+        if nr is not None:
+            if not ist_nr(nr):
+                raise ValueError("Die Cue-Nummer muss eine Zahl über 0 sein (zum Beispiel 2 oder 2.5).")
+            stelle = index_von_nr(sequenz, nr)
+            if stelle is not None:
+                nummer = stelle + 1
+            else:
+                if sequenz.get("zeitcode"):
+                    raise ValueError("Diese Sequenz gehört zu einem Song: Dort keine Cues einfügen.")
+                einfuegen_bei = sum(1 for c in sequenz["cues"] if c["nr"] < nr_wert(nr))
+                cue["nr"] = nr_wert(nr)
         if effekte_stoppen:
             cue["effekte"] = cue.get("effekte", [])
         elif cue.get("effekte"):
-            davor = sequenz["cues"] if nummer is None else sequenz["cues"][: nummer - 1]
-            cue["effekte"] = effekte_zusammenfuehren(effekte_bis(davor), cue["effekte"])
-        if nummer is None:
+            bis = einfuegen_bei if einfuegen_bei is not None else (len(sequenz["cues"]) if nummer is None else nummer - 1)
+            cue["effekte"] = effekte_zusammenfuehren(effekte_bis(sequenz["cues"][:bis]), cue["effekte"])
+        if einfuegen_bei is not None:
+            sequenz["cues"].insert(einfuegen_bei, cue)
+        elif nummer is None:
+            cue["nr"] = naechste_nr(sequenz["cues"])
             sequenz["cues"].append(cue)
         else:
+            cue["nr"] = sequenz["cues"][nummer - 1].get("nr")
             sequenz["cues"][nummer - 1] = cue
         self.sequenz_speichern(sequenz)
         return sequenz
@@ -1356,8 +1378,11 @@ class Pult:
                 "mischung": executor.mischung, "aus_zeit_s": executor.aus_zeit_s}
         if 0 <= executor.index < len(cues):
             info["cue"] = cues[executor.index]["name"]
+            info["cue_nr"] = nr_text(cues[executor.index].get("nr", executor.index + 1))
         if cues:
-            info["naechster"] = cues[executor.index + 1 if executor.index + 1 < len(cues) else 0]["name"]
+            stelle = executor.index + 1 if executor.index + 1 < len(cues) else 0
+            info["naechster"] = cues[stelle]["name"]
+            info["naechster_nr"] = nr_text(cues[stelle].get("nr", stelle + 1))
         if executor.art == "tempo":
             info["faktor"] = round(tempo_faktor(executor.fader), 2)
         return info
@@ -1375,6 +1400,7 @@ class Pult:
             "automatik": self.executor_info(self.automatik_executor()),
             "haupt_info": self.executor_info(haupt),
             "haupt_cues": [c["name"] for c in haupt.sequenz["cues"]] if haupt.sequenz else [],
+            "haupt_nrs": [nr_text(c.get("nr", i + 1)) for i, c in enumerate(haupt.sequenz["cues"])] if haupt.sequenz else [],
             "seite": self.seite, "seiten": SEITEN, "pro_seite": PRO_SEITE,
             "grand": round(self.grand, 3), "highlight": self.highlight, "oops": len(self.oops),
             "presets": [{"nummer": i, "name": p["name"], "art": p["art"]} for i, p in enumerate(self.presets)],

@@ -31,6 +31,7 @@ import re
 import time
 from typing import Optional
 
+from .cues import index_von_nr, ist_nr, naechste_nr, nr_text, nr_wert
 from .farben import FARBNAMEN
 
 WOERTER = {
@@ -137,14 +138,16 @@ class Befehlszeile:
                 nummer, i = self._optionaler_fader(teile, i)
                 if i >= len(teile) or self._wort(teile[i]) != "cue" or i + 1 >= len(teile):
                     raise BefehlsFehler("So geht Goto: Goto Cue 3 oder Goto Fader 2 Cue 4")
-                cue = self._zahl(teile[i + 1])
+                cue = self._cue_nr(teile[i + 1])
                 i += 2
                 executor = pult.executor(nummer)
-                if not executor.sequenz or not 1 <= cue <= len(executor.sequenz["cues"]):
-                    anzahl = len(executor.sequenz["cues"]) if executor.sequenz else 0
-                    raise BefehlsFehler(f"Fader {nummer} hat {anzahl} Cue{'s' if anzahl != 1 else ''}, Cue {cue} gibt es nicht.")
-                pult.goto(nummer, cue - 1, time.monotonic())
-                antworten.append(f"Fader {nummer}: Cue {cue} ({executor.sequenz['cues'][cue - 1].get('name', '')})")
+                stelle = index_von_nr(executor.sequenz, cue) if executor.sequenz else None
+                if stelle is None:
+                    nrs = [nr_text(c["nr"]) for c in executor.sequenz["cues"]] if executor.sequenz else []
+                    raise BefehlsFehler(f"Fader {nummer}: Cue {nr_text(cue)} gibt es nicht."
+                                        + (f" Es gibt: {', '.join(nrs[:12])}{' …' if len(nrs) > 12 else ''}." if nrs else ""))
+                pult.goto(nummer, stelle, time.monotonic())
+                antworten.append(f"Fader {nummer}: Cue {nr_text(cue)} ({executor.sequenz['cues'][stelle].get('name', '')})")
                 continue
             if wort in ("go", "zurueck", "aus"):
                 nummer, i = self._optionaler_fader(teile, i + 1)
@@ -157,13 +160,15 @@ class Befehlszeile:
                 else:
                     pult.go(nummer, jetzt, 1 if wort == "go" else -1)
                     executor = pult.executor(nummer)
-                    antworten.append(f"Fader {nummer}: Cue {executor.index + 1}" if executor.sequenz
+                    cue = executor.cue()
+                    antworten.append(f"Fader {nummer}: Cue {nr_text(cue.get('nr', executor.index + 1))}" if cue
                                      else f"Fader {nummer}")
                 continue
             if wort == "update":
                 nummer, i = self._optionaler_fader(teile, i + 1)
                 sequenz = pult.aktualisieren(nummer)
-                antworten.append(f"Update: {sequenz['name']}, Cue {pult.executor(nummer).index + 1}")
+                cue = sequenz["cues"][pult.executor(nummer).index]
+                antworten.append(f"Update: {sequenz['name']}, Cue {nr_text(cue['nr'])}")
                 continue
             if wort == "zuweisen":
                 i, antwort = self._zuweisen(teile, i + 1)
@@ -233,6 +238,17 @@ class Befehlszeile:
         if not name:
             raise BefehlsFehler("Da fehlt ein Name.")
         return " ".join(name), i
+
+    @staticmethod
+    def _cue_nr(text: str) -> float:
+        """Cue-Nummer wie am Pult: 3, 2.5 oder 2,5."""
+        try:
+            wert = float(text.replace(",", "."))
+        except ValueError:
+            raise BefehlsFehler(f"„{text}“ ist keine Cue-Nummer.") from None
+        if not ist_nr(wert):
+            raise BefehlsFehler(f"„{text}“ ist keine Cue-Nummer.")
+        return nr_wert(wert)
 
     @staticmethod
     def _zahl(text: str) -> int:
@@ -375,17 +391,20 @@ class Befehlszeile:
                 if name.isdigit() and int(name) <= len(namen):
                     raise
                 self.sequenz = name if not name.isdigit() else f"Sequenz {name}"
-        nummer = None
+        nr = None
         if i < len(teile) and self._wort(teile[i]) == "cue":
-            nummer = self._zahl(teile[i + 1] if i + 1 < len(teile) else "")
+            nr = self._cue_nr(teile[i + 1] if i + 1 < len(teile) else "")
             i += 2
         name = self.sequenz or "Show"
-        vorhanden = (pult.sequenzen.lesen(name) or {"cues": []})["cues"]
-        if nummer is not None and nummer > len(vorhanden):
-            nummer = None                       # Cue gibt es noch nicht: hinten anhängen
-        sequenz = pult.cue_speichern(name, vorhanden[nummer - 1]["name"] if nummer else f"Cue {len(vorhanden) + 1}",
-                                     2.0, None, nummer)
-        return i, f"Gespeichert in {name}, Cue {nummer or len(sequenz['cues'])}"
+        vorhanden = pult.sequenzen.lesen(name) or {"cues": []}
+        stelle = index_von_nr(vorhanden, nr) if nr is not None else None
+        if stelle is not None:
+            cue_name = vorhanden["cues"][stelle]["name"]                  # überschreiben: Name bleibt
+        else:
+            cue_name = f"Cue {nr_text(nr if nr is not None else naechste_nr(vorhanden['cues']))}"
+        sequenz = pult.cue_speichern(name, cue_name, 2.0, None, nr=nr)
+        gespeichert = nr_text(nr) if nr is not None else nr_text(sequenz["cues"][-1]["nr"])
+        return i, f"Gespeichert in {name}, Cue {gespeichert}"
 
     def _zuweisen(self, teile: list, i: int) -> tuple:
         """Zuweisen Sequenz X auf Fader 3 / Zuweisen Gruppe Spots auf Fader 4 / Zuweisen Tempo auf Fader 10."""
@@ -415,12 +434,15 @@ class Befehlszeile:
             pult.zuweisen(nummer, None)
             return i, f"Fader {nummer} ist frei"
         if ziel == "cue":
-            nummer = self._zahl(teile[i + 1] if i + 1 < len(teile) else "")
+            nr = self._cue_nr(teile[i + 1] if i + 1 < len(teile) else "")
             executor = pult.executor(pult.haupt + 1)
             if executor.sequenz is None:
                 raise BefehlsFehler("Auf dem gewählten Fader liegt keine Sequenz.")
-            pult.cue_loeschen(executor.sequenz["name"], nummer)
-            return i + 2, f"Cue {nummer} gelöscht"
+            stelle = index_von_nr(executor.sequenz, nr)
+            if stelle is None:
+                raise BefehlsFehler(f"Cue {nr_text(nr)} gibt es in „{executor.sequenz['name']}“ nicht.")
+            pult.cue_loeschen(executor.sequenz["name"], stelle + 1)
+            return i + 2, f"Cue {nr_text(nr)} gelöscht"
         if ziel == "sequenz":
             name, i = self._name_bis_befehl(teile, i + 1)
             name = self._sequenz(name)

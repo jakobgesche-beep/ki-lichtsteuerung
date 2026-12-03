@@ -146,7 +146,7 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
   function streifen(e, pult) {
     const element = reihe.querySelector(`[data-ex="${e.nummer}"]`);
     if (!element) return;
-    const sig = JSON.stringify([e.art, e.name, e.index, e.anzahl, e.cue, e.naechster, e.flash, e.stumm, e.song,
+    const sig = JSON.stringify([e.art, e.name, e.index, e.anzahl, e.cue, e.cue_nr, e.naechster, e.naechster_nr, e.flash, e.stumm, e.song,
       e.faktor, e.laeuft, pult.haupt === e.nummer]);
     if (element.dataset.sig !== sig) {
       element.dataset.sig = sig;
@@ -157,8 +157,8 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       let cue = "";
       let next = "";
       if (e.art === "sequenz") {
-        cue = e.index >= 0 ? `${e.index + 1}/${e.anzahl} ${e.cue ?? ""}` : `aus · ${e.anzahl} Cues`;
-        next = e.naechster ? `▸ ${e.naechster}` : "";
+        cue = e.index >= 0 ? `${e.cue_nr ?? e.index + 1} ${e.cue ?? ""}` : `aus · ${e.anzahl} Cues`;
+        next = e.naechster ? `▸ ${e.naechster_nr ?? ""} ${e.naechster}` : "";
       } else if (e.art === "gruppe") {
         cue = e.stumm ? "Gruppe aus" : "Helligkeit";
       } else if (e.art === "tempo") {

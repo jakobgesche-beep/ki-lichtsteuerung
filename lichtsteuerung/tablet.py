@@ -29,6 +29,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from . import adressierung, aktionen, showtasten
+from .cues import nr_text
 from .pult import EFFEKT_ARTEN, EXECUTOR_FARBEN, SEITEN, PRO_SEITE, TASTEN_ARTEN
 from .version import VERSION
 
@@ -92,6 +93,8 @@ def stand(show, mit_buehne: bool) -> dict:
         "exec": {str(e.nummer): _executor(pult, e) for e in pult.executoren},
         "master": {"grand": _r(pult.grand), "haupt": pult.haupt + 1,
                    "haupt_cues": [c["name"] for c in haupt.sequenz["cues"]] if haupt.sequenz else [],
+                   "haupt_nrs": [nr_text(c.get("nr", i + 1)) for i, c in enumerate(haupt.sequenz["cues"])]
+                   if haupt.sequenz else [],
                    "haupt_index": haupt.index, "tempo_faktor": _r(pult.effekte.faktor if pult.effekte else 1.0, 2),
                    "oops": len(pult.oops)},
         "ov": dict(vars(show.overrides)),
