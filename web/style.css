@@ -460,6 +460,10 @@ label.datei-knopf:hover { background: var(--kachel-hover); }
 .tastenbild .w.k-gesang { background: #c7ebd2; }
 .tastenbild .w.k-spot { background: #ddd0f7; }
 .tastenbild .w.k-show, .tastenbild .w.k-fader, .tastenbild .w.k-farbe { background: #ececec; }
+.tastenbild .w.k-cue { background: #cfe3f7; }
+.tastenbild .w.k-pult, .tastenbild .s.k-pult { background: #f3c4c0; color: #111; }
+.tastenbild .s.k-fader { background: #1d2f22; color: #9be7b4; }
+.tastenbild .s.k-cue { background: #102a45; color: #a9cfff; }
 .tastenbild .s.k-gesang { background: #123a22; color: #9be7b4; }
 .tastenbild .s.k-spot { background: #2a1f45; color: #cdb8ff; }
 .tastenbild .s.k-look { background: #102a45; color: #a9cfff; }

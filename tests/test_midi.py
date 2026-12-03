@@ -305,7 +305,8 @@ def test_katalog_hat_gruppen_und_arten(show):
     assert schluessel["gesang:hall:2"]["gruppe"] == "Gesang" and schluessel["gesang:hall:2"]["name"] == "Gesang Linie 2: Hall"
     assert schluessel["gesang:tonhoehe:4"]["modi"] == ["umschalten", "halten"]
     assert "spot:Rednerpult" in schluessel and schluessel["grand"]["art"] == "regler"
-    assert {a["gruppe"] for a in katalog} == {"Looks", "Halten und Not", "Show", "Gesang", "Moving Heads", "Farben", "Fader"}
+    assert {a["gruppe"] for a in katalog} == {"Looks", "Halten und Not", "Show", "Cue-Tasten", "Programmieren", "Gesang",
+                                              "Moving Heads", "Farben", "Fader"}
 
 
 def test_belegen_ueber_den_server(show):
@@ -477,3 +478,108 @@ def test_selbst_gelernte_lpk25_belegung_bekommt_das_tastenbild(show):
     assert tasten[24]["aufgabe"] == "grand" and tasten[24]["modi"] == ["halten", "umschalten"]
     daten.schreibe_json(show.midi.pfad, {"geraet": "APC mini", "clock": True, "belegung": belegung})
     assert midi.Midi(show).tastatur_tiefste is None        # kein Keyboard: kein Tastenbild von selbst
+
+
+def _sequenz(show, name, anzahl, fader):
+    gruppe = show.patch.gruppen()[0]
+    show.pult.sequenz_speichern({"name": name, "cues": [
+        {"name": f"{name} {i + 1}", "zeit_s": 2, "werte": [{"gruppe": gruppe, "helligkeit": (i + 1) / anzahl}]}
+        for i in range(anzahl)]})
+    show.pult.zuweisen(fader, "sequenz", name)
+
+
+def test_lpk25_pult_cue_tasten_und_fader_waehlen(show):
+    """Wie am grandMA: schwarze Taste wählt den Fader, weiße Taste k springt zu seinem k-ten Cue."""
+    _sequenz(show, "Song", 3, 2)
+    m, p = show.midi, show.pult
+    m.vorlage_laden("lpk25_pult")
+    assert m.tastatur_tiefste == 48 and m.belegung["note:*:51"] == "waehlen:2" and m.belegung["note:*:52"] == "cue:3"
+    m.verarbeiten(note(51), 1.0)                          # schwarze Taste 2: Fader 2 wählen
+    assert p.haupt == 1
+    m.verarbeiten(note(52), 1.1)                          # weiße Taste 3: Cue 3
+    assert p.executor(2).index == 2 and m.meldung["ok"] and "Song 3" in m.meldung["text"]
+    m.verarbeiten(note(55), 1.2)                          # Cue 5 gibt es nicht
+    assert p.executor(2).index == 2 and not m.meldung["ok"] and "nur 3 Cues" in m.meldung["text"]
+    m.verarbeiten(note(48 + 19), 1.3)                     # Go−
+    assert p.executor(2).index == 1
+    m.verarbeiten(note(48 + 17), 1.4)                     # Pause
+    assert p.executor_info(p.executor(2))["pausiert"]
+    m.verarbeiten(note(48 + 21), 1.5)                     # Go+
+    assert p.executor(2).index == 2
+    m.verarbeiten(note(49), 1.6)                          # Fader 1 wählen: leer, Cue-Taste meldet es
+    m.verarbeiten(note(48), 1.7)
+    assert p.haupt == 0 and "keine Cues" in m.meldung["text"]
+
+
+def test_fader_aufgaben_seite_oder_fest(show):
+    _sequenz(show, "Eins", 1, 2)
+    _sequenz(show, "Zwoelf", 1, 12)
+    m, p = show.midi, show.pult
+    m.belegen("note:*:30", "go:#12")                      # fest: immer Fader 12
+    m.belegen("note:*:31", "toggle:2")                    # Seite: Fader 2 der aktuellen Seite
+    assert m.eintrag("go:#12")["gruppe"] == "Fader fest" and m.eintrag("go:#41") is None
+    m.verarbeiten(note(30), 1.0)
+    assert p.seite == 1 and p.executor(12).index == 0
+    m.verarbeiten(note(31), 1.1)
+    assert p.executor(2).index == 0
+    m.verarbeiten(note(31), 1.2)                          # An/Aus: nochmal = aus
+    assert p.executor(2).aus_seit is not None             # blendet aus
+    p.seite_setzen(2)
+    m.verarbeiten(note(31), 1.3)                          # Seite 2: dieselbe Taste ist Fader 12
+    assert p.executor(12).aus_seit is not None and p.executor(2).aus_seit is not None
+    m.belegen("cc:*:7", "fader:#12")
+    p.seite_setzen(3)                                     # fest: Seite egal
+    m.verarbeiten(cc(7, 127), 2.0)                        # fängt bei 100 % (Go hat Fader 12 hochgeschoben)
+    m.verarbeiten(cc(7, 64), 2.1)
+    assert abs(p.executor(12).fader - 64 / 127) < 0.01
+
+
+def test_pult_tasten_store_clear_oops(show):
+    m, p = show.midi, show.pult
+    for nummer, aufgabe in ((40, "pult:store"), (41, "pult:clear"), (42, "pult:oops"), (43, "waehlen:3")):
+        m.belegen(f"note:*:{nummer}", aufgabe)
+    m.verarbeiten(note(43), 1.0)
+    p.waehlen([g["id"] for g in show.patch.geraete[:1]])
+    p.programmer.setzen(p.auswahl, {"helligkeit": 0.7})
+    m.verarbeiten(note(40), 1.1)                          # Store auf den gewählten Fader 3
+    assert p.executor(3).art == "sequenz" and len(p.executor(3).sequenz["cues"]) == 1
+    assert p.programmer.ist_leer() and "Fader 3" in m.meldung["text"]
+    p.waehlen([g["id"] for g in show.patch.geraete[:1]])
+    p.programmer.setzen(p.auswahl, {"helligkeit": 0.2})
+    m.verarbeiten(note(41), 1.2)                          # Clear
+    assert p.programmer.ist_leer()
+    m.verarbeiten(note(42), 1.3)                          # Oops: Programmer wieder da
+    assert not p.programmer.ist_leer()
+    m.verarbeiten(note(40), 1.4)                          # zweiter Store: Cue 2
+    assert len(p.executor(3).sequenz["cues"]) == 2
+
+
+def test_vorlage_merkt_die_belegung_von_vorher(show):
+    m = show.midi
+    with pytest.raises(ValueError, match="keine Belegung von vorher"):
+        m.vorher_zurueck()
+    eigene = {"note:1:48": "fader:1", "note:1:49": "look:ruhig", "note:1:72": "grand"}
+    for regler, aufgabe in eigene.items():
+        m.belegen(regler, aufgabe)
+    m.vorlage_laden("lpk25_pult")
+    assert m.belegung != eigene and m.zustand()["vorher"] == 3
+    assert midi.Midi(show).vorher["belegung"] == eigene      # gespeichert
+    m.vorher_zurueck()
+    assert m.belegung == eigene
+    m.vorher_zurueck()                                      # nochmal: wieder die Vorlage
+    assert m.belegung["note:*:51"] == "waehlen:2"
+    m.vorher_zurueck()
+    m.alles_loeschen()
+    assert m.belegung == {}
+    m.vorher_zurueck()                                      # auch „Alles löschen“ lässt sich zurückholen
+    assert m.belegung == eigene
+    with TestClient(erstelle_app(show)) as client:
+        client.post("/api/midi/vorlage", json={"id": "apc_mini"})
+        assert client.post("/api/midi/vorher").json()["belegung"][0]["regler"] in eigene
+
+
+def test_keyboard_vorlage_nimmt_die_festgelegte_tiefste_taste(show):
+    m = show.midi
+    m.tastatur_setzen(36)                                  # Keyboard steht eine Oktave tiefer
+    m.vorlage_laden("lpk25_pult")
+    assert m.tastatur_tiefste == 36 and m.belegung["note:*:36"] == "cue:1" and m.belegung["note:*:60"] == "blackout"

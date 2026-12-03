@@ -1142,6 +1142,12 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
             show.midi.aufgabe_loeschen(str(auftrag.get("aufgabe", "")))
         return show.midi.zustand()
 
+    @app.post("/api/midi/vorher")
+    def midi_vorher():
+        """Die Belegung von vor der Vorlage (oder vor „Alles löschen“) zurückholen."""
+        show.midi.vorher_zurueck()
+        return show.midi.zustand()
+
     @app.post("/api/midi/clock")
     def midi_clock(auftrag: dict = Body(...)):
         show.midi.clock_setzen(bool(auftrag.get("an")))

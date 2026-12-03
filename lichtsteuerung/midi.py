@@ -18,6 +18,10 @@
                  Das geht über einen eigenen Faden (gesang.py) – die Taste wartet nie auf Gesang.
     Tastatur     Bei einem Keyboard (Akai LPK25) zeigt die MIDI-Seite die Tasten als Bild; jede Taste anklicken und
                  frei belegen. „Tiefste Taste festlegen“ verschiebt die ganze Belegung mit.
+    Pult         Wie am grandMA: Fader wählen, dann springen die Cue-Tasten (Taste 1 = 1. Cue …) in seiner Cue-Liste;
+                 Go+, Go−, Pause, Aus für den gewählten Fader; Store, Update, Clear, Oops. Fader-Aufgaben gelten für
+                 die aktuelle Seite – oder „fest“ für immer denselben Fader (zum Beispiel „#12“), egal welche Seite.
+    Vorher       Eine fertige Belegung laden oder alles löschen merkt die Belegung von vorher: ein Knopf holt sie zurück.
 
 Die Belegung liegt in cues/midi.json (kommt in jede Sicherung). Wird das Gerät abgesteckt, verbindet sich
 das Programm von selbst wieder, sobald es zurück ist. Ohne MIDI-Gerät tut dieses Modul nichts.
@@ -32,6 +36,8 @@ from collections import deque
 from typing import Optional
 
 from . import daten, gesang, showtasten
+from .cues import nr_text
+from .pult import ANZAHL_EXECUTOREN, PRO_SEITE
 
 try:                                         # fehlt die Bibliothek, geht alles andere trotzdem
     import rtmidi
@@ -53,6 +59,9 @@ REGLER = re.compile(r"(note|cc):(\*|[1-9]|1[0-6]):(\d{1,2}|1[01]\d|12[0-7])")
 FARB_NAMEN = {"rot": "Rot", "orange": "Orange", "gelb": "Gelb", "gruen": "Grün", "cyan": "Cyan", "blau": "Blau",
               "lila": "Lila", "pink": "Pink", "weiss": "Weiß", "warmweiss": "Warmweiß"}
 TASTATUR_TASTEN = 25
+CUE_TASTEN = 20                              # Cue-Tasten 1 bis 20 (das LPK25 hat 25 Tasten)
+FEST = re.compile(r"(go|zurueck|flash|aus|toggle|waehlen|fader):#(\d{1,2})")   # fester Fader, egal welche Seite
+FEST_NAMEN = {"go": "Go+", "zurueck": "Go−", "flash": "Flash", "aus": "Aus", "toggle": "An/Aus", "waehlen": "Wählen"}
 
 
 def aufgaben(gesang_linien: Optional[list] = None, szenen=(), positionen=()) -> list:
@@ -81,6 +90,15 @@ def aufgaben(gesang_linien: Optional[list] = None, szenen=(), positionen=()) -> 
     dazu("song:stopp", "Song stoppen", "Show")
     dazu("seite:+", "Fader-Seite weiter", "Show")
     dazu("seite:-", "Fader-Seite zurück", "Show")
+    dazu("zurueck:haupt", "Go− (gewählter Fader, wie Pfeil links)", "Show")
+    dazu("pause:haupt", "Pause (gewählter Fader: Überblendung anhalten / weiter)", "Show")
+    dazu("aus:haupt", "Aus (gewählter Fader)", "Show")
+    for k in range(1, CUE_TASTEN + 1):
+        dazu(f"cue:{k}", f"Cue-Taste {k}: der {k}. Cue des gewählten Faders", "Cue-Tasten")
+    dazu("pult:store", "Store: neuer Cue auf dem gewählten Fader", "Programmieren")
+    dazu("pult:update", "Update: laufenden Cue des gewählten Faders ändern", "Programmieren")
+    dazu("pult:clear", "Clear: Programmer leeren", "Programmieren")
+    dazu("pult:oops", "Oops: rückgängig", "Programmieren")
     namen = list(gesang_linien or [])
     for n in range(1, gesang.LINIEN + 1):
         linie = namen[n - 1] if n <= len(namen) and namen[n - 1] else f"Linie {n}"
@@ -105,6 +123,8 @@ def aufgaben(gesang_linien: Optional[list] = None, szenen=(), positionen=()) -> 
         dazu(f"zurueck:{n}", f"Go- Fader {n}", "Fader")
         dazu(f"flash:{n}", f"Flash Fader {n}", "Fader", HALTEN_ZUERST)
         dazu(f"aus:{n}", f"Aus Fader {n}", "Fader")
+        dazu(f"toggle:{n}", f"An/Aus Fader {n}", "Fader")
+        dazu(f"waehlen:{n}", f"Fader {n} wählen (für Go und Cue-Tasten)", "Fader")
     return liste
 
 
@@ -117,6 +137,14 @@ def dynamisch(aufgabe: str) -> Optional[dict]:
     if aufgabe.startswith("spot:") and aufgabe != "spot:aus" and 0 < len(aufgabe) - 5 <= 60:
         return {"schluessel": aufgabe, "name": f"Spot auf {aufgabe[5:]}", "art": "taste", "gruppe": "Moving Heads",
                 "modi": ["umschalten", "halten", "druecken"]}
+    treffer = FEST.fullmatch(aufgabe)
+    if treffer and 1 <= int(treffer.group(2)) <= ANZAHL_EXECUTOREN:
+        art, n = treffer.groups()
+        if art == "fader":
+            return {"schluessel": aufgabe, "name": f"Fader {n} (fest, jede Seite)", "art": "regler",
+                    "gruppe": "Fader fest", "modi": list(HALTEN_ZUERST)}
+        return {"schluessel": aufgabe, "name": f"{FEST_NAMEN[art]} Fader {n} (fest, jede Seite)", "art": "taste",
+                "gruppe": "Fader fest", "modi": list(HALTEN_ZUERST if art == "flash" else DRUECKEN)}
     return None
 
 
@@ -181,12 +209,29 @@ def _lpk25(tiefste: int = LPK25_TIEFSTE) -> dict:
     return {f"note:*:{tiefste + abstand}": aufgabe for abstand, aufgabe in lpk25_plan() if 0 <= tiefste + abstand <= 127}
 
 
+def lpk25_pult_plan() -> list:
+    """Akai LPK25 als Pult-Flügel: weiße Tasten = Cue 1–10 des gewählten Faders, schwarze = Fader 1–10 wählen
+    (Seite), rechts Pause, Go−, Go+, Tap und ganz rechts allein Blackout."""
+    weiss = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16]
+    schwarz = [1, 3, 6, 8, 10, 13, 15, 18, 20, 22]
+    plan = [(abstand, f"cue:{i + 1}") for i, abstand in enumerate(weiss)]
+    plan += [(abstand, f"waehlen:{i + 1}") for i, abstand in enumerate(schwarz)]
+    plan += [(17, "pause:haupt"), (19, "zurueck:haupt"), (21, "go:haupt"), (23, "tap"), (24, "blackout")]
+    return sorted(plan)
+
+
+def _lpk25_pult(tiefste: int = LPK25_TIEFSTE) -> dict:
+    return {f"note:*:{tiefste + abstand}": aufgabe for abstand, aufgabe in lpk25_pult_plan() if 0 <= tiefste + abstand <= 127}
+
+
 VORLAGEN = {
     "apc_mini": ("Akai APC mini (mk1 und mk2)", _apc_mini),
     "nanokontrol2": ("Korg nanoKONTROL2", _nanokontrol2),
     "xtouch_mini": ("Behringer X-Touch Mini", _xtouch_mini),
-    "lpk25": ("Akai LPK25 (Mini-Keyboard)", _lpk25),
+    "lpk25": ("Akai LPK25 (Mini-Keyboard): Looks und Show-Tasten", _lpk25),
+    "lpk25_pult": ("Akai LPK25 als Pult: Cue-Tasten, Fader wählen, GO", _lpk25_pult),
 }
+KEYBOARD_VORLAGEN = ("lpk25", "lpk25_pult")
 TIEFSTE_LERNEN = "@tiefste"                   # besondere Lern-Aufgabe: nächste Taste = tiefste Taste der LPK25-Belegung
 
 
@@ -245,6 +290,8 @@ class Midi:
         self.tastatur_tiefste: Optional[int] = tastatur.get("tiefste") if isinstance(tastatur.get("tiefste"), int) else None
         if self.tastatur_tiefste is None and "tastatur" not in roh:
             self.tastatur_tiefste = self.lpk25_tiefste() or self._tastatur_raten()   # Belegung von vor 2.5.14
+        vorher = roh.get("vorher")
+        self.vorher: Optional[dict] = vorher if isinstance(vorher, dict) and isinstance(vorher.get("belegung"), dict) else None
         self.meldung: Optional[dict] = None   # Rückmeldung einer Taste (Gesang geschaltet, Fehler …)
         self.gedrueckt: set = set()           # Tasten, die gerade unten sind (fürs Tastenbild)
         self._vorher: dict = {}               # Look-Taste „Halten“: welcher Look vorher lief
@@ -338,14 +385,39 @@ class Midi:
 
     def _speichern(self) -> None:
         daten.schreibe_json(self.pfad, {"geraet": self.geraet, "clock": self.clock_an, "belegung": self.belegung,
-                                        "modus": self.modus, "tastatur": {"tiefste": self.tastatur_tiefste}})
+                                        "modus": self.modus, "tastatur": {"tiefste": self.tastatur_tiefste},
+                                        "vorher": self.vorher})
+
+    def _vorher_merken(self) -> None:
+        """Vor dem Ersetzen (Vorlage, alles löschen): die jetzige Belegung merken – ein Knopf holt sie zurück."""
+        if self.belegung:
+            self.vorher = {"belegung": dict(self.belegung), "modus": dict(self.modus), "tiefste": self.tastatur_tiefste}
+
+    def vorher_zurueck(self) -> None:
+        """Die Belegung von vor der Vorlage zurückholen. Die jetzige wird dafür gemerkt (nochmal = wieder zurück)."""
+        if not self.vorher:
+            raise ValueError("Es gibt keine Belegung von vorher.")
+        alt = self.vorher
+        self.vorher = None
+        self._vorher_merken()
+        self.belegung = {str(k): str(v) for k, v in alt["belegung"].items() if REGLER.fullmatch(str(k))}
+        self.modus = {str(k): str(v) for k, v in (alt.get("modus") or {}).items() if v in MODI}
+        tiefste = alt.get("tiefste")
+        self.tastatur_tiefste = tiefste if isinstance(tiefste, int) else None
+        self._gefangen = {}
+        self._speichern()
 
     def vorlage_laden(self, name: str) -> None:
         if name not in VORLAGEN:
             raise ValueError("Diese Vorlage gibt es nicht.")
-        self.belegung, self.modus = VORLAGEN[name][1](), {}
-        self._gefangen = {}
-        self.tastatur_tiefste = LPK25_TIEFSTE if name == "lpk25" else None
+        self._vorher_merken()
+        if name in KEYBOARD_VORLAGEN:
+            # Steht die tiefste Taste schon fest (Keyboard auf einer anderen Oktave), gilt sie auch für die Vorlage
+            self.tastatur_tiefste = self.tastatur_tiefste if self.tastatur_tiefste is not None else LPK25_TIEFSTE
+            self.belegung = VORLAGEN[name][1](self.tastatur_tiefste)
+        else:
+            self.belegung, self.tastatur_tiefste = VORLAGEN[name][1](), None
+        self.modus, self._gefangen = {}, {}
         self._speichern()
 
     # --- Freie Belegung ----------------------------------------------------------
@@ -433,6 +505,7 @@ class Midi:
         self._speichern()
 
     def alles_loeschen(self) -> None:
+        self._vorher_merken()
         self.belegung, self.modus, self._gefangen = {}, {}, {}
         self._speichern()
 
@@ -523,11 +596,12 @@ class Midi:
             return
         if art in ("fader", "grand"):
             with show.sperre:
-                nummer = (pult.seite - 1) * 10 + int(ziel) if art == "fader" else None
+                nummer = self._nummer(ziel) if art == "fader" else None
+                seite = 0 if ziel.startswith("#") else pult.seite       # fester Fader: Seite egal
                 jetziger = pult.executor(nummer).fader if nummer else pult.grand
-                if self._fangen(regler, aufgabe, pult.seite, jetziger, wert):
+                if self._fangen(regler, aufgabe, seite, jetziger, wert):
                     pult.fader_setzen(nummer, wert, jetzt) if nummer else pult.grand_setzen(wert, jetzt)
-                    self._gefangen[regler] = (aufgabe, pult.seite, wert)
+                    self._gefangen[regler] = (aufgabe, seite, wert)
             return
         schluessel = schluessel or regler
         modus = self.modus_von(schluessel, aufgabe)
@@ -554,7 +628,7 @@ class Midi:
         pult, modus = self.show.pult, self.modus_von(schluessel, aufgabe)
         with self.show.sperre:
             if an or schluessel not in self._fader_vorher:
-                nummer = (pult.seite - 1) * 10 + int(ziel) if art == "fader" else None
+                nummer = self._nummer(ziel) if art == "fader" else None
             else:
                 nummer = self._fader_vorher[schluessel][0]        # dieselbe Seite wie beim Drücken
             wert = pult.executor(nummer).fader if nummer else pult.grand
@@ -600,11 +674,23 @@ class Midi:
             return
         with show.sperre:
             if art == "go":
-                pult.go(pult.haupt + 1 if ziel == "haupt" else (pult.seite - 1) * 10 + int(ziel), jetzt, 1)
+                pult.go(self._nummer(ziel), jetzt, 1)
             elif art == "zurueck":
-                pult.go((pult.seite - 1) * 10 + int(ziel), jetzt, -1)
+                pult.go(self._nummer(ziel), jetzt, -1)
             elif art == "aus":
-                pult.aus((pult.seite - 1) * 10 + int(ziel), jetzt)
+                pult.aus(self._nummer(ziel), jetzt)
+            elif art == "pause":
+                pult.pause(self._nummer(ziel), jetzt)
+            elif art == "toggle":
+                pult.taste(self._nummer(ziel), "toggle", jetzt)
+            elif art == "waehlen":
+                nummer = self._nummer(ziel)
+                pult.executor(nummer)
+                pult.haupt = nummer - 1
+            elif art == "cue":
+                self._cue_taste(int(ziel), jetzt)
+            elif art == "pult":
+                self._pult_taste(ziel)
             elif art == "look":
                 pult.look_aus(jetzt) if ziel == "aus" else pult.look_druecken(ziel, jetzt)
             elif art == "blackout":
@@ -628,7 +714,7 @@ class Midi:
             if art == "halten":
                 return bool(pult._halten_jetzt(jetzt).get(ziel))
             if art == "flash":
-                return pult.executor((pult.seite - 1) * 10 + int(ziel)).flash_seit is not None
+                return pult.executor(self._nummer(ziel)).flash_seit is not None
             if art == "blackout":
                 return show.overrides.blackout
             if art == "override":
@@ -646,7 +732,7 @@ class Midi:
             if art == "halten":
                 pult.halten_setzen(ziel, an, jetzt)
             elif art == "flash":
-                pult.flash((pult.seite - 1) * 10 + int(ziel), an, jetzt)
+                pult.flash(self._nummer(ziel), an, jetzt)
             elif art == "blackout":
                 show.overrides.setzen("blackout", an)
             elif art == "override":
@@ -664,6 +750,45 @@ class Midi:
                     self._spot_setzen(ziel)
                 elif self._spot is not None and self._spot[0] == ziel and show.follow_spot.punkt == self._spot[1]:
                     show.follow_spot.aus()
+
+    def _nummer(self, ziel: str) -> int:
+        """Fader-Nummer einer Aufgabe: „3“ = Fader 3 der aktuellen Seite, „#12“ = immer Fader 12, „haupt“ = der
+        gewählte Fader (hört auf die Leertaste)."""
+        pult = self.show.pult
+        if ziel == "haupt":
+            return pult.haupt + 1
+        if ziel.startswith("#"):
+            return int(ziel[1:])
+        return (pult.seite - 1) * PRO_SEITE + int(ziel)
+
+    def _cue_taste(self, k: int, jetzt: float) -> None:
+        """Cue-Taste k: springt zum k-ten Cue des gewählten Faders (wie Goto). Unter show.sperre."""
+        pult = self.show.pult
+        nummer = pult.haupt + 1
+        executor = pult.executor(nummer)
+        cues = executor.sequenz["cues"] if executor.art == "sequenz" and executor.sequenz else []
+        if not cues:
+            raise ValueError(f"Auf dem gewählten Fader {nummer} liegen keine Cues.")
+        if k > len(cues):
+            raise ValueError(f"Fader {nummer} hat nur {len(cues)} Cue{'' if len(cues) == 1 else 's'}.")
+        pult.goto(nummer, k - 1, jetzt)
+        self._melden(True, f"Fader {nummer}: Cue {nr_text(cues[k - 1].get('nr', k))} {cues[k - 1].get('name', '')}")
+
+    def _pult_taste(self, ziel: str) -> None:
+        """Store, Update, Clear, Oops wie am Pult (Store und Update auf dem gewählten Fader). Unter show.sperre."""
+        pult = self.show.pult
+        nummer = pult.haupt + 1
+        if ziel == "store":
+            ergebnis = pult.speichern({"fader": nummer})
+            self._melden(True, f"Gespeichert auf Fader {nummer}: Cue {nr_text(ergebnis['nr'])}")
+        elif ziel == "update":
+            pult.aktualisieren(nummer)
+            self._melden(True, f"Update: Fader {nummer}")
+        elif ziel == "clear":
+            pult.clear()
+            self._melden(True, "Programmer geleert")
+        elif ziel == "oops":
+            self._melden(True, pult.rueckgaengig())
 
     def _spot_setzen(self, position: str) -> None:
         """Alle Moving Heads auf eine benannte Position (wie der Finger in der Draufsicht). Unter show.sperre."""
@@ -712,6 +837,7 @@ class Midi:
                 "meldung": {**self.meldung, "vor_s": round(time.time() - self.meldung["zeit"], 1)} if self.meldung else None,
                 "belegung": [beschreibung(r, a) for r, a in sorted(self.belegung.items())],
                 "aufgaben": katalog, "modi": MODI, "vorlagen": [{"id": k, "name": v[0]} for k, v in VORLAGEN.items()],
+                "vorher": len(self.vorher["belegung"]) if self.vorher else 0,
                 "lpk25": {"tiefste": self.lpk25_tiefste(),
                           "plan": [{"abstand": a, "aufgabe": g, "name": eintraege[g]["name"]} for a, g in lpk25_plan()]},
                 "tastatur": self._tastatur(beschreibung),

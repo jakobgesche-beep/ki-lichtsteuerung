@@ -14,7 +14,8 @@ function reglerText(regler) {
 const FARBE = { rot: "#ff3b30", orange: "#ff8000", gelb: "#ffd60a", gruen: "#34c759", cyan: "#32d2f5", blau: "#2f6bff",
                 lila: "#8e5cf7", pink: "#ff2d92", weiss: "#ffffff", warmweiss: "#ffd9a0" };
 const GRUPPE_KLASSE = { "Looks": "k-look", "Halten und Not": "k-halten", "Show": "k-show", "Gesang": "k-gesang",
-                        "Moving Heads": "k-spot", "Farben": "k-farbe", "Fader": "k-fader" };
+                        "Moving Heads": "k-spot", "Farben": "k-farbe", "Fader": "k-fader", "Fader fest": "k-fader",
+                        "Cue-Tasten": "k-cue", "Programmieren": "k-pult" };
 const MODUS_KURZ = { halten: "halten", umschalten: "an/aus" };
 const MODUS_HILFE = { druecken: "Einmal auslösen, wenn du drückst.",
                       halten: "Gilt nur, solange die Taste unten ist. Loslassen = wieder wie vorher.",
@@ -29,12 +30,16 @@ function kurzName(aufgabe, name) {
   if (aufgabe.startsWith("gesang:")) return name.replace(/^Gesang /, "").replace(": ", "\n");
   if (aufgabe.startsWith("spot:") && aufgabe !== "spot:aus") return "Spot\n" + aufgabe.slice(5);
   if (/^farbe[12]:/.test(aufgabe)) return name.replace(": ", "\n");
-  if (/^(go|zurueck|flash|aus):\d+$/.test(aufgabe)) return name.replace(" Fader ", "\nFader ");
+  if (/^cue:\d+$/.test(aufgabe)) return "Cue\n" + aufgabe.slice(4);
+  if (/^waehlen:\d+$/.test(aufgabe)) return "Fader " + aufgabe.slice(8) + "\nwählen";
+  if (/^(go|zurueck|flash|aus|toggle|waehlen):#\d+$/.test(aufgabe)) return name.replace(" Fader ", "\nFader ").replace(" (fest, jede Seite)", " fest");
+  if (/^(go|zurueck|flash|aus|toggle):\d+$/.test(aufgabe)) return name.replace(" Fader ", "\nFader ");
   return { "look:aus": "Look aus", "halten:flash": "Weiß", "halten:strobo": "Strobo", "halten:dunkel": "Dunkel",
            "tap": "Tap", "go:haupt": "Go+", "teil_zurueck": "◀ Teil", "teil_vor": "Teil ▶", "blackout": "Black­out",
            "override:warmweiss": "Warm­weiß", "override:strobo_aus": "Strobo sperren", "override:pause": "Auto­matik halt",
            "spot:aus": "Spot aus", "seite:+": "Seite ▶", "seite:-": "◀ Seite", "song:los": "Song\nlos",
-           "song:vorschlag": "Song\nerkannt ▶", "song:stopp": "Song\nstopp" }[aufgabe] ?? name;
+           "song:vorschlag": "Song\nerkannt ▶", "song:stopp": "Song\nstopp", "zurueck:haupt": "Go−", "pause:haupt": "Pause",
+           "aus:haupt": "Aus", "pult:store": "Store", "pult:update": "Update", "pult:clear": "Clear", "pult:oops": "Oops" }[aufgabe] ?? name;
 }
 
 // Das Tastenbild: weiße Tasten nebeneinander, schwarze darüber. Jede Taste zeigt, was sie tut; anklicken = belegen.
@@ -75,6 +80,8 @@ export function midiSeite(wurzel) {
             ausprobieren und was nicht passt neu belegen.</p>
           <p class="zeile"><select id="midi-vorlage"></select> <button id="midi-vorlage-laden">Laden</button>
             <button id="midi-alles-weg" class="gefahr">Alles löschen</button></p>
+          <p class="zeile" id="midi-vorher-zeile" hidden><button id="midi-vorher">Belegung von vorher zurückholen</button>
+            <span class="leise">Die Belegung vor dem letzten „Laden“ oder „Alles löschen“ ist gemerkt.</span></p>
           <p class="leise">APC mini: Fader 1–8 und rechts der Grand Master. Raster unten: Go+, darüber Flash, darüber Aus.
             Oben: Looks 1–8, darunter Look 9, Look aus, Weiß voll, Strobo, Dunkel, Blackout, Tap, Go+.</p>
           <p class="leise">Akai LPK25 (Mini-Keyboard): weiße Tasten = Looks und Show-Tasten, schwarze = halten (Weiß voll,
@@ -82,6 +89,9 @@ export function midiSeite(wurzel) {
             <button class="klein" id="midi-tiefste">Tiefste Taste festlegen</button> und dann die Taste ganz links drücken.
             Eigene Belegungen wandern dabei mit. Am Keyboard <b>ARP aus</b> lassen und die Oktav-Tasten nicht benutzen
             (beide zusammen = zurück auf normal).</p>
+          <p class="leise"><b>Akai LPK25 als Pult</b> (wie am grandMA): schwarze Tasten = Fader 1–10 wählen, weiße Tasten =
+            Cue 1–10 von diesem Fader (Taste 3 springt zum 3. Cue). Rechts: Pause, Go−, Go+, Tap, ganz rechts Blackout.
+            Deine eigene Belegung bleibt, bis du eine Vorlage lädst – und lässt sich danach zurückholen.</p>
           <p id="midi-tiefste-status" class="ok-text" hidden></p>
         </div>
         <div class="kasten"><h2>Takt vom Schlagzeug (MIDI-Clock)</h2>
@@ -103,6 +113,8 @@ export function midiSeite(wurzel) {
         <div class="kasten midi-editor" id="midi-editor" hidden>
           <h2 id="ed-titel">Taste belegen</h2>
           <label>Was soll sie tun? <select id="ed-aufgabe"></select></label>
+          <p class="zeile" id="ed-fest" hidden><label class="schalter"><input type="checkbox" id="ed-fest-an"> Fester Fader, egal welche Seite:</label>
+            <label>Fader <input type="number" id="ed-fest-nr" min="1" max="40" style="width:64px"></label></p>
           <div id="ed-modi" class="ed-modi"></div>
           <p id="ed-hilfe" class="leise"></p>
           <p class="zeile"><button class="klein" id="ed-leer">Leer machen</button>
@@ -132,6 +144,8 @@ export function midiSeite(wurzel) {
       feld("midi-geraet").innerHTML = `<option value="">Kein MIDI-Gerät</option>` +
         namen.map((n) => `<option value="${t(n)}" ${n === z.geraet ? "selected" : ""}>${t(n)}</option>`).join("");
     }
+    feld("midi-vorher-zeile").hidden = !z.vorher;
+    feld("midi-vorher").textContent = `Belegung von vorher zurückholen (${z.vorher} Tasten)`;
     if (!feld("midi-vorlage").options.length) {
       feld("midi-vorlage").innerHTML = z.vorlagen.map((v) => `<option value="${t(v.id)}">${t(v.name)}</option>`).join("");
     }
@@ -220,9 +234,33 @@ export function midiSeite(wurzel) {
     if (b && b.aufgabe.startsWith("gesang:")) hinweise.push("Schaltet im Gesang-Programm (es muss laufen). Was passiert ist, steht links unter „Zuletzt am Gerät“.");
     if (b && b.aufgabe.startsWith("spot:")) hinweise.push("Alle Moving Heads zeigen weiß auf diese Position (wie der Finger in der Draufsicht).");
     if (b && b.aufgabe.startsWith("look:") && b.modus !== "druecken") hinweise.push("Beim Ausschalten kommt der Look von vorher zurück.");
+    // Fader-Aufgaben: wahlweise fest (immer derselbe Fader, egal welche Seite)
+    const fader = b && /^(go|zurueck|flash|aus|toggle|waehlen|fader):#?\d+$/.exec(b.aufgabe);
+    feld("ed-fest").hidden = !fader;
+    if (fader) {
+      const fest = b.aufgabe.includes("#");
+      feld("ed-fest-an").checked = fest;
+      feld("ed-fest-nr").value = b.aufgabe.split(":")[1].replace("#", "");
+      feld("ed-fest-nr").disabled = !fest;
+      hinweise.push(fest ? "Gilt immer für diesen Fader, auch wenn eine andere Seite offen ist."
+        : "Gilt für den Fader an dieser Stelle der gerade offenen Seite.");
+    }
+    if (b && b.aufgabe.startsWith("cue:")) hinweise.push("Springt im gewählten Fader zu diesem Cue (Fader wählen: Kopf anklicken oder eine „Fader wählen“-Taste).");
     feld("ed-hilfe").textContent = hinweise.join(" ");
     feld("ed-leer").hidden = !b;
   }
+
+  function festBelegen() {
+    const b = letzter && eintragVon(letzter, bearbeiten);
+    if (!b) return;
+    const art = b.aufgabe.split(":")[0];
+    const nr = Math.max(1, Math.min(40, Number(feld("ed-fest-nr").value) || 1));
+    const aufgabe = feld("ed-fest-an").checked ? `${art}:#${nr}` : `${art}:${((nr - 1) % 10) + 1}`;
+    editorStand = "";
+    belegen(aufgabe, b.modus);
+  }
+  feld("ed-fest-an").onchange = festBelegen;
+  feld("ed-fest-nr").onchange = festBelegen;
 
   // Welcher Regler wird belegt? Gibt es die Taste schon (fester Kanal oder alle Kanäle), genau den – sonst „alle Kanäle“.
   function reglerZumBelegen(z, regler) {
@@ -267,6 +305,7 @@ export function midiSeite(wurzel) {
     if (!confirm("Die fertige Belegung ersetzt die jetzige. Weiter?")) return;
     zeigen(await senden("/midi/vorlage", { id: feld("midi-vorlage").value }));
   };
+  feld("midi-vorher").onclick = async () => zeigen(await senden("/midi/vorher"));
   feld("midi-alles-weg").onclick = async () => {
     if (confirm("Die ganze MIDI-Belegung löschen?")) zeigen(await senden("/midi/loeschen", { alles: true }));
   };
