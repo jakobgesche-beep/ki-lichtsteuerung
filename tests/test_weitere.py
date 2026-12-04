@@ -86,7 +86,7 @@ def test_mitschnitt_beim_konzert_und_zuordnen_wenn_ruhig(show, song, monkeypatch
     show.song.stoppen(50.0)
     show.baue_bild(50.0)
     assert m.song is None
-    for _ in range(100):
+    for _ in range(300):                                  # Zuordnen läuft im Hintergrund (Windows-CI ist langsam)
         if show.proben.weitere.liste("Eins"):
             break
         time.sleep(0.05)

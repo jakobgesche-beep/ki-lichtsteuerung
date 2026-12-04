@@ -256,7 +256,7 @@ def test_mac_sieht_welche_plaetze_verbunden_sind(show):
     client = TestClient(show.fernbedienung.app)
     with client.websocket_connect("/pult/ws") as ws:
         ws.send_json({"typ": "hallo", "token": funk})
-        _bis(ws, lambda n: n.get("typ") == "fest")
+        _bis(ws, lambda n: n.get("typ") == "zustand")          # erst nach „fest“ zählt das Handy als verbunden
         assert show.live_daten()["plaetze"] == {"funk": ["Lea (Funk)"]}
     assert show.live_daten()["plaetze"] == {}
     punkte = [p for p in konzertcheck.pruefen(show) if p["thema"] == "Plätze"]       # Netz-Server aus: keiner da

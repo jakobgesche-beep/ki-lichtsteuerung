@@ -15,7 +15,7 @@ from lichtsteuerung.x32 import (KANAELE, SPERRE_TEXT, X32Netz, fader_db, meter_b
 from werkzeuge.x32_attrappe import X32Attrappe
 
 
-def _warten(bedingung, sekunden=4.0):
+def _warten(bedingung, sekunden=8.0):                 # langsame CI-Rechner: lieber länger (endet sofort bei Erfolg)
     ende = time.monotonic() + sekunden
     while time.monotonic() < ende:
         if bedingung():
