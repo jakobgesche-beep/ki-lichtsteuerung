@@ -1453,6 +1453,20 @@ class Pult:
         self.auswahl = []
         return True
 
+    def cue_in_programmer(self, cue: dict) -> list:
+        """Einen Cue (zum Beispiel einen Vorschlag aus dem KI-Chat) in den Programmer holen und seine Geräte wählen:
+        mit den Drehreglern anpassen, dann Store und Fader-Taste. Oops holt den alten Programmer zurück."""
+        self.merke_programmer()
+        self.programmer.aus_cue(cue, self.show.patch)
+        geraete = list(self.programmer.werte)
+        for effekt in self.programmer.effekte:
+            ziel = effekt.get("ziel") or {}
+            if ziel.get("gruppe"):
+                geraete += [g["id"] for g in self.show.patch.in_gruppe(ziel["gruppe"])]
+            geraete += list(ziel.get("geraete") or [])
+        self.waehlen(geraete)
+        return self.auswahl
+
     def waehlen(self, geraete: list, art: str = "setzen") -> None:
         """art: setzen (nur diese), dazu, umschalten (an/aus) oder weg."""
         bekannt = [g["id"] for g in self.show.patch.geraete]

@@ -491,6 +491,10 @@ def chat_vorschau(show, d, sitzung):
     show.chat.vorschau_cue(int(_zahl(d, "cue", 0, 999)))
 
 
+def chat_programmer(show, d, sitzung):
+    show.chat.in_programmer()
+
+
 def chat_uebernehmen(show, d, sitzung):
     nummer = d.get("fader")
     ergebnis = show.chat.uebernehmen(int(nummer) if nummer else None, str(d.get("name") or "") or None)
@@ -523,7 +527,7 @@ AKTIONEN: dict = {
     "look": look, "farben": farben, "halten": halten, "tap": tap, "song": song, "automatik": automatik,
     "profil": profil, "regie": regie, "followspot": followspot, "dmx": dmx, "aufblitzen": aufblitzen,
     # Chat
-    "chat": chat, "chat_vorschau": chat_vorschau, "chat_uebernehmen": chat_uebernehmen,
+    "chat": chat, "chat_vorschau": chat_vorschau, "chat_uebernehmen": chat_uebernehmen, "chat_programmer": chat_programmer,
     "chat_verwerfen": chat_verwerfen, "chat_neu": chat_neu,
 }
 LANGSAM = {"chat", "chat_uebernehmen", "profil", "dmx", "song"}   # laufen in einem eigenen Faden

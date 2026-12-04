@@ -108,6 +108,7 @@ export function lichtChat(huelle, { nachUebernehmen } = {}) {
           ${fader.map((e) => `<option value="${e.nummer}" ${e.nummer === vorschlag ? "selected" : ""}>${e.nummer}${e.art ? " – " + t(e.name) : " (frei)"}</option>`).join("")}
         </select></label>
         <button class="haupt" id="entwurf-ok">Übernehmen</button>
+        <button id="entwurf-programmer" title="Den gezeigten Cue in den Programmer holen (live, außer Blind): mit den Drehreglern anpassen, dann Store und Fader-Taste">In den Programmer</button>
         <button id="entwurf-weg">Verwerfen</button>
       </div>`;
   }
@@ -140,6 +141,12 @@ export function lichtChat(huelle, { nachUebernehmen } = {}) {
       else if (k.id === "chat-zu") huelle.classList.toggle("zu");
       else if (k.dataset.entwurfCue !== undefined) zeichnen(await senden("/chat/vorschau", { cue: Number(k.dataset.entwurfCue) }));
       else if (k.id === "entwurf-weg") zeichnen(await senden("/chat/verwerfen"));
+      else if (k.id === "entwurf-programmer") {
+        const antwort = await senden("/chat/programmer");
+        zeichnen(antwort);
+        meldung(antwort.ergebnis.text, "ok");
+        nachUebernehmen?.(antwort);
+      }
       else if (k.id === "entwurf-ok" || k.id === "entwurf-laden") {
         const art = stand?.entwurf?.art ?? "sequenz";
         const auswahl = feld("entwurf-fader");

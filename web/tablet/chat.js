@@ -39,7 +39,10 @@ export function chatLeiste(wurzel) {
         tippen(el("button.taste.klein", {}, "Verwerfen"), () => befehl("chat_verwerfen").catch(() => {}))),
       e.art === "profil" || e.art === "song"
         ? tippen(el("button.taste.gruen.gross", {}, "Übernehmen"), () => befehl("chat_uebernehmen", {}).catch(() => {}))
-        : tippen(el("button.taste.gruen.gross", {}, "Auf Fader legen …"), () => {
+        : el("div.zeile", {}, e.art === "sequenz" && tippen(el("button.taste.gross", {}, "In den Programmer"), () => {
+          // Wie am Pult weiterbauen: Werte liegen im Programmer (live, außer Blind), Geräte sind gewählt
+          befehl("chat_programmer", {}).then(() => { schliessen(); meldung("Liegt im Programmer. Anpassen, dann STORE und Executor-Taste.", "ok", 5000); }).catch(() => {});
+        }), tippen(el("button.taste.gruen.gross", {}, "Auf Fader legen …"), () => {
           schliessen();
           zielWaehlen("Szene auf welchen Fader? Executor antippen", async (nr) => {
             try {
@@ -47,7 +50,7 @@ export function chatLeiste(wurzel) {
               meldung(`Liegt auf Executor ${nr} (Fader 100 %). Zum Starten die Taste drücken.`, "ok", 5000);
             } catch {}
           });
-        }));
+        })));
   }
   function oeffnen() { offen = true; wurzel.classList.add("offen"); zeigen(); setTimeout(() => feld.focus(), 200); }
   function schliessen() { offen = false; wurzel.classList.remove("offen"); feld.blur(); }

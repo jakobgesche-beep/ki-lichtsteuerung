@@ -632,6 +632,12 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         show.chat.vorschau_cue(int(auftrag.get("cue", 0)))
         return show.chat.status()
 
+    @app.post("/api/chat/programmer")
+    def chat_programmer():
+        """Den gezeigten Cue des Vorschlags in den Programmer: anpassen, dann Store und Fader-Taste."""
+        ergebnis = show.chat.in_programmer()
+        return {**show.chat.status(), "ergebnis": ergebnis, "pult": show.pult.status()}
+
     @app.post("/api/chat/uebernehmen")
     def chat_uebernehmen(auftrag: dict = Body(default={})):
         fader = auftrag.get("fader")

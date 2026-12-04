@@ -427,3 +427,51 @@ def test_neues_profil_kommt_einmal_in_vorhandene_daten(tmp_path):
     daten.einrichten(alt)
     profil = __import__("json").loads((alt / "profile" / "weihnachtszauber.json").read_text())
     assert profil["beat_reaktion"] >= 0.5 and profil["strobo"] == "aus"
+
+
+def test_szene_aus_dem_chat_in_den_programmer_und_mit_store_auf_einen_fader(show):
+    """KI-Chat als Programmier-Hilfe: Vorschlag → Programmer (Geräte gewählt) → anpassen → Store → Fader-Taste."""
+    show.chat.senden("Spots blau, langsamer Kreis")
+    ergebnis = show.chat.in_programmer()
+    pult = show.pult
+    spots = [g["id"] for g in show.patch.in_gruppe("Spots")]
+    assert spots and set(spots) <= set(pult.auswahl) and ergebnis["geraete"] == len(pult.auswahl)
+    assert all(pult.programmer.werte[g]["farbe"] == "blau" for g in spots)
+    assert pult.programmer.effekte and pult.programmer.effekte[0]["art"] == "kreis"
+    assert show.chat.entwurf is None                                    # eine Szene: Vorschlag erledigt
+    assert "liegt im Programmer" in show.chat.status()["anzeige"][-1]["text"] and ergebnis["blind"] is False
+    pult.programmer.setzen(spots, {"helligkeit": 0.5})                    # am Pult anpassen
+    gespeichert = pult.speichern({"fader": 6})
+    assert pult.executor(6).sequenz["name"] == gespeichert["sequenz"]["name"]
+    assert {w["geraet"]: w["helligkeit"] for w in gespeichert["cue"]["werte"]} == {g: 0.5 for g in spots}
+    with pytest.raises(ValueError, match="Nur eine vorgeschlagene Szene"):
+        show.chat.in_programmer()
+
+
+def test_programmer_aus_dem_chat_oops_und_mehrere_cues(show):
+    pult = show.pult
+    pult.programmer.setzen(["par-1"], {"farbe": "rot"})
+    show.chat.senden("PARs rot, pulsieren im Beat")
+    show.chat.in_programmer()
+    pult.rueckgaengig()                                                  # Oops: der alte Programmer ist wieder da
+    assert pult.programmer.werte == {"par-1": {"farbe": "rot"}}
+    zwei = {"name": "Zwei", "cues": [{"name": "Eins", "zeit_s": 1, "werte": [{"gruppe": "Spots", "farbe": "rot"}]},
+                                     {"name": "Zwei", "zeit_s": 1, "werte": [{"gruppe": "Spots", "farbe": "gruen"}]}]}
+    show.chat._entwurf_setzen("sequenz", zwei, "Zwei Cues", "test")
+    show.chat.vorschau_cue(1)
+    show.chat.in_programmer()
+    assert {w.get("farbe") for w in pult.programmer.werte.values()} == {"gruen"}   # der gezeigte Cue
+    assert show.chat.entwurf is not None                                  # mehrere Cues: Vorschlag bleibt
+
+
+def test_chat_in_den_programmer_ueber_server_und_ipad(show):
+    from lichtsteuerung import aktionen
+    with TestClient(erstelle_app(show)) as client:
+        client.post("/api/chat", json={"text": "alles warmweiß 60 %"})
+        antwort_ = client.post("/api/chat/programmer").json()
+        assert antwort_["ergebnis"]["geraete"] > 0 and antwort_["pult"]["auswahl"] and antwort_["entwurf"] is None
+        assert client.post("/api/chat/programmer").status_code == 400
+    show.pult.clear()
+    show.chat.senden("Spots blau")
+    aktionen.ausfuehren(show, "chat_programmer", {}, aktionen.Sitzung(show))
+    assert show.pult.programmer.werte

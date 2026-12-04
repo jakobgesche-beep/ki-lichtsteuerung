@@ -106,7 +106,8 @@ SYSTEMTEXT = """Du bist der Licht-Assistent der Technik-AG einer Schule. Du hilf
 (Looks, Cues, Sequenzen, Fader, Profile, Song-Shows) für die Geräte unten. Bei allen anderen Themen antwortest du: \
 „Da kann ich nicht helfen, ich mache nur Licht.“
 
-Deine Werkzeuge (keins schaltet etwas live, alles landet erst in der Vorschau; der Mensch drückt „Übernehmen“):
+Deine Werkzeuge (keins schaltet etwas live, alles landet erst in der Vorschau; der Mensch drückt „Übernehmen“ \
+oder holt eine Szene „In den Programmer“, passt sie dort am Pult an und speichert sie selbst mit Store auf einen Fader):
 - vorschlag_machen: ein Look oder Ablauf als Sequenz mit Cues, auf Wunsch für einen Fader.
 - sequenz_lesen: eine vorhandene Sequenz lesen, bevor du sie änderst.
 - fader_belegen: eine vorhandene Sequenz auf einen Fader legen oder einen Fader frei machen.
@@ -767,6 +768,26 @@ class LichtChat:
         self.anzeige.append({"rolle": "hinweis", "text": text})
         return ergebnis
 
+    def in_programmer(self) -> dict:
+        """Den gezeigten Cue des Vorschlags in den Programmer holen (wie am Pult weiterbauen, dann Store auf einen Fader).
+        Bei einer Szene (ein Cue) ist der Vorschlag damit erledigt; bei mehreren Cues bleibt er für den nächsten."""
+        if not self.entwurf or self.entwurf["art"] != "sequenz":
+            raise ValueError("Nur eine vorgeschlagene Szene oder Cue-Liste kann in den Programmer.")
+        cues = self.entwurf["sequenz"]["cues"]
+        if not cues:
+            raise ValueError("Der Vorschlag hat keinen Cue.")
+        cue = cues[max(0, min(int(self.entwurf.get("cue") or 0), len(cues) - 1))]
+        with self.show.sperre:
+            geraete = self.show.pult.cue_in_programmer(cue)
+            blind = self.show.pult.programmer.blind
+        text = (f"„{cue.get('name') or 'Cue'}“ liegt im Programmer ({'Blind: nur in der Vorschau' if blind else 'live auf der Bühne'}, "
+                f"{len(geraete)} Geräte gewählt). Anpassen, dann Store und Fader-Taste.")
+        self.notizen.append("Der Mensch hat deinen Vorschlag in den Programmer geholt und baut am Pult weiter: " + text)
+        self.anzeige.append({"rolle": "hinweis", "text": text})
+        if len(cues) == 1:
+            self.entwurf = None                  # die Szene ist jetzt im Programmer
+        return {"geraete": len(geraete), "blind": blind, "text": text}
+
     def _sequenz_uebernehmen(self, fader: Optional[int], name: Optional[str]) -> dict:
         sequenz = copy.deepcopy(self.entwurf["sequenz"])
         if name:
@@ -865,7 +886,8 @@ class LichtChat:
         self._entwurf_setzen("sequenz", vorschlag["sequenz"], vorschlag["erklaerung"], "einfach",
                              fader=vorschlag["fader"], ersetzt=bool(vorschlag.get("ersetzt")))
         self.anzeige.append({"rolle": "ki", "text": f"{grund} Vorschlag: {vorschlag['erklaerung']} "
-                                                    "Schau ihn dir in der Vorschau an und drück Übernehmen."})
+                                                    "Schau ihn dir in der Vorschau an und drück Übernehmen – oder „In den Programmer“, "
+                                                    "dann am Pult anpassen und mit Store auf einen Fader."})
 
     def _entwurf_setzen(self, art: str, sequenz: dict, erklaerung: str, quelle: str, **mehr) -> None:
         if self.entwurf and self.entwurf.get("abspielen"):
