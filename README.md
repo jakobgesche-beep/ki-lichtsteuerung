@@ -41,7 +41,7 @@ Beim ersten Mal dauert es ein paar Minuten, danach geht der Browser von selbst a
 |---|---|
 | Show | **Live fahren:** Song-Start, Konzert-Check, **Generalprobe**, **Rückblick**, **Handy-Fernbedienung**, Bühne live, Look-Tasten 1–9, Farben, Halte-Tasten, Tap-Tempo |
 | Pult | **Programmieren wie an einem großen Pult:** Pools, Encoder, Cue-Liste, Pult-Tasten, 10 Fader pro Seite, Licht-Chat |
-| Live | **Zum Fahren der Show:** Cue-Liste des gewählten Faders (mit Zeit und Auslöser), großer GO-Block (Go−, Pause, GO+), große Fader mit Seiten-Namen, Ton-Quelle, Profil |
+| Live | **Zum Fahren der Show:** Cue-Liste des gewählten Faders (mit Zeit und Auslöser), großer GO-Block (Go−, Pause, GO+) mit **Takt-Punkten** (der große ist die Eins), Tempo, **Musik-Hinweis** (Drop kommt, Ansage, Applaus, Band hat aufgehört) und Schalter **„Go auf die Eins“ für alle Fader**; große Fader mit Seiten-Namen, Ton-Quelle, Profil |
 | Probe | Songs aufnehmen, Teile erkennen und **von Hand richtigstellen**, Lichtshow bauen, „Probe ansehen“ |
 | Setup | Patch (mit Patchplan), Profile, Katalog, DMX-Test (mit **Ein Gerät testen**), **MIDI**, **Sicherung** |
 
@@ -58,6 +58,8 @@ Beim ersten Mal dauert es ein paar Minuten, danach geht der Browser von selbst a
   - **Oops** nimmt den letzten Schritt zurück. **Clear**: erst Auswahl, dann Programmer leeren. **Highlight** und **Blind** wie gewohnt.
 - **Seiten mit Namen:** Doppelklick auf „Seite 2“ (iPad: lange drücken) und zum Beispiel „Band“ eintippen. Mac, iPad und MIDI zeigen dieselbe Seite; am iPad lässt sich „Eigene“ Seite einstellen (iPad als Flügel neben dem Mac).
 - **Fader:** 10 pro Seite, 4 Seiten. Ein Balken unter dem Cue zeigt, wie weit die Überblendung ist. Fader hoch startet die Sequenz, ganz runter schaltet sie aus. Go+, Go−, Flash (solange gedrückt), Aus. Fader-Arten: Sequenz, **Gruppen-Master** (Helligkeit einer Gruppe) und **Tempo** (alle Effekte langsamer oder schneller, Learn = im Takt tippen). Rechts der **Grand Master**.
+- **Automatik-Fader** (ab 3.0, Fader „Auto“ neben den Seiten): Die Musik-Automatik ist ein eigener Fader und startet bei 0. Je höher, desto mehr Musik-Licht liegt unter allem anderen (Strobo nur ganz oben). Die KI-Regie arbeitet nur, wenn er über 0 steht. Der Schalter „Musik-Automatik“ fährt nur diesen Fader.
+- **Go auf die Eins** (ab 3.0): GO etwas zu früh gedrückt → der Cue startet genau auf der nächsten Eins im Takt (höchstens einen Takt später, zweites GO = sofort). Pro Fader (Rechtsklick), pro Cue (♩ in der Cue-Liste) oder ab 3.1 für alle Fader (Schalter im GO-Block unter Live, iPad: Setup). Bei Ansage, Applaus, Stille oder wenn die Band aufgehört hat, wartet nichts.
 - **Befehlszeile** (unten, immer da), deutsch oder englisch: `Group 2 At Full` · `Farbe Rot` · `Store Exec 5` · `Assign Sequence Intro At Exec 3` · `Exec 3 At 50` · `Go Exec 3` · `Off Exec 3` · `Delete Exec 3` · `Label Exec 3 Intro` · `Update` · `Page 2` · `Grandmaster At 80` · `Oops`.
 
 ### Claude: Licht-Chat, Lichtdesign und KI-Regie
@@ -72,7 +74,7 @@ Claude ist an drei Stellen dabei. Alle brauchen den Schlüssel aus der [Claude C
 - „Profil fürs Weihnachtskonzert: warm, ruhig, bei Soli darf es kräftiger werden“
 - „Bau die Show für Boböd, Refrain soll knallen“ (ganze Song-Show, siehe Punkt 2)
 
-Jeder Vorschlag läuft erst nur in der **Vorschau** (Bühne zeigt „Vorschau Licht-Chat“), nichts geht live. Gespeichert, auf den Fader gelegt oder geladen wird erst mit **Übernehmen**, **Oops** nimmt es zurück. Ohne Schlüssel oder Internet versteht der Chat einfache Sätze selbst (Gruppen, Farben, Effekte, Stile, Tippfehler). Kosten: ein paar Cent pro Nachricht (`claude-opus-5-5`).
+Jeder Vorschlag läuft erst nur in der **Vorschau** (Bühne zeigt „Vorschau Licht-Chat“), nichts geht live. Gespeichert, auf den Fader gelegt oder geladen wird erst mit **Übernehmen**, **Oops** nimmt es zurück. Oder wie am Pult weiterbauen: **„In den Programmer“** holt die Szene in den Programmer (live, außer Blind) und wählt ihre Geräte; mit den Drehreglern anpassen, dann **Store** und Fader-Taste. Ohne Schlüssel oder Internet versteht der Chat einfache Sätze selbst (Gruppen, Farben, Effekte, Stile, Tippfehler). Kosten: ein paar Cent pro Nachricht (`claude-opus-5-5`).
 
 **2. Lichtdesign mit Claude (Probe, bei jedem Song „Lichtdesign mit Claude“).** Das Programm misst die Aufnahme Takt für Takt (Lautstärke, Bass, wie viel los ist, welcher frühere Takt genauso klingt, große Schläge, deine D-Marken). Claude erkennt daraus die Songteile – bekannte Songs auch mit seinem Wissen über den Song – und entwirft für jeden Teil einen Look: ruhige Teile ruhig, Refrain, Solo und Höhepunkt kräftig, Akzente auf den großen Schlägen. Titel und Wünsche kannst du dazuschreiben. Die Zeiten kommen immer aus den gemessenen Takten. **„Mit Aufnahme ansehen“** spielt die Aufnahme ab, das Licht läuft nur in der 3D-Ansicht; erst **Übernehmen** ersetzt die Show. Dauert etwa 30 Sekunden, kostet etwa 10 Cent. Live läuft die fertige Show ohne Internet.
 
