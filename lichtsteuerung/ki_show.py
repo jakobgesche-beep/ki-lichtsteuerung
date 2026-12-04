@@ -26,6 +26,7 @@ from .audio.quellen import lade_datei
 from .farben import farbpaar, ist_farbe
 from .ki import antwort_text
 from .licht_chat import pruefen, welt_text
+from .pult import BEWEGUNGS_ARTEN
 from .probe import (AKZENT_S, ANALYSE_VERSION, LOOKS, PHRASE_TAKTE, PHRASE_ZEIT_S, SCHLAG_S, TEIL_NAMEN, ZEITEN_S,
                     _phrasen, _pulse_alle, akzent_cue, akzente_im_teil, aufbau_cue, look_cue, schlag_cue,
                     schlaege_im_teil)
@@ -33,7 +34,7 @@ from .probe import (AKZENT_S, ANALYSE_VERSION, LOOKS, PHRASE_TAKTE, PHRASE_ZEIT_
 ZEITLIMIT_S = 240.0
 LICHT_VERSION_KI = 3                  # 3: von Claude entworfen
 KLASSEN = ["ruhig", "mittel", "stark", "hoehepunkt"]
-BEWEGUNGEN = ["keine", "schwenk", "kreis", "acht", "nicken", "publikum"]
+BEWEGUNGEN = ["keine", "schwenk", "kreis", "acht", "nicken", "publikum", "ballyhoo", "faecher", "kreuzen"]
 PULSE = ["atmen", "puls", "kraeftig"]
 MIN_TAKTE = 8
 
@@ -60,7 +61,10 @@ Taste D vom Menschen). Lieber wenige und gezielt (Anfang eines Refrains, Ende ei
 
 Format: teile in der Reihenfolge des Songs. Jeder Teil beginnt mit von_takt (Takt-Nummer aus der Tabelle) und \
 geht bis zum nächsten Teil; der erste Teil beginnt bei Takt 1. Teile kürzer als 2 Takte nur für einen Drop. \
-klasse: ruhig, mittel, stark, hoehepunkt. bewegung der Spots: keine oder ein Muster. farben: A (alles in Farbe A), \
+klasse: ruhig, mittel, stark, hoehepunkt. bewegung der Spots: keine oder ein Muster. Auf dem Bühnenboden: \
+schwenk, kreis, acht, nicken. Über das Publikum (Strahlen fliegen knapp über die Köpfe durch den Saal, wie bei \
+großen Konzerten; das Programm hält sie über Kopfhöhe): publikum (schwenken), kreuzen (Schere), faecher (auf und zu), \
+ballyhoo (wild, nur Höhepunkt/Drop/Solo). Refrain, Solo und Höhepunkt am besten über das Publikum. farben: A (alles in Farbe A), \
 B (alles in B), BA (Spots in B über PARs in A). puls: atmen (langsame Welle), puls (im Takt), kraeftig (jeder Schlag). \
 idee: ein kurzer Satz, warum dieser Look. erklaerung: zwei Sätze für den Menschen über die ganze Show. \
 Schreib Namen und Sätze auf Deutsch, in einfacher Sprache.
@@ -230,8 +234,7 @@ def _look(teil: dict, gruppen: list, farbe_a: str, farbe_b: str, gobo: Optional[
     cue = look_cue(name, klasse, gruppen, farbe_a, farbe_b, gobo, band, drop=drop, zeit_s=zeit,
                    tempo_bpm=tempo, variante=variante, farben=teil["farben"])
     _, groesse, beats, _hell, _drehung, tiefe, pro_minute, _ = LOOKS[klasse]
-    effekte = [e for e in cue["effekte"] if e["art"] not in ("kreis", "acht", "schwenk", "nicken", "publikum",
-                                                              "dimmer_welle", "dimmer_puls")]
+    effekte = [e for e in cue["effekte"] if e["art"] not in BEWEGUNGS_ARTEN | {"dimmer_welle", "dimmer_puls"}]
     spots = "Spots" in gruppen
     if spots and not drop:
         werte_spots = next((w for w in cue["werte"] if w["gruppe"] == "Spots"), None)
@@ -245,7 +248,7 @@ def _look(teil: dict, gruppen: list, farbe_a: str, farbe_b: str, gobo: Optional[
                             "groesse": max(groesse, 0.3), "beats": beats if beats <= 32 else 32, "verteilung": 0.5,
                             **({"mitte": band} if band else {})})
     elif drop:
-        effekte += [e for e in cue["effekte"] if e["art"] in ("kreis", "acht", "schwenk", "nicken", "publikum")]
+        effekte += [e for e in cue["effekte"] if e["art"] in BEWEGUNGS_ARTEN]
     for ziel in ("Spots", "Farb-PARs"):
         if ziel not in gruppen:
             continue
