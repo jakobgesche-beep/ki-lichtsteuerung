@@ -28,6 +28,8 @@ export function liveSeite(wurzel) {
           </div>
         </div></section>
       <div class="fahren-rechts">
+        <section class="fenster" id="ablauf-kasten" hidden><header>Ablauf <span class="leise" id="ablauf-nr"></span></header>
+          <div class="inhalt" id="ablauf-inhalt"></div></section>
         <section class="fenster"><header>Ton <span id="beat" class="beat"></span></header>
           <div class="inhalt">
             <label>Quelle <select id="quelle"></select></label>
@@ -159,9 +161,25 @@ export function liveSeite(wurzel) {
     }
   }
 
+  // Show-Ablauf: Jetzt mit der Notiz fürs Licht, Als nächstes (Weiter drückt Platz 5 oder der Reiter Ablauf)
+  let ablaufStand = "";
+  function ablaufZeigen(a) {
+    const sig = JSON.stringify(a ?? null);
+    if (!a || sig === ablaufStand) return;
+    ablaufStand = sig;
+    feld("ablauf-kasten").hidden = !a.anzahl;
+    feld("ablauf-nr").textContent = a.aktuell < 0 ? "noch nicht angefangen" : `${a.aktuell + 1}/${a.anzahl}`;
+    const j = a.jetzt, n = a.naechster;
+    feld("ablauf-inhalt").innerHTML = `
+      ${j ? `<div class="ablauf-gross"><b>${t(j.titel)}</b>${j.seite ? ` <span class="leise">Seite ${j.seite}</span>` : ""}</div>
+        ${j.notizen?.licht ? `<div class="ablauf-notiz"><span>Licht</span> ${t(j.notizen.licht)}</div>` : ""}` : ""}
+      <div class="ablauf-notiz"><span>danach</span> ${t(n?.titel ?? "Ende")}${n?.notizen?.licht ? ` – ${t(n.notizen.licht)}` : ""}</div>`;
+  }
+
   function zeigen(live) {
     if (!live) return;
     taktZeigen(live.takt);
+    ablaufZeigen(live.ablauf);
     const eins = feld("go-eins-alle"), allesEins = Boolean(live.pult.einstellungen?.go_auf_eins);
     if (eins.checked !== allesEins && document.activeElement !== eins) eins.checked = allesEins;
     buehne?.setzeWerte(live.geraete);

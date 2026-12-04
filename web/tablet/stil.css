@@ -143,6 +143,10 @@ button { font: inherit; color: inherit; }
 .master-drei { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
 .master-drei .taste.gross { font-size: 0.95em; padding: 0 2px; }
 .pause-knopf.an { background: var(--gelb); color: #000; }
+.master-ablauf { display: grid; gap: 1px; padding: 4px 6px; border: 1px solid var(--linie); border-radius: 6px; background: #101114; font-size: 0.85em; }
+.master-ablauf b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.master-ablauf span { color: var(--auswahl); }
+.master-ablauf small { color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .master-gm { flex: 1; min-height: 0; display: grid; grid-template-rows: auto 1fr; background: #101114; border: 1px solid var(--linie); border-radius: 8px; padding: 4px; }
 .gm-titel { font-size: 0.75em; font-weight: 800; color: var(--programmer); text-align: center; }
 .master-not { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }

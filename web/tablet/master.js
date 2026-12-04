@@ -9,6 +9,7 @@ const NOT = [["blackout", "BLACKOUT", "rot"], ["warmweiss", "WARMWEISS", "gelb"]
 
 export function masterSpalte(wurzel, { chatOeffnen }) {
   const hauptName = el("div.master-haupt");
+  const ablauf = el("div.master-ablauf", { hidden: true });
   const go = tippen(el("button.taste.go.gross", {}, "GO+"), () => befehl("go_haupt", { richtung: "plus" }).catch(() => {}));
   const zurueck = tippen(el("button.taste.gross", {}, "GO−"), () => befehl("go_haupt", { richtung: "minus" }).catch(() => {}));
   const aus = tippen(el("button.taste.gross", {}, "AUS"), () => befehl("haupt_aus").catch(() => {}));
@@ -25,7 +26,7 @@ export function masterSpalte(wurzel, { chatOeffnen }) {
   const ki = tippen(el("button.taste.ki", {}, "KI-Chat"), () => chatOeffnen());
 
   wurzel.replaceChildren(el("div.master", {},
-    hauptName, el("div.master-go", {}, go, el("div.master-drei", {}, zurueck, pause, aus)),
+    ablauf, hauptName, el("div.master-go", {}, go, el("div.master-drei", {}, zurueck, pause, aus)),
     el("div.master-gm", {}, gmWert, gm.element),
     el("div.master-not", {}, ...Object.values(notKnoepfe)),
     el("div.master-zwei", {}, tap, ki)));
@@ -39,6 +40,15 @@ export function masterSpalte(wurzel, { chatOeffnen }) {
       pause.disabled = h.art !== "sequenz";
       gm.setzen(m.grand ?? 1);
       gmWert.textContent = `GRAND ${Math.round((m.grand ?? 1) * 100)}`;
+    }
+    if (teile.includes("ablauf")) {
+      // Show-Ablauf: was jetzt dran ist und die Notiz fürs Licht (Weiter drückt Platz 5)
+      const a = s.z.ablauf || {};
+      ablauf.hidden = !a.anzahl;
+      const jetzt = a.jetzt, danach = a.naechster;
+      ablauf.innerHTML = a.aktuell < 0 ? `<b>Ablauf: noch nicht angefangen</b><small>zuerst: ${t(danach?.titel || "–")}</small>`
+        : `<b>${a.aktuell + 1}/${a.anzahl} ${t(jetzt?.titel || "")}</b>${jetzt?.notizen?.licht ? `<span>${t(jetzt.notizen.licht)}</span>` : ""}
+           <small>danach: ${t(danach?.titel || "Ende")}</small>`;
     }
     if (teile.includes("ov")) for (const [art, knopf] of Object.entries(notKnoepfe)) knopf.classList.toggle("an", Boolean(s.z.ov?.[art]));
     if (teile.includes("show") || teile.includes("musik")) tap.lastChild.textContent = s.z.show?.tap ? `${Math.round(s.z.show.tap)}` : `${Math.round(s.z.musik?.bpm || 0) || "–"}`;
