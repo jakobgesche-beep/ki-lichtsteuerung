@@ -41,7 +41,8 @@ Beim ersten Mal dauert es ein paar Minuten, danach geht der Browser von selbst a
 |---|---|
 | Show | **Live fahren:** Song-Start, Konzert-Check, **Generalprobe**, **Rückblick**, **Handy-Fernbedienung**, Bühne live, Look-Tasten 1–9, Farben, Halte-Tasten, Tap-Tempo |
 | Pult | **Programmieren wie an einem großen Pult:** Pools, Encoder, Cue-Liste, Pult-Tasten, 10 Fader pro Seite, Licht-Chat |
-| Live | **Zum Fahren der Show:** Cue-Liste des gewählten Faders (mit Zeit und Auslöser), großer GO-Block (Go−, Pause, GO+) mit **Takt-Punkten** (der große ist die Eins), Tempo, **Musik-Hinweis** (Drop kommt, Ansage, Applaus, Band hat aufgehört) und Schalter **„Go auf die Eins“ für alle Fader**; große Fader mit Seiten-Namen, Ton-Quelle, Profil |
+| Live | **Zum Fahren der Show:** Cue-Liste des gewählten Faders (mit Zeit und Auslöser), großer GO-Block (Go−, Pause, GO+) mit **Takt-Punkten** (der große ist die Eins), Tempo, **Musik-Hinweis** (Drop kommt, Ansage, Applaus, Band hat aufgehört) und Schalter **„Go auf die Eins“ für alle Fader**; große Fader mit Seiten-Namen, Ton-Quelle, Profil; **Ablauf** (Jetzt, Notiz fürs Licht, Als Nächstes) und **Nachrichten an die Plätze** |
+| Ablauf | **Der Abend für alle fünf Plätze** (ab 3.2): Punkte (Song, Rede, Ansage, Pause, Umbau) mit einer Notiz pro Platz, Fader-Seite fürs Licht, Mikro-Plan (Funk 1 = Max); Weiter/Zurück, Akkus, Nachrichten |
 | Probe | Songs aufnehmen, Teile erkennen und **von Hand richtigstellen**, Lichtshow bauen, „Probe ansehen“ |
 | Setup | Patch (mit Patchplan), Profile, Katalog, DMX-Test (mit **Ein Gerät testen**), **MIDI**, **Sicherung** |
 
@@ -141,6 +142,8 @@ Für den ersten Test mit einem neuen Gerät: Startadresse und Kanal-Anzahl (aus 
 4. **Setup → DMX-Test**: jedes Licht kurz einzeln an. Override-Tasten einmal ausprobieren.
    **Setup → Positionen → „Alle zur Mitte zeigen“**: Treffen sich die Strahlen der Moving Heads in der Mitte? Wenn nicht: „Um 180° drehen“ (zeigt nach außen), „Um 90° drehen“ (seitlich daneben) oder „Links/rechts tauschen“. So können die Köpfe hängen, wie es bequem ist.
 5. **Setup → Sicherung → Show sichern** auf einen USB-Stick. Dann geht es los.
+6. Mit mehreren Leuten (ab 3.2): Reiter **Ablauf** füllen (geht schon zuhause), die Handys der Plätze koppeln
+   (siehe [Fünf Plätze](#fünf-plätze-ab-320)). Der Konzert-Check zeigt, welcher Platz noch nicht verbunden ist.
 
 ## Wie das Programm aufgebaut ist
 
@@ -199,7 +202,7 @@ weiter alles (Licht, DMX, Musik); das iPad ist nur der Bildschirm. Fällt es aus
    (Safari und das Symbol merken sich die Kopplung getrennt; wer in Safari koppelt, muss im Symbol noch einmal.)
 4. iPad-Einstellungen: Automatische Sperre **Nie**, Multitasking & Gesten: **Gesten aus**, am Abend **Geführter Zugriff**.
 
-Das iPad bleibt gekoppelt (auch nach einem Neustart). Ist ein iPad gekoppelt, startet der Netz-Server mit dem Programm
+Das iPad bleibt gekoppelt (auch nach einem Neustart). Ist ein Gerät gekoppelt, startet der Netz-Server mit dem Programm
 (Port 8765, Adresse `http://<Mac-Name>.local:8765/pult/`). Patch, Profile bearbeiten, Ton-Eingang, Claude-Schlüssel und
 Sicherung gehen nur am MacBook. Die Verbindung ist nicht verschlüsselt: nur im eigenen WLAN benutzen.
 
@@ -213,6 +216,31 @@ Sicherung gehen nur am MacBook. Die Verbindung ist nicht verschlüsselt: nur im 
 
 Die **Handy-Fernbedienung** (Show-Seite, nur Show-Tasten) gibt es weiterhin. `./start.command --netz` macht dagegen die
 ganze Mac-Oberfläche ohne Passwort im Netz erreichbar: nur zum Entwickeln.
+
+## Fünf Plätze (ab 3.2.0)
+
+Damit beim Konzert jeder eine Aufgabe hat: **Licht** (MacBook + iPad, macht auch die Spots), **Ton FOH**, **Monitor**,
+**Gesang** (Effekte pro Song) und **Funk + Ablauf** (Funkmikros, sagt an, was als Nächstes kommt).
+
+1. **Reiter Ablauf** am MacBook: die Punkte des Abends anlegen („Songs aus der Setlist“ holt die geprobten Songs). Pro Punkt eine
+   Notiz für jeden Platz (zum Beispiel Ton: „Rednerpult auf“, Gesang: „Szene Hall groß“), fürs Licht die Fader-Seite,
+   und welches Funkmikro wer hat („Funk 1 = Max, Funk 2 = Lea“).
+2. **Setup → iPad → „Ton FOH koppeln“** (oder Monitor, Gesang, Funk + Ablauf): Das Handy scannt den QR-Code, gibt
+   einen Namen ein, fertig. Der Platz wird am MacBook festgelegt, nicht am Handy.
+3. Auf dem Handy erscheint die Seite **„Show-Platz“**: groß, was jetzt dran ist, die **eigene Notiz**, was als
+   Nächstes kommt und der ganze Ablauf. Oben „📣 Nachricht“: fertige Knöpfe (Achtung, Los, Mikro tauschen, Problem Ton …)
+   oder kurzer Text an einen Platz oder alle. Beim Empfänger blinkt es gelb, bis er **OK** drückt; der Absender sieht ✓.
+
+- **Funk + Ablauf** drückt **„Weiter“** (Doppeltipp zählt nur einmal), sieht „Vorbereiten: Funk 1: Frau K. → Max“ und
+  hakt Akkus ab („gewechselt 19:20“). Ist am MacBook „Licht folgt der Seite“ an, blättert das Licht mit.
+- **Gesang** schaltet pro Linie **Hall, Echo und Tonhöhe** und stellt ihren Anteil ein, darunter Effekte aus, Clean
+  und Stumm (Stumm fragt nach). Steht der Name einer Gesang-Szene in der Gesang-Notiz des Punkts (oder heißt sie wie der
+  Song), steht oben **„Jetzt (Boböd): Hall groß [Laden]“**. Das geht auch im Show-Modus des Gesang-Programms;
+  Eingang, Gerät und Puffer bleiben am Mac. Dafür muss „Handy-Zugriff“ im Gesang-Programm nicht an sein.
+- **Ton FOH und Monitor** lesen Ablauf und Notizen und bekommen den Musik-Hinweis („Ansage“, „Applaus“).
+- Das Licht kann von den Handys niemand anfassen; das prüft das MacBook bei jedem Befehl.
+- Am MacBook bei den Nachrichten: **grüner Punkt** = an diesem Platz ist ein Gerät verbunden, grau = niemand sieht es.
+- Tipp: „Bildschirm bleibt an“ unten auf der Seite (geht in Safari ab iOS 16.4) – sonst geht das Handy aus.
 
 ## Ton vom X32 (ab 2.5.1)
 
