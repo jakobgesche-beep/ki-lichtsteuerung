@@ -1,7 +1,8 @@
 {
-  "_hinweis": "PLATZHALTER für Schritt 10: Kanäle stehen noch nicht fest. Das Programm liest nur und ändert nie etwas am Mischpult.",
+  "_hinweis": "X32 übers Netzwerk: Das Programm liest nur mit (OSC) und ändert am Mischpult nie etwas. Einrichten unter Setup → X32. Kanäle 1 bis 32.",
   "platzhalter": true,
   "ip": "",
+  "funk_kanaele": [],
   "rednerpult_kanaele": [],
   "band_kanaele": [],
   "zuspieler_kanaele": []

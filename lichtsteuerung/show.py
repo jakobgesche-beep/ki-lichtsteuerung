@@ -51,6 +51,7 @@ from .stromwache import Stromwache
 from .pult import FADER_NULL, SEITEN, Executor, Pult
 from .ablauf import Ablauf
 from .nachrichten import Nachrichten
+from .x32 import X32Netz
 from .profile import Profile, RUHE_PROFIL, strobo_grenzen
 from .pruefung import Pruefer, Vorgaben
 from .render import Eigenschaften, Renderer
@@ -130,6 +131,7 @@ class Show:
         self.song = SongSpieler(self)
         self.ablauf = Ablauf(self.pfade.sequenzen.parent / "ablauf.json", seiten=SEITEN)   # Reihenfolge des Abends
         self.nachrichten = Nachrichten(beim_senden=self._nachricht_merken)                 # Kurznachrichten der Plätze
+        self.x32 = X32Netz(self.pfade.x32)                # X32 übers Netzwerk, nur lesen (Funk-Platz, Rednerpult-Hinweis)
         self._beat = False                 # kam in diesem Bild ein Schlag? (für das Einrasten der Effekte)
         self._eins = False                 # ... und war es die Eins im Takt?
         self._letztes_tempo: Optional[float] = None
@@ -897,6 +899,8 @@ class Show:
         self.rueckblick.ereignis("programm", version=VERSION)
         self.midi.starten()
         self.regie.starten()
+        if self.x32.ip:
+            self.x32.starten()
         self._stopp.clear()
         self._thread = threading.Thread(target=self._schleife, name="Show", daemon=True)
         self._thread.start()
@@ -920,7 +924,7 @@ class Show:
             self._stopp.set()
             schritte = [("Bild-Takt", lambda: self._thread is not None and self._thread.join(timeout=1.0)),
                         ("DMX aus (Blackout)", self.ausgabe.ausschalten),
-                        ("Ton-Wunsch", self.tonwunsch.stoppen), ("Stromwache", self.stromwache.stoppen), ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("KI-Regie", self.regie.stoppen),
+                        ("Ton-Wunsch", self.tonwunsch.stoppen), ("Stromwache", self.stromwache.stoppen), ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("KI-Regie", self.regie.stoppen), ("X32", self.x32.stoppen),
                         ("Fernbedienung", self.fernbedienung.ausschalten)]
             for name, schritt in schritte:
                 try:

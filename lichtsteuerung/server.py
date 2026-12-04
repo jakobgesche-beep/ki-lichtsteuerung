@@ -286,6 +286,26 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     # --- iPad-Pult: Koppeln und Netz-Server (nur vom MacBook aus) ---------------------------
 
+    # --- X32 übers Netzwerk (nur lesen) ---------------------------------------------------
+
+    @app.get("/api/x32")
+    def x32_lesen():
+        return show.x32.zustand()
+
+    @app.post("/api/x32")
+    def x32_einstellen(auftrag: dict = Body(...)):
+        """{"ip": "192.168.1.20", "rollen": {"funk": [5, 6], "rednerpult": [17], "band": [1, 2]}} – beides geht auch einzeln."""
+        show.x32.einstellen(auftrag.get("ip"), auftrag.get("rollen"))
+        if show.x32.ip:
+            show.x32.starten()
+        return show.x32.zustand()
+
+    @app.post("/api/x32/suchen")
+    def x32_suchen():
+        """Sucht X32 im Netz (Antwort nach etwa 1 Sekunde)."""
+        return {"gefunden": show.x32.suchen(), "gesperrt": show.x32.gesperrt,
+                "sperre_text": show.x32.zustand()["sperre_text"]}
+
     @app.get("/api/netz")
     def netz_zustand():
         return show.fernbedienung.ipad_zustand()

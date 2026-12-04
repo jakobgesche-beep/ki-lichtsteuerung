@@ -660,3 +660,14 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 /* Nachrichten: Punkt am Platz-Namen = dort ist gerade ein Gerät verbunden (grau = niemand sieht es) */
 .platz-da { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #555; margin-right: 5px; vertical-align: 1px; }
 .platz-da.an { background: var(--gruen); }
+
+/* Setup → X32 (übers Netzwerk, nur lesen) */
+.x32-tabelle tr.x32-hat-rolle td { background: #15191f; }
+.x32-tabelle .x32-offen { color: var(--gruen); font-weight: 600; }
+.x32-tabelle .x32-stumm { color: #ff8a80; }
+.x32-pegel { display: inline-grid; grid-template-columns: repeat(12, 5px); gap: 1px; vertical-align: middle; }
+.x32-pegel i { height: 9px; background: #26282b; }
+.x32-pegel i.an { background: var(--gruen); }
+.x32-pegel i.an:nth-child(n+10) { background: #e0a800; }
+.x32-pegel i.an:nth-child(12) { background: #e5372b; }
+.x32-sperre { border: 1px solid #a33; background: #3a1210; color: #ffb3ab; padding: 8px; border-radius: 3px; }

@@ -30,4 +30,6 @@ app = BUNDLE(sammlung, name="Lichtsteuerung.app", icon=str(WURZEL / "packaging/s
                  # Kein App Nap: Liegt das Fenster hinten, darf macOS DMX und Ton-Analyse nicht ausbremsen
                  "LSAppNapIsDisabled": True,
                  "NSMicrophoneUsageDescription": "Die Lichtsteuerung analysiert den Ton, damit das Licht auf die Musik reagiert. Aufnahmen (Proben, Mitschnitte) bleiben auf diesem Mac, nichts wird gesendet.",
+                 # Ab macOS 15 fragt der Mac einmal nach „Lokales Netzwerk“ (X32 mitlesen, iPad und Handys)
+                 "NSLocalNetworkUsageDescription": "Die Lichtsteuerung liest am X32 mit (Kanalnamen, Fader, Pegel) und spricht mit iPad und Handys der Technik-AG. Am Mischpult wird nichts verändert.",
              })
