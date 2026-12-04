@@ -731,11 +731,22 @@ class Pult:
             return
         ziel = executor.naechster_index()
         if (schritt > 0 and ziel is not None and self.effekte is not None and not executor.zeitcode
-                and (executor.go_auf_eins or executor.sequenz["cues"][ziel].get("eins"))):
+                and (executor.go_auf_eins or executor.sequenz["cues"][ziel].get("eins"))
+                and self._takt_laeuft()):
             executor.vorgemerkt = {"index": ziel, "takt": self._takt_nr(), "seit": jetzt}
             return
         if executor.go(jetzt, schritt):
             self.nach_oben(executor, jetzt, umschalten=False)
+
+    def _takt_laeuft(self) -> bool:
+        """Lohnt das Warten auf die Eins? Bei Ansage, Applaus, Stille oder wenn die Band aufgehört hat: nein, Go sofort.
+        Ohne Ton-Eingang zählt die Effekt-Uhr weiter (Tap, MIDI-Clock, letztes Tempo): dann wird gewartet."""
+        midi = getattr(self.show, "midi", None)
+        if midi is not None and midi.clock_bpm():
+            return True
+        audio = getattr(self.show, "audio", None)
+        werte = audio.aktuell() if audio is not None else None
+        return werte is None or not (werte.leise or werte.rede or werte.rede_sicher or werte.applaus or werte.stopp)
 
     def _takt_nr(self) -> int:
         """Der wievielte Takt der Effekt-Uhr (Vielfache von 4 Beats liegen auf der Eins)."""
@@ -750,10 +761,13 @@ class Pult:
 
     def _vorgemerkte(self, jetzt: float) -> None:
         """Go auf die Eins: Ist ein neuer Takt angefangen, startet der Cue (spätestens nach EINS_MAX_S)."""
-        takt = self._takt_nr()
-        for executor in self.executoren:
+        wartende = [e for e in self.executoren if e.vorgemerkt is not None]
+        if not wartende:
+            return
+        takt, musik = self._takt_nr(), self._takt_laeuft()     # Ansage fängt an: nicht länger warten
+        for executor in wartende:
             v = executor.vorgemerkt
-            if v is not None and (takt > v["takt"] or jetzt - v["seit"] >= EINS_MAX_S):
+            if takt > v["takt"] or jetzt - v["seit"] >= EINS_MAX_S or not musik:
                 self._vorgemerkt_ausloesen(executor, jetzt)
 
     def _fader_hoch(self, executor: Executor, nummer: int, jetzt: float) -> None:

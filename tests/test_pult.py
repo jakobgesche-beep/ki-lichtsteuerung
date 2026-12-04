@@ -500,6 +500,24 @@ def test_go_auf_die_eins_pro_cue_und_hoechstens_ein_takt(show):
     assert "eins" not in sequenz["cues"][1]
 
 
+def test_bei_ansage_wartet_go_nicht_auf_die_eins(show):
+    """Redet jemand (oder Applaus, Stille, Band hat aufgehört), gibt es keinen Takt: Go kommt sofort."""
+    import time
+    from lichtsteuerung.audio.analyse import Messwerte
+    sequenz_anlegen(show, [cue("A", [{"geraet": "par-1", "helligkeit": 1}]), cue("B", [{"geraet": "par-1", "helligkeit": 0.5}])])
+    show.pult.einstellungen_setzen(1, go_auf_eins=True)
+    show.baue_bild(0.0)
+    show.audio.messwerte, show.audio.zeitpunkt = Messwerte(tempo_bpm=120, leise=False, rede=True), time.monotonic()
+    show.pult.go(1, 0.5)
+    assert show.pult.executor(1).index == 0 and show.pult.executor(1).vorgemerkt is None
+    show.audio.messwerte = Messwerte(tempo_bpm=120, leise=False, energie=0.6)    # Musik: wieder warten
+    show.pult.go(1, 0.6)
+    assert show.pult.executor(1).index == 0 and show.pult.executor(1).vorgemerkt
+    show.audio.messwerte = Messwerte(tempo_bpm=120, leise=False, stopp=True)      # Band hört auf: sofort los
+    show.pult._vorgemerkte(0.7)
+    assert show.pult.executor(1).index == 1 and show.pult.executor(1).vorgemerkt is None
+
+
 def test_store_fragt_bei_vorhandenem_cue_und_kennt_drei_arten(show):
     from lichtsteuerung.pult import CueExistiert
     p, pult = show.pult.programmer, show.pult
