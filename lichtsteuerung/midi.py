@@ -22,6 +22,10 @@
                  Go+, Go−, Pause, Aus für den gewählten Fader; Store, Update, Clear, Oops. Fader-Aufgaben gelten für
                  die aktuelle Seite – oder „fest“ für immer denselben Fader (zum Beispiel „#12“), egal welche Seite.
     Vorher       Eine fertige Belegung laden oder alles löschen merkt die Belegung von vorher: ein Knopf holt sie zurück.
+    Rückmeldung  Geräte mit Lämpchen und Motorfadern (Behringer X-Touch, APC mini …) bekommen den Stand zurück: Die Taste
+                 leuchtet, solange ihr Fader läuft (Look an, Fader gewählt, Cue aktiv …), Motorfader fahren nach einem
+                 Seitenwechsel mit. Gesendet wird auf derselben Taste / demselben Regler, den das Gerät schickt – darum
+                 geht es auch mit selbst gelernten Tasten. „An“ = Wert 127, „Behringer“ = Wert 1. Ohne Gerät: nichts.
 
 Die Belegung liegt in cues/midi.json (kommt in jede Sicherung). Wird das Gerät abgesteckt, verbindet sich
 das Programm von selbst wieder, sobald es zurück ist. Ohne MIDI-Gerät tut dieses Modul nichts.
@@ -45,6 +49,9 @@ except Exception:                            # pragma: no cover - nur ohne pytho
     rtmidi = None
 
 FANGEN = 0.04                                # so nah am Wert der Software fängt ein Fader sofort
+RUECKMELDUNGEN = {"aus": "Aus", "an": "An (Lämpchen mit Wert 127)", "behringer": "An, Behringer X-Touch (Wert 1)"}
+RUECKMELDEN_S = 0.1                          # so oft wird der Stand ans Gerät geschickt (nur Änderungen)
+SELBST_BEWEGT_S = 0.6                        # so lange nach einer Bewegung am Gerät fährt der Motorfader nicht dagegen
 CLOCK_PRO_VIERTEL = 24
 CLOCK_WEG_S = 2.0
 PRUEFEN_S = 2.0                              # so oft wird nach dem Gerät gesehen (abgesteckt, wieder da?)
@@ -179,6 +186,14 @@ def _nanokontrol2() -> dict:
     return belegung
 
 
+def _xtouch_compact() -> dict:
+    """Behringer X-Touch Compact im Standard-Modus, Ebene A: Fader 1–8 und der Haupt-Fader (Motorfader: CC 1–9).
+    Die Tasten bitte mit „Lernen“ belegen – ihre Lämpchen leuchten dann auf derselben Taste."""
+    belegung = {f"cc:*:{1 + i}": f"fader:{i + 1}" for i in range(8)}
+    belegung["cc:*:9"] = "grand"
+    return belegung
+
+
 def _xtouch_mini() -> dict:
     belegung = {f"cc:*:{1 + i}": f"fader:{i + 1}" for i in range(8)}   # Drehregler (Ebene A)
     belegung["cc:*:9"] = "grand"                                       # der Fader
@@ -230,7 +245,9 @@ VORLAGEN = {
     "xtouch_mini": ("Behringer X-Touch Mini", _xtouch_mini),
     "lpk25": ("Akai LPK25 (Mini-Keyboard): Looks und Show-Tasten", _lpk25),
     "lpk25_pult": ("Akai LPK25 als Pult: Cue-Tasten, Fader wählen, GO", _lpk25_pult),
+    "xtouch_compact": ("Behringer X-Touch Compact (Motorfader; Tasten mit Lernen)", _xtouch_compact),
 }
+VORLAGEN_RUECKMELDUNG = {"xtouch_mini": "behringer", "xtouch_compact": "behringer", "apc_mini": "an"}
 KEYBOARD_VORLAGEN = ("lpk25", "lpk25_pult")
 TIEFSTE_LERNEN = "@tiefste"                   # besondere Lern-Aufgabe: nächste Taste = tiefste Taste der LPK25-Belegung
 
@@ -290,6 +307,10 @@ class Midi:
         self.tastatur_tiefste: Optional[int] = tastatur.get("tiefste") if isinstance(tastatur.get("tiefste"), int) else None
         if self.tastatur_tiefste is None and "tastatur" not in roh:
             self.tastatur_tiefste = self.lpk25_tiefste() or self._tastatur_raten()   # Belegung von vor 2.5.14
+        self.rueckmeldung = roh.get("rueckmeldung") if roh.get("rueckmeldung") in RUECKMELDUNGEN else "aus"
+        self._ausgang = None                  # MIDI-Ausgang zum Gerät (Lämpchen, Motorfader)
+        self._gesendet: dict = {}             # Regler -> zuletzt geschickter Wert
+        self._bewegt: dict = {}               # Regler -> wann das Gerät ihn zuletzt bewegt hat
         vorher = roh.get("vorher")
         self.vorher: Optional[dict] = vorher if isinstance(vorher, dict) and isinstance(vorher.get("belegung"), dict) else None
         self.meldung: Optional[dict] = None   # Rückmeldung einer Taste (Gesang geschaltet, Fehler …)
@@ -327,6 +348,7 @@ class Midi:
         if rtmidi is None:
             return
         threading.Thread(target=self._wachen, name="MIDI", daemon=True).start()
+        threading.Thread(target=self._rueckmelden_schleife, name="MIDI-Rückmeldung", daemon=True).start()
 
     def stoppen(self) -> None:
         self._stopp.set()
@@ -360,10 +382,28 @@ class Midi:
                 eingang.open_port(vorhanden.index(self.geraet))
                 eingang.set_callback(self._nachricht)
                 self._eingang, self.verbunden, self.fehler = eingang, self.geraet, None
+                self._ausgang_oeffnen()
             elif not self.verbunden:
                 self.fehler = f"„{self.geraet}“ ist nicht angeschlossen."
 
+    def _ausgang_oeffnen(self) -> None:
+        """Der Ausgang mit demselben Namen (für Lämpchen und Motorfader). Fehlt er, geht alles andere trotzdem."""
+        try:
+            ausgang = rtmidi.MidiOut()
+            namen = ausgang.get_ports()
+            if self.geraet in namen:
+                ausgang.open_port(namen.index(self.geraet))
+                self._ausgang, self._gesendet = ausgang, {}
+        except Exception:
+            logging.exception("MIDI-Ausgang")
+
     def _schliessen(self) -> None:
+        ausgang, self._ausgang = self._ausgang, None
+        if ausgang is not None:
+            try:
+                ausgang.close_port()
+            except Exception:
+                logging.exception("MIDI-Ausgang schließen")
         eingang, self._eingang, self.verbunden = self._eingang, None, None
         if eingang is not None:
             try:
@@ -386,7 +426,7 @@ class Midi:
     def _speichern(self) -> None:
         daten.schreibe_json(self.pfad, {"geraet": self.geraet, "clock": self.clock_an, "belegung": self.belegung,
                                         "modus": self.modus, "tastatur": {"tiefste": self.tastatur_tiefste},
-                                        "vorher": self.vorher})
+                                        "vorher": self.vorher, "rueckmeldung": self.rueckmeldung})
 
     def _vorher_merken(self) -> None:
         """Vor dem Ersetzen (Vorlage, alles löschen): die jetzige Belegung merken – ein Knopf holt sie zurück."""
@@ -418,6 +458,7 @@ class Midi:
         else:
             self.belegung, self.tastatur_tiefste = VORLAGEN[name][1](), None
         self.modus, self._gefangen = {}, {}
+        self.rueckmeldung, self._gesendet = VORLAGEN_RUECKMELDUNG.get(name, "aus"), {}
         self._speichern()
 
     # --- Freie Belegung ----------------------------------------------------------
@@ -558,6 +599,7 @@ class Midi:
         else:
             return
         self.zuletzt = {"regler": regler, "text": text}
+        self._bewegt[regler] = self._bewegt[f"{regler.split(':')[0]}:*:{nummer}"] = jetzt   # fester Kanal und „alle“
         if self.lernen:
             if art == 0x80 or (art == 0x90 and wert == 0):
                 return                                   # Loslassen zählt nicht als Lernen
@@ -809,6 +851,94 @@ class Midi:
             return True
         return vorher is not None and (vorher - jetziger) * (wert - jetziger) <= 0
 
+    # --- Rückmeldung ans Gerät (Lämpchen, Motorfader) ------------------------------
+
+    def rueckmeldung_setzen(self, art: str) -> None:
+        if art not in RUECKMELDUNGEN:
+            raise ValueError("Diese Rückmeldung gibt es nicht.")
+        self.rueckmeldung, self._gesendet = art, {}
+        self._speichern()
+
+    def _rueckmelden_schleife(self) -> None:
+        while not self._stopp.wait(RUECKMELDEN_S):
+            try:
+                self.rueckmelden(time.monotonic())
+            except Exception:
+                logging.exception("MIDI-Rückmeldung")
+
+    def _leuchtet(self, art: str, ziel: str, jetzt: float) -> Optional[bool]:
+        """Soll das Lämpchen dieser Aufgabe leuchten? None: Aufgabe hat kein Lämpchen. Unter show.sperre."""
+        show, pult = self.show, self.show.pult
+        try:
+            if art in ("go", "toggle", "flash") and ziel != "haupt":
+                e = pult.executor(self._nummer(ziel))
+                if art == "flash":
+                    return e.flash_seit is not None
+                if e.art == "gruppe":
+                    return not e.stumm
+                if e.art == "automatik":
+                    return e.fader > 0.004
+                return e.index >= 0 and e.aus_seit is None
+            if art == "waehlen":
+                return pult.haupt + 1 == self._nummer(ziel)
+            if art == "cue":
+                return pult.executor(pult.haupt + 1).index == int(ziel) - 1
+            if art == "pause":
+                return pult.executor(self._nummer(ziel)).pause_seit is not None
+        except (ValueError, IndexError):
+            return False
+        if art == "look":
+            return pult.look == ziel if ziel != "aus" else pult.look is None
+        if art == "halten":
+            return bool(pult._halten_jetzt(jetzt).get(ziel))
+        if art == "blackout":
+            return bool(show.overrides.blackout)
+        if art == "override":
+            return bool(getattr(show.overrides, ziel, False))
+        if art in ("farbe1", "farbe2"):
+            return (pult.farbe_1 if art == "farbe1" else pult.farbe_2) == ziel
+        if art == "spot":
+            return ziel != "aus" and self._spot is not None and self._spot[0] == ziel and show.follow_spot.punkt == self._spot[1]
+        return None
+
+    def rueckmelden(self, jetzt: float) -> int:
+        """Den Stand ans Gerät schicken: nur was sich geändert hat. Gibt die Zahl der Nachrichten zurück."""
+        ausgang = self._ausgang
+        if ausgang is None or self.rueckmeldung == "aus":
+            return 0
+        an = 1 if self.rueckmeldung == "behringer" else 127
+        soll = {}
+        with self.show.sperre:
+            pult = self.show.pult
+            for regler, aufgabe in list(self.belegung.items()):
+                art, _, ziel = aufgabe.partition(":")
+                if regler.startswith("cc:") and art in ("fader", "grand"):
+                    if jetzt - self._bewegt.get(regler, -1e9) < SELBST_BEWEGT_S:
+                        continue                         # wird gerade am Gerät bewegt: nicht dagegen fahren
+                    try:
+                        wert = pult.executor(self._nummer(ziel)).fader if art == "fader" else pult.grand
+                    except ValueError:
+                        continue
+                    soll[regler] = round(max(0.0, min(1.0, wert)) * 127)
+                else:
+                    leuchtet = self._leuchtet(art, ziel, jetzt)
+                    if leuchtet is not None:
+                        soll[regler] = (an if regler.startswith("note:") else 127) if leuchtet else 0
+        gesendet = 0
+        for regler, wert in soll.items():
+            if self._gesendet.get(regler) == wert:
+                continue
+            art, kanal, nummer = regler.split(":")
+            status = (0x90 if art == "note" else 0xB0) + (int(kanal) - 1 if kanal != "*" else 0)
+            try:
+                ausgang.send_message([status, int(nummer), wert])
+            except Exception:
+                logging.exception("MIDI senden")
+                return gesendet
+            self._gesendet[regler] = wert
+            gesendet += 1
+        return gesendet
+
     # --- Für die Show ----------------------------------------------------------
 
     def clock_bpm(self) -> Optional[float]:
@@ -838,6 +968,7 @@ class Midi:
                 "belegung": [beschreibung(r, a) for r, a in sorted(self.belegung.items())],
                 "aufgaben": katalog, "modi": MODI, "vorlagen": [{"id": k, "name": v[0]} for k, v in VORLAGEN.items()],
                 "vorher": len(self.vorher["belegung"]) if self.vorher else 0,
+                "rueckmeldung": self.rueckmeldung, "rueckmeldungen": RUECKMELDUNGEN, "ausgang": self._ausgang is not None,
                 "lpk25": {"tiefste": self.lpk25_tiefste(),
                           "plan": [{"abstand": a, "aufgabe": g, "name": eintraege[g]["name"]} for a, g in lpk25_plan()]},
                 "tastatur": self._tastatur(beschreibung),

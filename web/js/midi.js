@@ -74,6 +74,9 @@ export function midiSeite(wurzel) {
           <p class="leise zeile">Zuletzt am Gerät: <b id="midi-zuletzt">–</b>
             <button class="klein" id="midi-zuletzt-belegen" hidden>Diese Taste belegen</button></p>
           <p id="midi-meldung" class="leise" hidden></p>
+          <label>Rückmeldung ans Gerät (Lämpchen, Motorfader) <select id="midi-rueckmeldung"></select></label>
+          <p class="leise" id="midi-ausgang">Leuchtet, was läuft: Fader an, Look an, Fader gewählt, Cue dran. Motorfader fahren beim
+            Seitenwechsel mit. Für Keyboards (LPK25) aus lassen.</p>
         </div>
         <div class="kasten"><h2>Fertige Belegung</h2>
           <p class="leise">Für diese Geräte gibt es eine Belegung zum Anfangen. Sie ist ohne Gerät gebaut: einmal alles
@@ -89,6 +92,8 @@ export function midiSeite(wurzel) {
             <button class="klein" id="midi-tiefste">Tiefste Taste festlegen</button> und dann die Taste ganz links drücken.
             Eigene Belegungen wandern dabei mit. Am Keyboard <b>ARP aus</b> lassen und die Oktav-Tasten nicht benutzen
             (beide zusammen = zurück auf normal).</p>
+          <p class="leise"><b>Behringer X-Touch Compact</b>: Fader 1–8 und der Haupt-Fader (Grand Master) mit Motor. Die Tasten
+            mit „Lernen“ belegen – ihr Lämpchen leuchtet dann von selbst. Am Gerät den Standard-Modus (nicht MC) wählen.</p>
           <p class="leise"><b>Akai LPK25 als Pult</b> (wie am grandMA): schwarze Tasten = Fader 1–10 wählen, weiße Tasten =
             Cue 1–10 von diesem Fader (Taste 3 springt zum 3. Cue). Rechts: Pause, Go−, Go+, Tap, ganz rechts Blackout.
             Deine eigene Belegung bleibt, bis du eine Vorlage lädst – und lässt sich danach zurückholen.</p>
@@ -144,6 +149,12 @@ export function midiSeite(wurzel) {
       feld("midi-geraet").innerHTML = `<option value="">Kein MIDI-Gerät</option>` +
         namen.map((n) => `<option value="${t(n)}" ${n === z.geraet ? "selected" : ""}>${t(n)}</option>`).join("");
     }
+    if (!feld("midi-rueckmeldung").options.length) {
+      feld("midi-rueckmeldung").innerHTML = Object.entries(z.rueckmeldungen || {}).map(([k, v]) => `<option value="${k}">${t(v)}</option>`).join("");
+    }
+    if (!feld("midi-rueckmeldung").matches(":focus")) feld("midi-rueckmeldung").value = z.rueckmeldung;
+    feld("midi-rueckmeldung").title = z.verbunden && z.rueckmeldung !== "aus"
+      ? (z.ausgang ? "Ausgang zum Gerät ist offen ✓" : "Das Gerät hat keinen Ausgang mit demselben Namen – dann geht es nicht.") : "";
     feld("midi-vorher-zeile").hidden = !z.vorher;
     feld("midi-vorher").textContent = `Belegung von vorher zurückholen (${z.vorher} Tasten)`;
     if (!feld("midi-vorlage").options.length) {
@@ -306,6 +317,7 @@ export function midiSeite(wurzel) {
     zeigen(await senden("/midi/vorlage", { id: feld("midi-vorlage").value }));
   };
   feld("midi-vorher").onclick = async () => zeigen(await senden("/midi/vorher"));
+  feld("midi-rueckmeldung").onchange = async () => zeigen(await senden("/midi/rueckmeldung", { art: feld("midi-rueckmeldung").value }));
   feld("midi-alles-weg").onclick = async () => {
     if (confirm("Die ganze MIDI-Belegung löschen?")) zeigen(await senden("/midi/loeschen", { alles: true }));
   };

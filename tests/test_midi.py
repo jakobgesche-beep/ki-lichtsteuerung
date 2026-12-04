@@ -583,3 +583,72 @@ def test_keyboard_vorlage_nimmt_die_festgelegte_tiefste_taste(show):
     m.tastatur_setzen(36)                                  # Keyboard steht eine Oktave tiefer
     m.vorlage_laden("lpk25_pult")
     assert m.tastatur_tiefste == 36 and m.belegung["note:*:36"] == "cue:1" and m.belegung["note:*:60"] == "blackout"
+
+
+class FalscherAusgang:
+    """Statt eines echten Geräts: merkt sich, was geschickt wurde."""
+
+    def __init__(self):
+        self.nachrichten = []
+
+    def send_message(self, nachricht):
+        self.nachrichten.append(list(nachricht))
+
+
+def test_rueckmeldung_laempchen_und_motorfader(show):
+    _sequenz(show, "Song", 3, 2)
+    m, p = show.midi, show.pult
+    for e in p.executoren:
+        e.fader = 0.0                                      # wie in einer echten Show: Fader unten
+    m.vorlage_laden("xtouch_compact")
+    assert m.rueckmeldung == "behringer" and m.belegung["cc:*:9"] == "grand"
+    for nummer, aufgabe in ((16, "go:2"), (17, "waehlen:2"), (18, "cue:2"), (19, "blackout"), (20, "zurueck:2")):
+        m.belegen(f"note:*:{nummer}", aufgabe)
+    ausgang = FalscherAusgang()
+    m._ausgang = ausgang
+    m.rueckmelden(1.0)                                     # beim ersten Mal alles
+    assert [0xB0, 2, 0] in ausgang.nachrichten and [0xB0, 9, 127] in ausgang.nachrichten
+    assert [0x90, 16, 0] in ausgang.nachrichten and not any(n[1] == 20 for n in ausgang.nachrichten)   # Go− hat kein Lämpchen
+    ausgang.nachrichten.clear()
+    assert m.rueckmelden(1.1) == 0                         # nichts geändert: nichts geschickt
+    p.go(2, 1.2)
+    p.haupt = 1
+    m.rueckmelden(1.3)
+    assert [0xB0, 2, 127] in ausgang.nachrichten           # Go schiebt Fader 2 hoch: der Motorfader fährt mit
+    assert [0x90, 16, 1] in ausgang.nachrichten and [0x90, 17, 1] in ausgang.nachrichten   # läuft, gewählt (Behringer: 1)
+    ausgang.nachrichten.clear()
+    p.goto(2, 1, 1.4)
+    m.rueckmelden(1.5)
+    assert ausgang.nachrichten == [[0x90, 18, 1]]          # Cue 2 ist dran
+    ausgang.nachrichten.clear()
+    p.seite_setzen(2)                                      # Seitenwechsel: Motorfader zeigen die neue Seite
+    m.rueckmelden(1.6)
+    assert [0xB0, 2, 0] in ausgang.nachrichten and [0x90, 16, 0] in ausgang.nachrichten
+    p.seite_setzen(1)
+    m.rueckmelden(1.7)
+    ausgang.nachrichten.clear()
+    m.verarbeiten(cc(1, 0), 2.0)                            # am Gerät bewegt: nicht dagegen fahren
+    m.verarbeiten(cc(1, 64), 2.05)
+    m.rueckmelden(2.1)
+    assert not any(n[:2] == [0xB0, 1] for n in ausgang.nachrichten)
+    m.rueckmelden(3.0)                                      # danach wieder (jetzt mit dem neuen Wert)
+    assert [0xB0, 1, 64] in ausgang.nachrichten
+    m.rueckmeldung_setzen("an")                             # andere Geräte: Lämpchen mit 127
+    m.rueckmelden(3.1)
+    assert [0x90, 16, 127] in ausgang.nachrichten
+    m.rueckmeldung_setzen("aus")
+    assert m.rueckmelden(3.2) == 0
+    assert midi.Midi(show).rueckmeldung == "aus"
+    with pytest.raises(ValueError):
+        m.rueckmeldung_setzen("blinken")
+
+
+def test_rueckmeldung_aus_ohne_geraet_und_fuer_lpk25(show):
+    m = show.midi
+    m.vorlage_laden("lpk25_pult")
+    assert m.rueckmeldung == "aus"                         # Keyboard hat keine Lämpchen
+    m.rueckmeldung_setzen("an")
+    assert m.rueckmelden(1.0) == 0                         # kein Ausgang (kein Gerät): nichts
+    with TestClient(erstelle_app(show)) as client:
+        z = client.post("/api/midi/rueckmeldung", json={"art": "behringer"}).json()
+        assert z["rueckmeldung"] == "behringer" and not z["ausgang"] and "aus" in z["rueckmeldungen"]

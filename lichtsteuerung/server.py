@@ -1142,6 +1142,12 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
             show.midi.aufgabe_loeschen(str(auftrag.get("aufgabe", "")))
         return show.midi.zustand()
 
+    @app.post("/api/midi/rueckmeldung")
+    def midi_rueckmeldung(auftrag: dict = Body(...)):
+        """Lämpchen und Motorfader am Gerät: aus, an (Wert 127) oder behringer (Wert 1)."""
+        show.midi.rueckmeldung_setzen(str(auftrag.get("art", "")))
+        return show.midi.zustand()
+
     @app.post("/api/midi/vorher")
     def midi_vorher():
         """Die Belegung von vor der Vorlage (oder vor „Alles löschen“) zurückholen."""
