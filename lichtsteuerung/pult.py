@@ -37,12 +37,36 @@ from .szenen import bereiche_von, loese_auf, pruefe_werte, zeige_auf
 ANZAHL_EXECUTOREN = 8
 EFFEKT_ARTEN = {
     "kreis": "Kreis", "acht": "Acht", "schwenk": "Schwenk links-rechts", "nicken": "Nicken vor-zurück",
-    "publikum": "Über das Publikum", "dimmer_welle": "Dimmer-Welle", "dimmer_puls": "Puls auf dem Beat",
+    "publikum": "Über das Publikum", "ballyhoo": "Ballyhoo (wild durch den Raum)", "faecher": "Fächer auf und zu",
+    "kreuzen": "Kreuzen (Schere)", "dimmer_welle": "Dimmer-Welle", "dimmer_puls": "Puls auf dem Beat",
     "farbwechsel": "Farbwechsel",
 }
-BEWEGUNGS_ARTEN = {"kreis", "acht", "schwenk", "nicken", "publikum"}
+BEWEGUNGS_ARTEN = {"kreis", "acht", "schwenk", "nicken", "publikum", "ballyhoo", "faecher", "kreuzen"}
 RADIUS_M = 2.0           # Größe 1 heißt: 2 m um die Mitte
 BODEN_HOEHE_M = 0.8      # die Effekte zielen auf den Bühnenboden
+
+# Wo eine Bewegung läuft. Wie an der grandMA hat dabei jeder Kopf seinen eigenen Weg („faecher“ verteilt die Köpfe
+# über die Breite, „verteilung“ versetzt sie in der Zeit). Über dem Publikum zielen die Köpfe auf die hintere Wand –
+# so tief, wie es die Sperrzone gerade noch erlaubt (mit Lichtkegel und Abstand), also knapp über die Köpfe.
+EBENEN = {"buehne": "Bühnenboden", "publikum": "Über das Publikum", "raum": "Hoch in den Raum"}
+EBENE_STANDARD = {"publikum": "publikum", "ballyhoo": "publikum", "faecher": "publikum", "kreuzen": "publikum"}
+RAUM_EXTRA_M = 3.5       # „raum“: so viel höher als die tiefste sichere Höhe
+SICHER_EXTRA_M = 0.6     # Luft über der tiefsten sicheren Höhe (DMX-Stufen, Ungenauigkeit beim Einmessen)
+HOEHE_M = 3.0            # Größe 1 heißt über dem Publikum: 3 m hoch und runter
+
+
+def ebene_von(effekt: dict) -> str:
+    return effekt.get("ebene") or EBENE_STANDARD.get(effekt.get("art"), "buehne")
+
+
+def faecher_von(effekt: dict) -> float:
+    """Wie weit die Köpfe über die Breite verteilt sind (0 = alle auf eine Mitte). Über dem Publikum ist das
+    Standard, auf der Bühne bleibt es wie früher bei 0."""
+    if isinstance(effekt.get("faecher"), (int, float)):
+        return float(effekt["faecher"])
+    if effekt.get("art") == "kreuzen":
+        return 0.0                                      # Kreuzen: beide fahren über die ganze Breite, gespiegelt
+    return 0.0 if ebene_von(effekt) == "buehne" else 0.7
 
 
 def effekt_sorte(art: str) -> str:
@@ -85,7 +109,10 @@ def pruefe_effekt(effekt: dict, gruppen: list, geraete: list) -> list:
         fehler.append("Ein Gerät im Effekt ist nicht gepatcht.")
     if "gruppe" not in ziel and not ziel.get("geraete"):
         fehler.append("Der Effekt braucht Geräte oder eine Gruppe.")
-    for feld, unten, oben in (("groesse", 0, 1), ("verteilung", 0, 1), ("beats", 0.25, 64), ("tiefe", 0, 1)):
+    if "ebene" in effekt and effekt["ebene"] not in EBENEN:
+        fehler.append("ebene ist buehne, publikum oder raum.")
+    for feld, unten, oben in (("groesse", 0, 1), ("verteilung", 0, 1), ("beats", 0.25, 64), ("tiefe", 0, 1),
+                              ("faecher", 0, 1)):
         if feld in effekt and not (isinstance(effekt[feld], (int, float)) and unten <= effekt[feld] <= oben):
             fehler.append(f"{feld} muss zwischen {unten:g} und {oben:g} liegen.")
     tempo = effekt.get("tempo", "musik")
@@ -160,6 +187,7 @@ class Effekte:
         self.musik_beats = 0.0          # gezählte Beats seit Start, läuft mit dem Musiktempo
         self.zeit = 0.0
         self.winkel = {}                # letzte Stellung pro Gerät, für kurze Wege
+        self._sicher = {}               # (Gerät, x) -> tiefste sichere Höhe an der hinteren Wand
         # Tempo-Fader: alle Effekte schneller oder langsamer (0,25- bis 4-mal).
         # "versatz" sorgt dafür, dass beim Schieben nichts springt.
         self.faktor = 1.0
@@ -215,14 +243,27 @@ class Effekte:
         ergebnis = dict(zustand)
         geraete = self.geraete(effekt)
         runden = self.effekt_beats(effekt.get("tempo", "musik")) / effekt.get("beats", 4)
+        stellen = self._stellen(geraete) if effekt.get("art") in BEWEGUNGS_ARTEN else {}
         for nummer, geraet in enumerate(geraete):
             versatz = effekt.get("verteilung", 0.0) * nummer / max(len(geraete), 1)
             phase = (runden + versatz) % 1.0
             e = ergebnis.get(geraet["id"], Eigenschaften(helligkeit=1.0))
-            ergebnis[geraet["id"]] = self._wirkung(effekt, geraet, phase, e)
+            ergebnis[geraet["id"]] = self._wirkung(effekt, geraet, phase, e, stellen.get(geraet["id"], 0.0))
         return ergebnis
 
-    def _wirkung(self, effekt: dict, geraet: dict, phase: float, e: Eigenschaften) -> Eigenschaften:
+    def _stellen(self, geraete: list) -> dict:
+        """Wo jedes Gerät in der Reihe steht, von links (-1) nach rechts (+1) – nach dem Ort auf der Bühne.
+        Damit fächern die Strahlen auf, ohne sich zu überkreuzen."""
+        orte = []
+        for nummer, geraet in enumerate(geraete):
+            ort = self.buehne.geraet(geraet["id"]) or {}
+            orte.append((ort.get("x", nummer), nummer, geraet["id"]))
+        orte.sort()
+        if len(orte) < 2:
+            return {g[2]: 0.0 for g in orte}
+        return {gid: -1.0 + 2.0 * stelle / (len(orte) - 1) for stelle, (_x, _n, gid) in enumerate(orte)}
+
+    def _wirkung(self, effekt: dict, geraet: dict, phase: float, e: Eigenschaften, stelle: float = 0.0) -> Eigenschaften:
         art = effekt["art"]
         # "tiefe": wie weit das Licht zwischendurch heruntergeht. 1 = ganz aus, 0.5 = halb.
         if art == "dimmer_welle":
@@ -236,38 +277,126 @@ class Effekte:
             return e.kopie(farbe=lies_farbe(farben[int(phase * len(farben)) % len(farben)]))
         if bereiche_von(self.patch, geraet) is None:
             return e
+        punkt = self._punkt(effekt, phase, geraet, stelle)
+        if punkt is None:
+            return e
         try:
-            pan, tilt = zeige_auf(geraet, self._punkt(effekt, phase), self.patch, self.buehne,
-                                  self.winkel.get(geraet["id"]))
+            pan, tilt = zeige_auf(geraet, punkt, self.patch, self.buehne, self.winkel.get(geraet["id"]))
         except ZielAusserhalb:
             return e
         self.winkel[geraet["id"]] = (pan, tilt)
         return e.kopie(pan=pan, tilt=tilt)
 
-    def _punkt(self, effekt: dict, phase: float) -> tuple:
-        masse = self.buehne.daten["buehne"]
+    def _mitte_x_y(self, effekt: dict) -> tuple:
         mitte = effekt.get("mitte")
         if isinstance(mitte, dict):
-            mx, my = mitte["x"], mitte["y"]
-        elif mitte in self.positionen:
-            mx, my = self.positionen[mitte]["x"], self.positionen[mitte]["y"]
-        else:
-            mx, my = 0.0, masse["tiefe_m"] / 2
-        r = RADIUS_M * effekt.get("groesse", 0.5)
-        w = 2 * math.pi * phase
+            return mitte["x"], mitte["y"]
+        if mitte in self.positionen:
+            return self.positionen[mitte]["x"], self.positionen[mitte]["y"]
+        return 0.0, self.buehne.daten["buehne"]["tiefe_m"] / 2
+
+    def _punkt(self, effekt: dict, phase: float, geraet: Optional[dict] = None, stelle: float = 0.0):
+        """Wohin ein Kopf in diesem Moment zeigt. None: Dieses Gerät kann hier nicht sicher mitmachen."""
         art = effekt["art"]
-        if art == "kreis":
-            return (mx + r * math.cos(w), my + r * math.sin(w) * 0.7, BODEN_HOEHE_M)
-        if art == "acht":
-            return (mx + r * math.sin(w), my + r * 0.5 * math.sin(2 * w), BODEN_HOEHE_M)
-        if art == "schwenk":
-            return (mx + 1.5 * r * math.sin(w), my, BODEN_HOEHE_M)
-        if art == "nicken":
-            return (mx, my + r * math.sin(w), BODEN_HOEHE_M)
-        # Über das Publikum: deutlich über den Köpfen. Die Sperrzone prüft trotzdem jeden Wert.
+        ebene = ebene_von(effekt)
+        r = effekt.get("groesse", 0.5)
+        w = 2 * math.pi * phase
+        spiegel = -1.0 if stelle > 0 else 1.0                   # Kreuzen: linke und rechte Köpfe gegeneinander
+        mx, my = self._mitte_x_y(effekt)
+        if ebene == "buehne":
+            ort = self.buehne.geraet(geraet["id"]) if geraet is not None else None
+            if ort is not None and ort.get("z", 9.9) < BODEN_HOEHE_M + 1.0:
+                return None                 # steht selbst am Boden: kann nicht auf den Boden zeigen (Strahl ginge waagerecht)
+            breite = self.buehne.daten["buehne"]["breite_m"] * 0.8
+            cx = mx + stelle * breite / 2 * faecher_von(effekt)
+            radius = RADIUS_M * r
+            if art == "kreis":
+                return (cx + radius * math.cos(w), my + radius * math.sin(w) * 0.7, BODEN_HOEHE_M)
+            if art == "acht":
+                return (cx + radius * math.sin(w), my + radius * 0.5 * math.sin(2 * w), BODEN_HOEHE_M)
+            if art in ("schwenk", "publikum"):
+                return (cx + 1.5 * radius * math.sin(w), my, BODEN_HOEHE_M)
+            if art == "nicken":
+                return (cx, my + radius * math.sin(w), BODEN_HOEHE_M)
+            if art == "ballyhoo":
+                return (cx + radius * (0.75 * math.sin(w) + 0.25 * math.sin(3 * w)),
+                        my + radius * 0.8 * math.sin(2 * w + 0.6), BODEN_HOEHE_M)
+            if art == "faecher":
+                return (mx + stelle * breite / 2 * max(r, 0.2) * (0.5 - 0.5 * math.cos(w)), my, BODEN_HOEHE_M)
+            return (cx + spiegel * 1.5 * radius * math.sin(w), my, BODEN_HOEHE_M)        # kreuzen
+        # Über das Publikum oder hoch in den Raum: Ziele an der hinteren Wand des Saals
         publikum = self.buehne.publikum
-        hoehe = self.buehne.traverse["hoehe_m"] + 1.0
-        return (2.0 * r * math.sin(w), (publikum["y_von_m"] + publikum["y_bis_m"]) / 2, hoehe)
+        breite = (publikum["x_bis_m"] - publikum["x_von_m"]) * 0.9
+        f = faecher_von(effekt)
+        # Aufgefächert hat jeder Kopf seinen Teil der Breite; zusammen bleiben sie über dem Publikum (Größe 1 = ganz)
+        cx = mx + stelle * breite / 2 * f * 0.5
+        weite = breite / 2 * r * (1 - f * 0.5)
+        hoch = HOEHE_M * r
+        if art == "kreis":
+            x, auf = cx + 0.5 * weite * math.cos(w), 0.5 * (1 + math.sin(w))
+        elif art == "acht":
+            x, auf = cx + 0.6 * weite * math.sin(w), 0.5 * (1 + math.sin(2 * w))
+        elif art in ("schwenk", "publikum"):
+            x, auf = cx + weite * math.sin(w), 0.0
+        elif art == "nicken":
+            x, auf = cx, 0.5 - 0.5 * math.cos(w)
+        elif art == "ballyhoo":
+            x, auf = cx + weite * (0.75 * math.sin(w) + 0.25 * math.sin(3 * w)), 0.5 + 0.5 * math.sin(2 * w + 0.6)
+        elif art == "faecher":
+            x, auf = mx + stelle * breite / 2 * max(r, 0.2) * (0.5 - 0.5 * math.cos(w)), 0.0
+        else:                                                   # kreuzen
+            x, auf = cx + spiegel * weite * math.sin(w), 0.0
+        y = publikum["y_von_m"] - publikum.get("sicherheitsabstand_m", 0.0)
+        unten = self._sicher_hoehe(geraet, x, y) if geraet is not None else self.buehne.traverse["hoehe_m"] + 1.0
+        if unten is None:
+            return None
+        return (x, y, unten + (RAUM_EXTRA_M if ebene == "raum" else 0.0) + hoch * auf)
+
+    def _sicher_hoehe(self, geraet: dict, x: float, y: float) -> Optional[float]:
+        """Die tiefste Höhe an der hinteren Wand, ab der Strahl und Kegelrand dieses Geräts nicht mehr ins Publikum
+        (bis Kopfhöhe plus Abstand) gehen – plus etwas Luft, und nie tiefer als 1 m über Kopfhöhe. Gleiche Rechnung
+        wie die Sperrzone der Prüfung. Gerechnet auf 25 cm genau; es zählt die ungünstigste Nachbarstelle."""
+        stelle = round(x * 4) / 4
+        hoehen = [self._sicher_an(geraet, stelle + d, y) for d in (-0.25, 0.0, 0.25)]
+        return None if None in hoehen else max(hoehen)
+
+    def _sicher_an(self, geraet: dict, x: float, y: float) -> Optional[float]:
+        from .sperrzone import zielt_ins_publikum
+        ort = self.buehne.geraet(geraet["id"])
+        schluessel = (geraet["id"], x, y, None if ort is None else (ort.get("x"), ort.get("y"), ort.get("z")))
+        if schluessel in self._sicher:                          # (Kopf umgehängt: neuer Schlüssel, neu rechnen)
+            return self._sicher[schluessel]
+        ergebnis = None
+        if ort is not None:
+            try:
+                kegel = self.patch.typ(geraet).daten.get("physik", {}).get("abstrahlwinkel_grad") or 15.0
+            except Exception:
+                kegel = 15.0
+            start = (ort["x"], ort["y"], ort["z"])
+            publikum = self.buehne.publikum
+
+            def frei(z):
+                # Richtung mit Länge 1 – wie bei der Prüfung; sonst rechnet kegel_rand den Kegel viel zu schmal
+                d = (x - start[0], y - start[1], z - start[2])
+                laenge = math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2) or 1.0
+                return not zielt_ins_publikum(start, (d[0] / laenge, d[1] / laenge, d[2] / laenge), publikum, kegel)
+
+            oben = 30.0
+            if frei(oben):
+                # Von oben nach unten die erste Höhe suchen, die ins Publikum ginge. (Von unten suchen geht nicht:
+                # Neben dem Publikum ist „ganz tief“ wieder frei, der Strahl geht dort neben den Leuten zu Boden.)
+                z = oben
+                while z > 0 and frei(z - 0.25):
+                    z -= 0.25
+                if z > 0:
+                    tief, hoch = z - 0.25, z
+                    for _ in range(8):                          # genauer bis auf 1 mm
+                        mitte = (tief + hoch) / 2
+                        tief, hoch = (tief, mitte) if frei(mitte) else (mitte, hoch)
+                    z = hoch
+                ergebnis = max(z + SICHER_EXTRA_M, publikum["kopfhoehe_m"] + 1.0)
+        self._sicher[schluessel] = ergebnis
+        return ergebnis
 
 
 # --- Programmer ----------------------------------------------------------------
