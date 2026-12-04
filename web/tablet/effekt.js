@@ -6,13 +6,22 @@ import { el, tippen, FARBWERTE, FARBNAMEN } from "./hilfe.js";
 export const EFFEKTE = {
   kreis: { name: "Kreis", art: "bewegung" }, acht: { name: "Acht", art: "bewegung" }, schwenk: { name: "Schwenk", art: "bewegung" },
   nicken: { name: "Nicken", art: "bewegung" }, publikum: { name: "Übers Publikum", art: "bewegung" },
+  ballyhoo: { name: "Ballyhoo", art: "bewegung" }, faecher: { name: "Fächer auf/zu", art: "bewegung" },
+  kreuzen: { name: "Kreuzen", art: "bewegung" },
   dimmer_welle: { name: "Dimmer-Welle", art: "dimmer" }, dimmer_puls: { name: "Puls", art: "dimmer" },
   farbwechsel: { name: "Farbwechsel", art: "farbe" },
 };
 
-// Weg der Bewegung über eine Runde (0..1) → x, y zwischen -1 und 1
-export function weg(art, phase) {
+// Wo eine Bewegung läuft (wie am Mac): automatisch heißt Kreis/Acht/Schwenk/Nicken auf der Bühne, der Rest übers Publikum
+export const EBENEN = { auto: "Auto", buehne: "Bühne", publikum: "Publikum", raum: "Raum" };
+const UEBERS_PUBLIKUM = ["publikum", "ballyhoo", "faecher", "kreuzen"];
+
+// Weg der Bewegung über eine Runde (0..1) → x, y zwischen -1 und 1. stelle: Platz des Kopfs in der Reihe (-1 bis 1)
+export function weg(art, phase, stelle = 0) {
   const w = phase * Math.PI * 2;
+  if (art === "ballyhoo") return [0.75 * Math.sin(w) + 0.25 * Math.sin(3 * w), Math.sin(2 * w + 0.6)];
+  if (art === "faecher") return [stelle * (0.5 - 0.5 * Math.cos(w)), 0];
+  if (art === "kreuzen") return [(stelle > 0 ? -1 : 1) * Math.sin(w), 0];
   if (art === "kreis") return [Math.cos(w), Math.sin(w)];
   if (art === "acht") return [Math.sin(w), Math.sin(2 * w) / 2];
   if (art === "schwenk") return [Math.sin(w), 0];
@@ -38,13 +47,14 @@ export function kurveZeichnen(leinwand, art, groesse = 0.5, punkte = []) {
   if (info.art === "bewegung") {
     c.strokeStyle = "#f2c200"; c.lineWidth = 2; c.beginPath();
     for (let i = 0; i <= 120; i += 1) {
-      const [x, y] = weg(art, i / 120);
+      const [x, y] = weg(art, i / 120, art === "faecher" ? (i < 60 ? -1 : 1) : 0);   // Fächer: beide Seiten zeigen
       const px = mx + x * r * groesse, py = my - y * r * groesse;
       if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
     }
     c.stroke();
     for (const p of punkte) {
-      const [x, y] = weg(art, p.phase);
+      let [x, y] = weg(art, p.phase, p.stelle);
+      if (p.faecher && art !== "faecher" && art !== "kreuzen") x = p.stelle * p.faecher * 0.5 + x * (1 - p.faecher * 0.5);
       c.fillStyle = p.farbe || "#fff"; c.strokeStyle = "#000";
       c.beginPath(); c.arc(mx + x * r * groesse, my - y * r * groesse, 7, 0, Math.PI * 2); c.fill(); c.stroke();
     }
@@ -66,7 +76,8 @@ export function kurveZeichnen(leinwand, art, groesse = 0.5, punkte = []) {
 
 export function effektEditor() {
   let art = "kreis";
-  const werte = { groesse: 0.5, beats: 4, verteilung: 0.5, tiefe: 0.7, musik: true, bpm: 120, farben: ["rot", "blau", "gruen"] };
+  const werte = { groesse: 0.5, beats: 4, verteilung: 0.5, tiefe: 0.7, musik: true, bpm: 120, farben: ["rot", "blau", "gruen"],
+    ebene: "auto", faecher: "auto" };
   const leinwand = el("canvas.effekt-kurve");
   const formen = el("div.effekt-formen", {}, Object.entries(EFFEKTE).map(([id, e]) => tippen(el("button.taste.klein", { data: { form: id } }, e.name), () => { art = id; formenZeigen(); regler(); })));
   const reglerFeld = el("div.effekt-regler");
@@ -81,7 +92,13 @@ export function effektEditor() {
   function regler() {
     const info = EFFEKTE[art];
     const teile = [];
-    if (info.art === "bewegung") teile.push(schieber("groesse", "Größe", 0.05, 1, 0.05, (w) => `${Math.round(w * 100)} %`));
+    if (info.art === "bewegung") {
+      teile.push(schieber("groesse", "Größe", 0.05, 1, 0.05, (w) => `${Math.round(w * 100)} %`));
+      teile.push(el("div.zeile", {}, el("span", {}, "Wo"), ...Object.entries(EBENEN).map(([id, name]) =>
+        tippen(el(`button.taste.klein${werte.ebene === id ? ".an" : ""}`, {}, name), () => { werte.ebene = id; regler(); }))));
+      teile.push(el("div.zeile", {}, el("span", {}, "Fächer %"), ...["auto", 0, 0.25, 0.5, 0.75, 1].map((f) =>
+        tippen(el(`button.taste.klein${werte.faecher === f ? ".an" : ""}`, {}, f === "auto" ? "Auto" : `${f * 100}`), () => { werte.faecher = f; regler(); }))));
+    }
     if (info.art === "dimmer") teile.push(schieber("tiefe", "Tiefe", 0.1, 1, 0.05, (w) => `${Math.round(w * 100)} %`));
     teile.push(el("div.zeile", {}, el("span", {}, "Beats pro Runde"), ...[0.5, 1, 2, 4, 8, 16, 32].map((b) =>
       tippen(el(`button.taste.klein${werte.beats === b ? ".an" : ""}`, {}, String(b)), () => { werte.beats = b; regler(); }))));
@@ -97,7 +114,11 @@ export function effektEditor() {
 
   const knopf = tippen(el("button.taste.gruen", {}, "In den Programmer"), () => {
     const effekt = { art, beats: werte.beats, verteilung: werte.verteilung };
-    if (EFFEKTE[art].art === "bewegung") effekt.groesse = werte.groesse;
+    if (EFFEKTE[art].art === "bewegung") {
+      effekt.groesse = werte.groesse;
+      if (werte.ebene !== "auto") effekt.ebene = werte.ebene;
+      if (werte.faecher !== "auto") effekt.faecher = werte.faecher;
+    }
     if (EFFEKTE[art].art === "dimmer") effekt.tiefe = werte.tiefe;
     if (EFFEKTE[art].art === "farbe") effekt.farben = werte.farben.length >= 2 ? werte.farben : ["rot", "blau"];
     if (!werte.musik) effekt.tempo = werte.bpm;
@@ -110,10 +131,13 @@ export function effektEditor() {
     const bpm = werte.musik ? (stand.z.musik?.bpm || 120) : werte.bpm;
     const runden = ((performance.now() - start) / 60000) * bpm / werte.beats;
     const auswahl = stand.z.prog?.auswahl?.length ? stand.z.prog.auswahl : (stand.fest?.geraete || []).filter((g) => g.beweglich).map((g) => g.id);
+    const ebene = werte.ebene !== "auto" ? werte.ebene : UEBERS_PUBLIKUM.includes(art) ? "publikum" : "buehne";
+    const faecher = werte.faecher !== "auto" ? werte.faecher : art === "kreuzen" || ebene === "buehne" ? 0 : 0.7;
     const punkte = auswahl.map((id, i) => {
       const phase = (runden + werte.verteilung * i / Math.max(1, auswahl.length)) % 1;
+      const stelle = auswahl.length < 2 ? 0 : -1 + 2 * i / (auswahl.length - 1);
       const farbe = EFFEKTE[art].art === "farbe" ? (FARBWERTE[werte.farben[Math.floor(runden * werte.farben.length + i * werte.verteilung * werte.farben.length) % Math.max(1, werte.farben.length)]] || "#fff") : "#fff";
-      return { phase, farbe };
+      return { phase, farbe, stelle, faecher };
     });
     kurveZeichnen(leinwand, art, werte.groesse, punkte);
     requestAnimationFrame(bild);

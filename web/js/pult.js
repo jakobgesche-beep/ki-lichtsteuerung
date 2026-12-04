@@ -30,7 +30,8 @@ const FARBEN = {
   orange: "#ff8000", gelb: "#ffff00", pink: "#ff00a0", lila: "#8000ff", cyan: "#00ffff", hellblau: "#80c0ff",
 };
 const FARB_NAMEN = { gruen: "Grün", weiss: "Weiß", warmweiss: "Warmweiß", hellblau: "Hellblau" };
-const BEWEGUNG = ["kreis", "acht", "schwenk", "nicken", "publikum"];
+const BEWEGUNG = ["kreis", "acht", "schwenk", "nicken", "publikum", "ballyhoo", "faecher", "kreuzen"];
+const EBENEN = { "": "automatisch", buehne: "Bühnenboden", publikum: "über das Publikum", raum: "hoch in den Raum" };
 const PRESET_ARTEN = ["dimmer", "position", "farbe", "gobo", "strahl"];
 const FEATURES = [["dimmer", "Dimmer"], ["position", "Position"], ["farbe", "Farbe"], ["gobo", "Gobo"],
   ["strahl", "Strahl"], ["effekt", "Effekt"]];
@@ -456,11 +457,13 @@ export function pultSeite(wurzel) {
           !beweglich && BEWEGUNG.includes(art) ? "opacity:.35" : "")).join("")}</div>
         <div class="feature-spalte">
           ${encoder("groesse", "Größe", 5, 100, 50, 1, " %")}${encoder("verteilung", "Versatz", 0, 100, 50, 1, " %")}
-          <label class="enc">Beats pro Runde <select id="e-beats">${[1, 2, 4, 8, 16].map((b) => `<option ${b === 4 ? "selected" : ""}>${b}</option>`).join("")}</select></label>
+          <div class="enc-raster"><label class="enc">Beats pro Runde <select id="e-beats">${[1, 2, 4, 8, 16].map((b) => `<option ${b === 4 ? "selected" : ""}>${b}</option>`).join("")}</select></label>
           <label class="enc">Tempo <select id="e-tempo"><option value="musik">wie die Musik</option><option>60</option><option>90</option><option>120</option><option>140</option></select></label>
+          <label class="enc" title="Wo die Köpfe hinzeigen. Automatisch: Kreis, Acht, Schwenk, Nicken auf der Bühne; Publikum, Ballyhoo, Fächer, Kreuzen über die Köpfe">Wo <select id="e-ebene">${Object.entries(EBENEN).map(([id, name]) => `<option value="${id}">${name}</option>`).join("")}</select></label>
+          <label class="enc" title="Wie weit die Köpfe über die Breite verteilt sind – jeder Kopf mit eigenem Weg, wie an der grandMA">Fächer <select id="e-faecher"><option value="">automatisch</option>${[0, 25, 50, 75, 100].map((f) => `<option value="${f}">${f} %</option>`).join("")}</select></label></div>
         </div>
         <div class="feature-spalte" id="laufende">${pult.programmer.effekte.map((e, i) =>
-          `<div class="zeile laufend">${t(info.effekte[e.art])} · ${t(e.ziel.gruppe ?? e.ziel.geraete.length + " Geräte")}
+          `<div class="zeile laufend">${t(info.effekte[e.art])}${e.ebene ? " · " + t(EBENEN[e.ebene] ?? e.ebene) : ""} · ${t(e.ziel.gruppe ?? e.ziel.geraete.length + " Geräte")}
            <button class="klein" data-effekt-weg="${i}">Stopp</button></div>`).join("")}</div></div>`;
     }
     if (PRESET_ARTEN.includes(feature)) {
@@ -733,6 +736,11 @@ export function pultSeite(wurzel) {
           tempo: tempo === "musik" ? "musik" : Number(tempo),
         };
         if (d.effekt === "farbwechsel") effekt.farben = ["rot", "blau", "gruen", "lila"];
+        if (BEWEGUNG.includes(d.effekt)) {
+          const ebene = feld("e-ebene")?.value, faecher = feld("e-faecher")?.value;
+          if (ebene) effekt.ebene = ebene;
+          if (faecher) effekt.faecher = Number(faecher) / 100;
+        }
         return pultAnnehmen(await senden("/programmer/effekt", effekt));
       }
       if (d.effektWeg !== undefined) return pultAnnehmen(await api("/programmer/effekt/" + d.effektWeg, { method: "DELETE" }));

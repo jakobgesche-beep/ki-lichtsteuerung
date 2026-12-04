@@ -300,6 +300,8 @@ td input[type=number] { width: 66px; }
 .enc { margin: 0; padding: 4px 7px; background: #111214; border: 1px solid var(--linie); border-radius: 3px; min-width: 150px; flex: 1; }
 .enc .wert { float: right; color: var(--text); font-variant-numeric: tabular-nums; }
 .enc select { margin-top: 2px; width: 100%; padding: 2px 4px; }
+.enc-raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 4px; }
+.enc-raster .enc { min-width: 0; }
 .mischer { max-width: 220px; }
 .mischfarbe { display: block; height: 14px; border-radius: 2px; border: 1px solid #000; }
 .laufend { font-size: 11px; justify-content: space-between; padding: 3px 6px; background: #1b2d40; border-radius: 3px; }
