@@ -256,6 +256,14 @@ class Hub:
     def anzahl(self) -> int:
         return len(self.verbindungen)
 
+    def plaetze(self) -> dict:
+        """Welche anderen Plätze gerade verbunden sind: {"funk": ["Lea (Funk)"], …} – fürs MacBook (Nachrichten, Check)."""
+        ergebnis: dict = {}
+        for v in list(self.verbindungen):
+            if v.sitzung.platz != "licht":
+                ergebnis.setdefault(v.sitzung.platz, []).append(v.sitzung.name)
+        return ergebnis
+
     def verbundene(self) -> set:
         """Fingerabdrücke der Geräte, die gerade verbunden sind (für die Liste am MacBook)."""
         return {v.hash for v in list(self.verbindungen)}

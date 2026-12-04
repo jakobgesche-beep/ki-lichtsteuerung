@@ -31,7 +31,7 @@ document.addEventListener("click", (ereignis) => {
 });
 
 export function nachrichtenKasten(huelle) {
-  let an = "alle", stand = null, sig = "";
+  let an = "alle", stand = null, sig = "", da = null, sigDa = "";
   huelle.innerHTML = `
     <div class="nachricht-an" data-rolle="an"></div>
     <div class="nachricht-knoepfe" data-rolle="knoepfe"></div>
@@ -40,16 +40,22 @@ export function nachrichtenKasten(huelle) {
   const teil = (rolle) => huelle.querySelector(`[data-rolle="${rolle}"]`);
 
   function bauen() {
-    teil("an").innerHTML = Object.entries(stand.empfaenger).filter(([id]) => id !== PLATZ).map(([id, name]) =>
-      `<button class="klein ${id === an ? "an" : ""}" data-an="${id}">${t(name)}</button>`).join("");
+    // Punkt am Namen: Ist an diesem Platz gerade ein Gerät verbunden? (Sonst sieht dort niemand die Nachricht.)
+    teil("an").innerHTML = Object.entries(stand.empfaenger).filter(([id]) => id !== PLATZ).map(([id, name]) => {
+      const verbunden = id === "alle" || !da ? "" : da[id] ? `<span class="platz-da an" title="verbunden: ${t(da[id].join(", "))}"></span>`
+        : '<span class="platz-da" title="kein Gerät verbunden"></span>';
+      return `<button class="klein ${id === an ? "an" : ""}" data-an="${id}">${verbunden}${t(name)}</button>`;
+    }).join("");
     teil("knoepfe").innerHTML = KNOEPFE.filter((k) => stand.vorlagen[k]).map((k) =>
       `<button data-vorlage="${k}">${t(stand.vorlagen[k])}</button>`).join("");
   }
 
-  function zeigen(neu) {
+  function zeigen(neu, plaetze) {
     if (!neu) return;
     const ersterStand = !stand;
     stand = neu;
+    const neuDa = JSON.stringify(plaetze ?? null);
+    if (plaetze !== undefined && neuDa !== sigDa) { sigDa = neuDa; da = plaetze; if (!ersterStand) bauen(); }
     if (ersterStand) bauen();
     const liste = neu.liste.slice(-5).reverse();
     const neuSig = JSON.stringify(liste);

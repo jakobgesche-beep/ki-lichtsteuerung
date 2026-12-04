@@ -247,3 +247,17 @@ def test_gesang_platz_schaltet_effekte_aber_ton_nicht(show, gesang_server):
         assert "gesang_effekte" not in voll and "gesang" not in voll
         assert _befehl(ws, 1, "gesang_schalten", linie=1, schalter="stumm", an=True)["ok"] is False
     assert linien[0]["stumm"] is False
+
+
+def test_mac_sieht_welche_plaetze_verbunden_sind(show):
+    from lichtsteuerung import konzertcheck
+    funk, _ = _koppeln(show, "funk", "Lea (Funk)")
+    _koppeln(show, "ton", "Tim")
+    client = TestClient(show.fernbedienung.app)
+    with client.websocket_connect("/pult/ws") as ws:
+        ws.send_json({"typ": "hallo", "token": funk})
+        _bis(ws, lambda n: n.get("typ") == "fest")
+        assert show.live_daten()["plaetze"] == {"funk": ["Lea (Funk)"]}
+    assert show.live_daten()["plaetze"] == {}
+    punkte = [p for p in konzertcheck.pruefen(show) if p["thema"] == "Plätze"]       # Netz-Server aus: keiner da
+    assert punkte and punkte[0]["stufe"] == "hinweis" and "Funk + Ablauf, Ton FOH" in punkte[0]["text"]

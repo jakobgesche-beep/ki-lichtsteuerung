@@ -183,7 +183,7 @@ export function liveSeite(wurzel) {
     if (!live) return;
     taktZeigen(live.takt);
     ablaufZeigen(live.ablauf);
-    nachrichten.zeigen(live.nachrichten);
+    nachrichten.zeigen(live.nachrichten, live.plaetze);
     const eins = feld("go-eins-alle"), allesEins = Boolean(live.pult.einstellungen?.go_auf_eins);
     if (eins.checked !== allesEins && document.activeElement !== eins) eins.checked = allesEins;
     buehne?.setzeWerte(live.geraete);

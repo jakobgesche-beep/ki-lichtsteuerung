@@ -67,7 +67,7 @@ function start() {
   const hinweis = el("div.platz-hinweis", { hidden: true });
   const banner = el("div.platz-banner", {}, "Keine Verbindung zum MacBook. Verbinde neu …");
   const jetzt = el("section.platz-karte.jetzt");
-  const naechster = el("section.platz-karte");
+  const naechster = el("section.platz-karte.naechster");
   const funk = el("section.platz-funk", { hidden: true });
   const akkus = el("section.platz-karte.platz-akkus", { hidden: true });
   const gesang = el("section.platz-karte.platz-gesang", { hidden: true });             // nur am Gesang-Platz

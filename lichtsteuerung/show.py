@@ -865,6 +865,7 @@ class Show:
                     "pult": self.pult.status(), "automatik": self.automatik_an,
                     "song": self.song.zustand(), "tempo": round(self._musik_bpm(), 1), "takt": self.takt_stand(),
                     "ablauf": self.ablauf.kurz(), "nachrichten": self.nachrichten.stand(),
+                    "plaetze": self.fernbedienung.hub.plaetze(),
                     "erkennung": self.song.erkennung_zustand(), "zwischenlicht": self.zwischenlicht.status(),
                     "mitschnitt": {"song": self.mitschnitt.song, "status": self.mitschnitt.status},
                     "midi": self.midi.kurz(), "follow_spot": self.follow_spot.zustand(),

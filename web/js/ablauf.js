@@ -216,7 +216,7 @@ export function ablaufSeite(wurzel) {
   const nachrichten = nachrichtenKasten(feld("nachrichten"));
   const abmelden = abonnieren((live) => {
     if (live?.ablauf && stand) jetztZeigen(live.ablauf);
-    nachrichten.zeigen(live?.nachrichten);
+    nachrichten.zeigen(live?.nachrichten, live?.plaetze);
   });
   return () => {
     beendet = true;

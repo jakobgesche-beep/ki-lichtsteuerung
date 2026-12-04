@@ -102,6 +102,17 @@ def pruefen(show) -> list:
             punkt("iPad", "hinweis", "Das iPad-Pult läuft, aber kein iPad ist verbunden. iPad entsperren und das Symbol "
                                      "„Lichtpult“ öffnen (gleiches WLAN wie das MacBook).")
 
+    # Die anderen Plätze (Handys für Ton, Monitor, Gesang, Funk) – nur, wenn welche gekoppelt sind
+    gekoppelt = {g["platz"]: g["rolle_name"] for g in fern.kopplung.liste() if g["platz"] != "licht"}
+    if gekoppelt:
+        da = fern.hub.plaetze() if fern.an else {}
+        fehlen = [name for platz, name in gekoppelt.items() if platz not in da]
+        if fehlen:
+            punkt("Plätze", "hinweis", f"Nicht verbunden: {', '.join(fehlen)}. Handy entsperren und die Seite „Show-Platz“ "
+                                       "öffnen (gleiches WLAN). Ohne sie gehen Nachrichten und Ablauf dort nicht an.")
+        else:
+            punkt("Plätze", "ok", f"Alle Plätze verbunden: {', '.join(gekoppelt.values())}.")
+
     # Profil und Strobo
     punkt("Profil", "ok", f"Profil: {show.profil['name']}.")
     if show.profil.get("strobo") not in (None, "aus"):

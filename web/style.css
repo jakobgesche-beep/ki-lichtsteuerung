@@ -657,3 +657,6 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .ablauf-akku { justify-content: space-between; }
 .ablauf-punkt input::placeholder { color: var(--leise); opacity: .5; font-style: italic; }
 @media (max-width: 900px) { .ablauf-notizen { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ablauf-kopf { flex-wrap: wrap; } }
+/* Nachrichten: Punkt am Platz-Namen = dort ist gerade ein Gerät verbunden (grau = niemand sieht es) */
+.platz-da { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #555; margin-right: 5px; vertical-align: 1px; }
+.platz-da.an { background: var(--gruen); }
