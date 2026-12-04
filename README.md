@@ -144,7 +144,7 @@ Für den ersten Test mit einem neuen Gerät: Startadresse und Kanal-Anzahl (aus 
 5. **Setup → Sicherung → Show sichern** auf einen USB-Stick. Dann geht es los.
 6. Mit mehreren Leuten (ab 3.2): Reiter **Ablauf** füllen (geht schon zuhause), die Handys der Plätze koppeln
    (siehe [Fünf Plätze](#fünf-plätze-ab-320)). Der Konzert-Check zeigt, welcher Platz noch nicht verbunden ist.
-7. Mit Netzwerkkabel am X32 (ab 3.3): Setup → X32 grün? Funk-Kanäle angekreuzt? Dann sieht der Funk-Platz die Mikros.
+7. Mit Netzwerkkabel am X32 (ab 3.3): Setup → X32 grün? Funkmikros mit Aufgabe „Funk“? Dann sieht der Funk-Platz die Mikros.
 
 ## Wie das Programm aufgebaut ist
 

@@ -176,7 +176,7 @@ function start() {
       return;
     }
     if (!f.kanaele.length) {
-      funkLive.replaceChildren(el("h3", {}, "Funkmikros am X32"), el("p.leise", {}, "Am MacBook unter Setup → X32 die Funk-Kanäle ankreuzen."));
+      funkLive.replaceChildren(el("h3", {}, "Funkmikros am X32"), el("p.leise", {}, "Am MacBook unter Setup → X32 bei den Funkmikros die Aufgabe „Funk“ wählen."));
       return;
     }
     funkLive.replaceChildren(el("h3", {}, "Funkmikros am X32"), ...f.kanaele.map((k) => {

@@ -108,8 +108,8 @@ def pruefen(show) -> list:
     if x32.ip:
         if x32.verbunden:
             funk = len(x32.rollen["funk"])
-            punkt("X32", "ok", f"X32 übers Netzwerk verbunden ({x32.ip}). " + (f"{funk} Funk-Kanäle für den Funk-Platz."
-                  if funk else "Noch keine Funk-Kanäle angekreuzt (Setup → X32)."))
+            punkt("X32", "ok", f"X32 übers Netzwerk verbunden ({x32.ip}). " + (("1 Funk-Kanal" if funk == 1 else f"{funk} Funk-Kanäle") + " für den Funk-Platz."
+                  if funk else "Noch kein Kanal mit der Aufgabe „Funk“ (Setup → X32)."))
         elif x32.gesperrt:
             punkt("X32", "problem", SPERRE_TEXT)
         else:
