@@ -264,6 +264,24 @@ Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk → „Lic
 starten. Ohne Netzwerkkabel läuft alles andere wie vorher. Zum Ausprobieren ohne Pult:
 `python -m werkzeuge.x32_attrappe --port 18023` und `python -m werkzeuge.testserver --x32-port 18023`, als IP 127.0.0.1.
 
+## Bewegungen wie an der grandMA (ab 3.4.0)
+
+Moving Heads können jetzt **über das Publikum schweifen**, nicht nur auf den Bühnenboden zeigen. Pult → Effekt:
+
+- **Wo:** *Bühnenboden* (wie bisher), *über das Publikum* (die Strahlen fliegen knapp über die Köpfe an die hintere
+  Wand) oder *hoch in den Raum* (an die Decke). *Automatisch*: Kreis, Acht, Schwenk, Nicken bleiben auf der Bühne,
+  Publikum, Ballyhoo, Fächer und Kreuzen gehen über die Köpfe.
+- **Fächer:** wie weit die Köpfe über die Breite verteilt sind. Jeder Kopf hat seinen eigenen Weg (wie Phase und
+  Spread an der grandMA). Zusammen mit **Versatz** laufen die Köpfe nacheinander.
+- **Neue Bewegungen:** *Ballyhoo* (wild durch den Raum), *Fächer auf und zu*, *Kreuzen* (Schere: die Strahlen kreuzen
+  sich in der Mitte).
+- **Chat:** z. B. „Spots blau, schweifen über das Publikum“, „Party durchs Publikum“, „Strahlen an die Decke“,
+  „Spots rot kreuzen“ (geht auch ohne Claude-Schlüssel).
+
+Die **Sperrzone Publikum** bleibt: Die Höhe über den Köpfen wird für jeden Kopf aus seinem Ort, dem Abstrahlwinkel und
+Setup → Bühne (Publikum, Kopfhöhe, Sicherheitsabstand) berechnet, sodass kein Lichtkegel in Kopfhöhe kommt. Damit man
+die Strahlen in der Luft sieht, braucht es **Nebel (Hazer)**.
+
 ## Ton vom X32 (ab 2.5.1)
 
 Am besten hört die Musik-Erkennung den Ton direkt vom X32 über USB (sauberer als ein Mikrofon im Saal).
