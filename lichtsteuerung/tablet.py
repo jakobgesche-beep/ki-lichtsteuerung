@@ -49,7 +49,7 @@ MAX_CHAT = 30             # so viele Chat-Zeilen gehen ans iPad
 # Was die anderen Plätze (Ton, Monitor, Gesang, Funk) bekommen: kein Licht, sondern den ganzen Ablauf, die
 # Nachrichten und den Musik-Hinweis („Ansage“, „Applaus“). Der Gesang-Platz sieht dazu das Gesang-Programm.
 PLATZ_TEILE = ("ablauf_voll", "nachrichten", "hinweis", "netz")
-PLATZ_EXTRA = {"gesang": ("gesang",)}
+PLATZ_EXTRA = {"gesang": ("gesang", "gesang_effekte")}
 
 
 def _r(wert, stellen=3):
@@ -173,7 +173,7 @@ def _entwurf(entwurf: Optional[dict]) -> Optional[dict]:
 def platz_teil(teil: dict, platz: str) -> dict:
     """Der Teil des Stands, den ein Gerät an diesem Platz bekommt (das Lichtpult bekommt alles)."""
     if platz == "licht":
-        return {k: v for k, v in teil.items() if k not in ("ablauf_voll", "hinweis")}
+        return {k: v for k, v in teil.items() if k not in ("ablauf_voll", "hinweis", "gesang_effekte")}
     return {k: teil[k] for k in PLATZ_TEILE + PLATZ_EXTRA.get(platz, ()) if k in teil}
 
 
@@ -431,8 +431,12 @@ class Hub:
             return None                                  # Show rechnet gerade lange: diesen Takt auslassen
         try:
             teil = stand(self.show, mit_buehne)
-            if any(v.sitzung.platz != "licht" for v in list(self.verbindungen)):
+            plaetze = {v.sitzung.platz for v in list(self.verbindungen)}
+            if plaetze - {"licht"}:
                 teil["ablauf_voll"] = self.show.ablauf.zustand()
+            if "gesang" in plaetze:
+                self.show.gesang.effekte_gewuenscht = time.monotonic()      # Gesang-Schalter holen lassen
+                teil["gesang_effekte"] = self.show.gesang.effekte_stand()
         finally:
             self.show.sperre.release()
         teil["hinweis"] = teil["musik"]["hinweis"]

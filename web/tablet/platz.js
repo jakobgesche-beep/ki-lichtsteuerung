@@ -5,6 +5,7 @@
 import { verbinden, koppeln, token, stand, abonnieren, befehl } from "./verbindung.js";
 import { el, t, erinnern, merken, meldung } from "./hilfe.js";
 import { nachrichtBand, nachrichtSenden, meinPlatz } from "./nachrichten.js";
+import { gesangPlatz } from "./platz_gesang.js";
 
 const ZEICHEN = { song: "♪", rede: "🎤", ansage: "📣", pause: "☕", umbau: "🔧", sonst: "•" };
 
@@ -69,7 +70,7 @@ function start() {
   const naechster = el("section.platz-karte");
   const funk = el("section.platz-funk", { hidden: true });
   const akkus = el("section.platz-karte.platz-akkus", { hidden: true });
-  const gesang = el("section.platz-karte.platz-gesang", { hidden: true });
+  const gesang = el("section.platz-karte.platz-gesang", { hidden: true });             // nur am Gesang-Platz
   const liste = el("section.platz-karte.platz-liste");
   const wach = el("label.platz-wach", {}, el("input", { type: "checkbox" }), " Bildschirm bleibt an");
   const abgelehnt = el("div.abgelehnt", { hidden: true }, el("div.abgelehnt-kasten", {},
@@ -92,7 +93,7 @@ function start() {
 
   document.body.replaceChildren(el("div.platz-seite", {},
     el("header.platz-kopf", {}, punkt, titel, ruf),
-    band.element, hinweis, banner, jetzt, funk, naechster, akkus, gesang, liste, el("footer.platz-fuss", {}, wach)),
+    band.element, hinweis, banner, jetzt, funk, gesang, naechster, akkus, liste, el("footer.platz-fuss", {}, wach)),
     el("div.toasts", { id: "toasts" }), abgelehnt);
 
   // Bildschirm an lassen (Wake Lock; geht in Safari ab iOS 16.4) – Standard: an
@@ -160,27 +161,10 @@ function start() {
     hinweis.className = `platz-hinweis ${h.farbe || ""}`;
   }
 
-  let sigGesang = "";
+  const gesangTeil = gesangPlatz(gesang);
   function gesangZeigen() {
-    const g = stand.z.gesang;
-    const an = meinPlatz() === "gesang";
-    gesang.hidden = !an;
-    if (!an) return;
-    const sig = JSON.stringify(g ? [g.laeuft, g.weg, g.banner, g.handy_an, g.linien.map((l) => [l.name, l.an, l.preset, l.still])] : null);
-    if (sig === sigGesang) return;
-    sigGesang = sig;
-    if (!g || !g.laeuft) {
-      gesang.replaceChildren(el("h3", {}, "Gesang-Programm"), el("p.leise", {}, g?.weg ? "Antwortet gerade nicht." : "Läuft nicht am MacBook."));
-      return;
-    }
-    const link = `http://${location.hostname}:8771/`;
-    gesang.replaceChildren(el("h3", {}, "Gesang-Programm"),
-      g.banner ? el(`div.platz-gesang-banner.${g.banner_art || ""}`, {}, g.banner) : null,
-      el("div.platz-linien", {}, g.linien.map((l) => el(`div${l.an ? ".an" : ""}`, {}, el("b", {}, l.name || "Linie"),
-        el("span.leise", {}, l.an ? (l.preset || "an") : "aus"), l.still ? el("span.leise", {}, " · kein Signal") : null))),
-      g.handy_an ? el("p", {}, el("a", { href: link, target: "_blank" }, "Gesang-Effekte öffnen"),
-        el("span.leise", {}, " (dort einmal mit der PIN aus dem Gesang-Programm koppeln)"))
-        : el("p.leise", {}, "Für die Effekte am MacBook im Gesang-Programm „Handy-Zugriff“ einschalten."));
+    gesang.hidden = meinPlatz() !== "gesang";
+    if (!gesang.hidden) gesangTeil.zeigen();
   }
 
   abonnieren((s, teile) => {
@@ -188,7 +172,7 @@ function start() {
       if (s.fest.platz === "licht") { location.replace("/pult/"); return; }      // ein Lichtpult-Schlüssel: dorthin
       titel.textContent = s.fest.platz_name || "Platz";
       document.title = s.fest.platz_name || "Show-Platz";
-      sigAblauf = sigGesang = "";
+      sigAblauf = "";
     }
     if (teile.includes("verbunden")) {
       document.body.classList.toggle("getrennt", !s.verbunden);
@@ -198,7 +182,7 @@ function start() {
     if (teile.includes("ablauf_voll") || teile.includes("fest")) ablaufZeigen();
     if (teile.includes("nachrichten") || teile.includes("fest")) band.zeigen();
     if (teile.includes("hinweis")) hinweisZeigen();
-    if (teile.includes("gesang") || teile.includes("fest")) gesangZeigen();
+    if (["gesang", "gesang_effekte", "ablauf_voll", "fest"].some((x) => teile.includes(x))) gesangZeigen();
   });
   setInterval(ablaufZeigen, 30000);                     // „seit … min“ weiterzählen
   document.body.classList.add("getrennt");

@@ -42,6 +42,25 @@ body.getrennt .platz-seite button { opacity: 0.4; pointer-events: none; }
 .platz-liste li.ist-jetzt { font-weight: 800; color: #8ff0a4; }
 .platz-liste li.ist-vorbei { opacity: 0.45; }
 
+/* Gesang-Platz: Effekte pro Linie, Vorschlag der Szene */
+.gesang-vorschlag { display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; background: #10233a; border-left: 4px solid #4a9be8; }
+.gesang-vorschlag-zeile { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 1.1em; }
+.taste.gesang-laden { min-width: 96px; }
+.gesang-geladen { color: #8ff0a4; font-weight: 700; white-space: nowrap; }
+.gesang-linien { display: grid; gap: 10px; }
+.gesang-linie { border: 1px solid var(--linie); border-radius: 8px; padding: 8px; display: grid; gap: 8px; background: #0e0f12; }
+.gesang-linie-kopf { display: flex; gap: 8px; align-items: baseline; font-size: 1.1em; }
+.gesang-linie-zustand { font-size: 0.8em; }
+.gesang-effekte { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.gesang-effekt-spalte { display: grid; gap: 4px; align-content: start; }
+.taste.gesang-effekt { min-height: 56px; }
+.gesang-mix { display: grid; grid-template-columns: 1fr; gap: 2px; font-size: 0.8em; color: var(--leise); text-align: center; }
+.gesang-regler { width: 100%; touch-action: pan-y; accent-color: var(--gruen); }
+.gesang-sicher { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.taste.gesang-sicher.an { background: linear-gradient(#ffcb3d, #d69a00); border-color: #ffe08a; color: #000; }
+.taste.gesang-sicher.stumm.an { background: linear-gradient(#ff3b2f, #b2170f); border-color: #ff7a70; color: #fff; }
+.gesang-szenen-liste { display: flex; flex-wrap: wrap; gap: 6px; }
+
 .platz-gesang-banner { padding: 6px 10px; border-radius: 6px; background: var(--kachel); font-weight: 700; }
 .platz-gesang-banner.rot { background: #5a1410; color: #ffb3ab; } .platz-gesang-banner.gelb { background: #4a3b05; color: #ffe08a; }
 .platz-linien { display: grid; gap: 4px; }

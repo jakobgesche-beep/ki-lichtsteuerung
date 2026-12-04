@@ -36,6 +36,9 @@ LINIEN = 4
 # MIDI-Schalter: (Feld in den Gesang-Einstellungen, Name für Menschen)
 SCHALTER = {"stumm": ("stumm", "Stumm"), "clean": ("clean", "Clean"), "bypass": ("bypass", "Effekte aus"),
             "hall": ("hall_an", "Hall"), "echo": ("echo_an", "Echo"), "tonhoehe": ("tonhoehe_an", "Tonhöhe")}
+# Gesang-Platz (Handy-Seite /platz/): wie viel Hall, Echo und Tonhöhe – alles von 0 bis 1
+MISCHER = {"hall_mix": "Hall", "echo_mix": "Echo", "tonhoehe_staerke": "Tonhöhe"}
+EFFEKTE_S = 1.0      # so oft werden die Schalter geholt, solange ein Gesang-Platz verbunden ist
 
 
 def app_pfad() -> Optional[Path]:
@@ -63,6 +66,11 @@ class Gesang:
         self._halt = threading.Event()
         self.szenen_namen: list = []          # Gesang-Szenen (für die MIDI-Belegung), alle 10 s neu geholt
         self._szenen_zeit = -99.0
+        # Für den Gesang-Platz: Schalter und Anteile pro Linie (nur geholt, solange jemand zusieht)
+        self.effekte: list = []
+        self._effekte_zeit = -99.0
+        self.effekte_gewuenscht = -99.0       # zuletzt gewünscht (monoton); der Netz-Takt setzt es
+        self.letzte_szene = ""                # zuletzt über die Lichtsteuerung geladen
         self._befehle: queue.Queue = queue.Queue(maxsize=32)
         self._befehl_faden: Optional[threading.Thread] = None
         self._befehl_sperre = threading.Lock()
@@ -84,6 +92,47 @@ class Gesang:
                     self.szenen_namen = list(self._anfrage("GET", "/api/szenen").get("namen") or [])
                 except ValueError:
                     pass
+            jetzt = time.monotonic()
+            if self.laeuft and jetzt - self.effekte_gewuenscht < 5.0 and jetzt - self._effekte_zeit > EFFEKTE_S:
+                self.effekte_holen()
+
+    def effekte_holen(self) -> None:
+        """Schalter und Anteile pro Linie aus den Gesang-Einstellungen (für die Knöpfe am Gesang-Platz)."""
+        self._effekte_zeit = time.monotonic()
+        felder = [f for f, _ in SCHALTER.values()] + list(MISCHER)
+        try:
+            linien = (self._anfrage("GET", "/api/einstellungen").get("linien") or [])[:LINIEN]
+        except ValueError:
+            return
+        self.effekte = [{f: l.get(f) for f in felder} for l in linien]
+
+    def effekte_stand(self) -> dict:
+        """Für den Gesang-Platz: pro Linie Name, an, Schalter und Anteile; dazu die Szenen."""
+        if not self.laeuft:
+            return {"laeuft": False, "linien": [], "szenen": [], "letzte_szene": self.letzte_szene}
+        namen = self.linien_namen() or []
+        stand_linien = (self.stand or {}).get("linien") or []
+        linien = []
+        for i, name in enumerate(namen):
+            werte = self.effekte[i] if i < len(self.effekte) else {}
+            an = bool(stand_linien[i].get("an")) if i < len(stand_linien) else False
+            linien.append({"nummer": i + 1, "name": name, "an": an,
+                           **{k: bool(werte.get(f)) for k, (f, _) in SCHALTER.items()},
+                           **{f: werte.get(f) for f in MISCHER}})
+        return {"laeuft": True, "linien": linien, "szenen": list(self.szenen_namen), "letzte_szene": self.letzte_szene,
+                "geholt": bool(self.effekte)}
+
+    def mischen(self, linie: int, feld: str, wert: float) -> str:
+        """Anteil von Hall, Echo oder Tonhöhe (0 bis 1) einer Linie. Wartet auf Gesang (bis 1,5 s)."""
+        if feld not in MISCHER:
+            raise ValueError("Diesen Regler gibt es nicht.")
+        if not 1 <= linie <= LINIEN:
+            raise ValueError("Diese Linie gibt es nicht.")
+        wert = min(1.0, max(0.0, float(wert)))
+        self._anfrage("POST", "/api/setzen", {"linie": linie - 1, "werte": {feld: wert}})
+        if linie - 1 < len(self.effekte):
+            self.effekte[linie - 1][feld] = wert
+        return f"Gesang Linie {linie}: {MISCHER[feld]} {round(wert * 100)} %"
 
     def holen(self) -> Optional[dict]:
         try:
@@ -151,6 +200,8 @@ class Gesang:
         Wartet auf Gesang (bis 1,5 s) – darum nur aus dem Befehls-Faden aufrufen, nie aus MIDI oder dem Bild-Takt."""
         if art == "szene":
             self._anfrage("POST", "/api/szene/laden", {"name": ziel})
+            self.letzte_szene = ziel
+            self._effekte_zeit = -99.0                       # Knöpfe am Gesang-Platz gleich neu holen
             return f"Gesang: Szene „{ziel}“ geladen"
         linien = (self._anfrage("GET", "/api/einstellungen").get("linien") or [])[:LINIEN]
         if not linien:
@@ -171,6 +222,8 @@ class Gesang:
         neu = (not alt) if an is None else bool(an)
         if neu != alt:
             self._anfrage("POST", "/api/setzen", {"linie": i, "werte": {feld: neu}})
+            if i < len(self.effekte):
+                self.effekte[i][feld] = neu
         was = ("Effekte aus" if neu else "Effekte wieder an") if schalter == "bypass" else f"{name} {'an' if neu else 'aus'}"
         return f"Gesang {linien[i].get('name') or f'Linie {i + 1}'}: {was}"
 

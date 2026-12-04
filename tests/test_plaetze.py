@@ -143,3 +143,107 @@ def test_mac_oeffnet_fenster_fuer_einen_platz_und_link_zeigt_auf_die_platz_seite
     assert seite.status_code == 200 and "{{VERSION}}" not in seite.text
     assert fern.get("/platz/manifest.webmanifest").json()["start_url"] == "/platz/"
     assert fern.get("/pult/static/platz.js").status_code == 200
+
+
+# --- Gesang-Platz -----------------------------------------------------------------------------------
+
+@pytest.fixture
+def gesang_server():
+    """Ersatz für das Gesang-Programm: Stand, Einstellungen, Szenen; merkt sich, was gesetzt wurde."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    linien = [{"name": f"Gesang {i + 1}", "an": i < 2, "hall_an": False, "echo_an": i == 1, "tonhoehe_an": False,
+               "bypass": False, "clean": False, "stumm": False, "hall_mix": 0.25, "echo_mix": 0.2, "tonhoehe_staerke": 0.8}
+              for i in range(4)]
+    gesetzt = []
+
+    class Antwort(BaseHTTPRequestHandler):
+        def _json(self, inhalt, code=200):
+            text = json.dumps(inhalt).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(text)))
+            self.end_headers()
+            self.wfile.write(text)
+
+        def do_GET(self):
+            if self.path == "/api/stand":
+                self._json({"zustand": "laeuft", "banner": "", "banner_art": "", "handy_an": False,
+                            "linien": [{"nummer": i + 1, "name": l["name"], "an": l["an"], "zustand": "ok", "preset": "Lead"}
+                                       for i, l in enumerate(linien)]})
+            elif self.path == "/api/einstellungen":
+                self._json({"linien": linien})
+            elif self.path == "/api/szenen":
+                self._json({"namen": ["Ballade", "Hall groß"]})
+            else:
+                self._json({"fehler": "Gibt es nicht."}, 404)
+
+        def do_POST(self):
+            inhalt = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            gesetzt.append((self.path, inhalt))
+            if self.path == "/api/setzen":
+                if "eingang" in inhalt["werte"]:
+                    return self._json({"fehler": "Show-Modus: Das würde den Ton kurz unterbrechen."}, 409)
+                linien[inhalt["linie"]].update(inhalt["werte"])
+            self._json({"ok": True})
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Antwort)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", gesetzt, linien
+    server.shutdown()
+    server.server_close()
+
+
+def _gesang_verbinden(show, adresse):
+    show.gesang.adresse = adresse
+    show.gesang.holen()
+    show.gesang.szenen_namen = ["Ballade", "Hall groß"]
+    show.gesang.effekte_holen()
+
+
+def test_gesang_schalter_und_anteile_fuer_den_platz(show, gesang_server):
+    adresse, gesetzt, linien = gesang_server
+    _gesang_verbinden(show, adresse)
+    e = show.gesang.effekte_stand()
+    assert e["laeuft"] and e["geholt"] and [l["name"] for l in e["linien"]] == ["Gesang 1", "Gesang 2", "Gesang 3", "Gesang 4"]
+    assert e["linien"][0]["an"] and not e["linien"][2]["an"] and e["linien"][1]["echo"] and e["linien"][0]["hall_mix"] == 0.25
+    assert "80 %" not in show.gesang.mischen(1, "hall_mix", 7)          # wird auf 0..1 begrenzt
+    assert gesetzt[-1] == ("/api/setzen", {"linie": 0, "werte": {"hall_mix": 1.0}})
+    with pytest.raises(ValueError):
+        show.gesang.mischen(1, "eingang_db", 0.5)                        # nur Hall, Echo, Tonhöhe
+    with pytest.raises(ValueError):
+        show.gesang.mischen(9, "hall_mix", 0.5)
+    show.gesang.schalten("szene", "Ballade")
+    assert show.gesang.effekte_stand()["letzte_szene"] == "Ballade"
+
+
+def test_gesang_platz_schaltet_effekte_aber_ton_nicht(show, gesang_server):
+    adresse, gesetzt, linien = gesang_server
+    _gesang_verbinden(show, adresse)
+    gesang, _ = _koppeln(show, "gesang", "Gesang-Laptop")
+    ton, _ = _koppeln(show, "ton", "Ton-Handy")
+    client = TestClient(show.fernbedienung.app)
+    with client.websocket_connect("/pult/ws") as ws:
+        ws.send_json({"typ": "hallo", "token": gesang})
+        _bis(ws, lambda n: n.get("typ") == "fest")
+        voll = _bis(ws, lambda n: n.get("typ") == "zustand" and n.get("voll"))
+        assert voll["gesang_effekte"]["szenen"] == ["Ballade", "Hall groß"] and voll["gesang"]["laeuft"]
+        antwort = _befehl(ws, 1, "gesang_schalten", linie=1, schalter="hall", an=True)
+        assert antwort["ok"] and "Hall an" in antwort["ergebnis"]["text"] and linien[0]["hall_an"] is True
+        assert _befehl(ws, 2, "gesang_mix", linie=2, feld="echo_mix", wert=0.4)["ok"] and linien[1]["echo_mix"] == 0.4
+        assert _befehl(ws, 3, "gesang_szene", name="Hall groß")["ok"]
+        assert gesetzt[-1] == ("/api/szene/laden", {"name": "Hall groß"})
+        assert _befehl(ws, 4, "gesang_szene", name="Gibt es nicht")["ok"] is False
+        assert _befehl(ws, 5, "fader", nr=1, wert=0.3)["ok"] is False
+    with client.websocket_connect("/pult/ws") as ws:
+        ws.send_json({"typ": "hallo", "token": ton})
+        _bis(ws, lambda n: n.get("typ") == "fest")
+        voll = _bis(ws, lambda n: n.get("typ") == "zustand" and n.get("voll"))
+        assert "gesang_effekte" not in voll and "gesang" not in voll
+        assert _befehl(ws, 1, "gesang_schalten", linie=1, schalter="stumm", an=True)["ok"] is False
+    assert linien[0]["stumm"] is False
