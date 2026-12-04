@@ -416,3 +416,14 @@ def test_ipad_kennt_die_gemeinsame_seite_und_blaettert_mit(show):
     assert master["seite"] == 3 and master["seiten_namen"][2] == "Rede"
     aktionen.ausfuehren(show, "seite", {"seite": 2}, aktionen.Sitzung(show))
     assert show.pult.seite == 2
+
+
+def test_ipad_pause_fuer_den_gewaehlten_fader(show):
+    with show.sperre:
+        show.pult.zuweisen(3, "sequenz", "Wild")
+        show.pult.haupt = 2
+        show.pult.go(3, time.monotonic())
+    aktionen.ausfuehren(show, "haupt_pause", {}, aktionen.Sitzung(show))
+    assert show.pult.executor(3).pause_seit is not None
+    aktionen.ausfuehren(show, "haupt_pause", {}, aktionen.Sitzung(show))
+    assert show.pult.executor(3).pause_seit is None

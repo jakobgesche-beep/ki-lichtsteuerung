@@ -1,4 +1,4 @@
-// Master-Spalte rechts, immer sichtbar: GO+ / GO− / AUS für den gewählten Executor, Grand Master,
+// Master-Spalte rechts, immer sichtbar: GO+ / GO− / PAUSE / AUS für den gewählten Executor, Grand Master,
 // die Not-Tasten (Blackout, Warmweiß, Automatik Pause, Strobo aus), Tap und der KI-Knopf.
 import { befehl, faderSenden, stand, abonnieren } from "./verbindung.js";
 import { el, t, tippen } from "./hilfe.js";
@@ -12,6 +12,8 @@ export function masterSpalte(wurzel, { chatOeffnen }) {
   const go = tippen(el("button.taste.go.gross", {}, "GO+"), () => befehl("go_haupt", { richtung: "plus" }).catch(() => {}));
   const zurueck = tippen(el("button.taste.gross", {}, "GO−"), () => befehl("go_haupt", { richtung: "minus" }).catch(() => {}));
   const aus = tippen(el("button.taste.gross", {}, "AUS"), () => befehl("haupt_aus").catch(() => {}));
+  // Pause: Überblendung des gewählten Faders anhalten, nochmal = weiter
+  const pause = tippen(el("button.taste.gross.pause-knopf", {}, "PAUSE"), () => befehl("haupt_pause").catch(() => {}));
   const gm = fader({ art: "grand", beiAenderung: (wert) => faderSenden(0, wert, "grand") });
   const gmWert = el("div.gm-titel", {}, "GRAND");
   const notKnoepfe = Object.fromEntries(NOT.map(([art, text, farbe]) => [art, tippen(el(`button.taste.not.${farbe}`, { data: { art } }, text), async () => {
@@ -23,7 +25,7 @@ export function masterSpalte(wurzel, { chatOeffnen }) {
   const ki = tippen(el("button.taste.ki", {}, "KI-Chat"), () => chatOeffnen());
 
   wurzel.replaceChildren(el("div.master", {},
-    hauptName, el("div.master-go", {}, go, el("div.master-zwei", {}, zurueck, aus)),
+    hauptName, el("div.master-go", {}, go, el("div.master-drei", {}, zurueck, pause, aus)),
     el("div.master-gm", {}, gmWert, gm.element),
     el("div.master-not", {}, ...Object.values(notKnoepfe)),
     el("div.master-zwei", {}, tap, ki)));
@@ -33,6 +35,8 @@ export function masterSpalte(wurzel, { chatOeffnen }) {
       const m = s.z.master || {};
       const h = s.z.exec[String(m.haupt)] || {};
       hauptName.innerHTML = `<span>Executor ${t(m.haupt || "")}</span><b>${t(h.label || h.name || "–")}</b>`;
+      pause.classList.toggle("an", Boolean(h.pausiert));
+      pause.disabled = h.art !== "sequenz";
       gm.setzen(m.grand ?? 1);
       gmWert.textContent = `GRAND ${Math.round((m.grand ?? 1) * 100)}`;
     }

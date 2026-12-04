@@ -100,6 +100,12 @@ def haupt_aus(show, d, sitzung):
         show.pult.aus(show.pult.haupt + 1, time.monotonic())
 
 
+def haupt_pause(show, d, sitzung):
+    """Pause für den gewählten Fader (auch den Song-Platz): Überblendung anhalten, nochmal = weiter."""
+    with show.sperre:
+        show.pult.pause(show.pult.haupt + 1, time.monotonic())
+
+
 def haupt_waehlen(show, d, sitzung):
     nummer = _nr(d)
     with show.sperre:
@@ -499,7 +505,7 @@ def chat_neu(show, d, sitzung):
 AKTIONEN: dict = {
     # Spielen
     "fader": fader, "taste": taste, "grand": grand, "go_haupt": go_haupt, "goto": goto, "haupt_aus": haupt_aus,
-    "haupt_waehlen": haupt_waehlen, "override": override,
+    "haupt_pause": haupt_pause, "haupt_waehlen": haupt_waehlen, "override": override,
     # Programmieren
     "auswahl": auswahl, "werte": werte, "encoder": encoder, "xy": xy, "punkt": punkt, "effekt": effekt,
     "effekt_weg": effekt_weg, "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
