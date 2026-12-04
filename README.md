@@ -41,7 +41,7 @@ Beim ersten Mal dauert es ein paar Minuten, danach geht der Browser von selbst a
 |---|---|
 | Show | **Live fahren:** Song-Start, Konzert-Check, **Generalprobe**, **Rückblick**, **Handy-Fernbedienung**, Bühne live, Look-Tasten 1–9, Farben, Halte-Tasten, Tap-Tempo |
 | Pult | **Programmieren wie an einem großen Pult:** Pools, Encoder, Cue-Liste, Pult-Tasten, 10 Fader pro Seite, Licht-Chat |
-| Live | Profil, Musik-Automatik, Ton-Quelle, Cue-Liste, Fader |
+| Live | **Zum Fahren der Show:** Cue-Liste des gewählten Faders (mit Zeit und Auslöser), großer GO-Block (Go−, Pause, GO+), große Fader mit Seiten-Namen, Ton-Quelle, Profil |
 | Probe | Songs aufnehmen, Teile erkennen und **von Hand richtigstellen**, Lichtshow bauen, „Probe ansehen“ |
 | Setup | Patch (mit Patchplan), Profile, Katalog, DMX-Test (mit **Ein Gerät testen**), **MIDI**, **Sicherung** |
 
@@ -56,7 +56,8 @@ Beim ersten Mal dauert es ein paar Minuten, danach geht der Browser von selbst a
   - **Delete** → Fader (wird frei), Sequenz im Pool oder Cue in der Liste.
   - **Label** → Fader: beschriften. **Edit** → Fader: Cue-Liste bearbeiten (Namen, Zeiten, Reihenfolge).
   - **Oops** nimmt den letzten Schritt zurück. **Clear**: erst Auswahl, dann Programmer leeren. **Highlight** und **Blind** wie gewohnt.
-- **Fader:** 10 pro Seite, 4 Seiten. Fader hoch startet die Sequenz, ganz runter schaltet sie aus. Go+, Go−, Flash (solange gedrückt), Aus. Fader-Arten: Sequenz, **Gruppen-Master** (Helligkeit einer Gruppe) und **Tempo** (alle Effekte langsamer oder schneller, Learn = im Takt tippen). Rechts der **Grand Master**.
+- **Seiten mit Namen:** Doppelklick auf „Seite 2“ (iPad: lange drücken) und zum Beispiel „Band“ eintippen. Mac, iPad und MIDI zeigen dieselbe Seite; am iPad lässt sich „Eigene“ Seite einstellen (iPad als Flügel neben dem Mac).
+- **Fader:** 10 pro Seite, 4 Seiten. Ein Balken unter dem Cue zeigt, wie weit die Überblendung ist. Fader hoch startet die Sequenz, ganz runter schaltet sie aus. Go+, Go−, Flash (solange gedrückt), Aus. Fader-Arten: Sequenz, **Gruppen-Master** (Helligkeit einer Gruppe) und **Tempo** (alle Effekte langsamer oder schneller, Learn = im Takt tippen). Rechts der **Grand Master**.
 - **Befehlszeile** (unten, immer da), deutsch oder englisch: `Group 2 At Full` · `Farbe Rot` · `Store Exec 5` · `Assign Sequence Intro At Exec 3` · `Exec 3 At 50` · `Go Exec 3` · `Off Exec 3` · `Delete Exec 3` · `Label Exec 3 Intro` · `Update` · `Page 2` · `Grandmaster At 80` · `Oops`.
 
 ### Claude: Licht-Chat, Lichtdesign und KI-Regie
@@ -121,6 +122,9 @@ Song-Start und „Probe ansehen“ laufen auf einem eigenen Platz: Deine Fader i
 ### MIDI (Setup → MIDI)
 
 - **MIDI-Controller** (zum Beispiel Akai APC mini) am USB: Gerät wählen, dann pro Aufgabe „Lernen“ drücken und am Gerät den Regler bewegen oder die Taste drücken. Fertige Belegungen gibt es für APC mini, Korg nanoKONTROL2 und Behringer X-Touch Mini (ohne Gerät gebaut, darum einmal ausprobieren). Ein echter Fader übernimmt erst, wenn er am Wert der Software vorbeikommt.
+- **Wie am Pult:** Aufgaben „Fader n wählen“, **Cue-Tasten** (Taste k = k-ter Cue des gewählten Faders), Go−, Pause, Aus, An/Aus, Store, Update, Clear, Oops. Fader-Aufgaben gelten für die offene Seite oder „fest“ für immer denselben Fader (beim Belegen anhaken).
+- **Akai LPK25 als Pult** (fertige Belegung): schwarze Tasten = Fader 1–10 wählen, weiße = Cue 1–10, rechts Pause, Go−, Go+, Tap, Blackout. Eine fertige Belegung laden oder „Alles löschen“ merkt die Belegung von vorher: **„Belegung von vorher zurückholen“**.
+- **Rückmeldung** (Lämpchen, Motorfader): Tasten leuchten, solange ihr Fader läuft, der Look an ist, der Fader gewählt oder der Cue dran ist; Motorfader fahren beim Seitenwechsel mit. Fertig für Behringer X-Touch Mini und Compact (Standard-Modus) und APC mini. Ohne Gerät gebaut: beim ersten Mal ausprobieren.
 - **MIDI-Clock:** Schickt die Band einen Click über MIDI, laufen alle Effekte genau in diesem Tempo. Tap geht trotzdem vor.
 
 ### Ein Gerät testen (Setup → DMX-Test)
@@ -196,6 +200,14 @@ weiter alles (Licht, DMX, Musik); das iPad ist nur der Bildschirm. Fällt es aus
 Das iPad bleibt gekoppelt (auch nach einem Neustart). Ist ein iPad gekoppelt, startet der Netz-Server mit dem Programm
 (Port 8765, Adresse `http://<Mac-Name>.local:8765/pult/`). Patch, Profile bearbeiten, Ton-Eingang, Claude-Schlüssel und
 Sicherung gehen nur am MacBook. Die Verbindung ist nicht verschlüsselt: nur im eigenen WLAN benutzen.
+
+**Am iPad fahren (ab 3.0.1):**
+- Mac, iPad und MIDI zeigen **dieselbe Fader-Seite**. Wer das iPad als zweiten Flügel neben dem Mac will (z. B. Seite 2
+  für die Spots), tippt neben den Seiten-Knöpfen auf „Mit Mac“ → „Eigene“.
+- Seiten-Namen: auf „Seite 2“ lange drücken und einen Namen eingeben (gilt auch am Mac).
+- **Setup → Fader:** „Relativ“ (wie bisher) oder **„Absolut“**: der Fader springt nicht, er muss den echten Wert erst
+  „fangen“ (gelber Strich = dein Finger, die Kappe ist gestrichelt, bis sie gefangen ist). Daneben steht der Wert in %.
+- Neben GO− und AUS gibt es **PAUSE** für den gewählten Fader (hält die Überblendung an, nochmal = weiter).
 
 Die **Handy-Fernbedienung** (Show-Seite, nur Show-Tasten) gibt es weiterhin. `./start.command --netz` macht dagegen die
 ganze Mac-Oberfläche ohne Passwort im Netz erreichbar: nur zum Entwickeln.
