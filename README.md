@@ -144,6 +144,7 @@ Für den ersten Test mit einem neuen Gerät: Startadresse und Kanal-Anzahl (aus 
 5. **Setup → Sicherung → Show sichern** auf einen USB-Stick. Dann geht es los.
 6. Mit mehreren Leuten (ab 3.2): Reiter **Ablauf** füllen (geht schon zuhause), die Handys der Plätze koppeln
    (siehe [Fünf Plätze](#fünf-plätze-ab-320)). Der Konzert-Check zeigt, welcher Platz noch nicht verbunden ist.
+7. Mit Netzwerkkabel am X32 (ab 3.3): Setup → X32 grün? Funk-Kanäle angekreuzt? Dann sieht der Funk-Platz die Mikros.
 
 ## Wie das Programm aufgebaut ist
 
@@ -241,6 +242,27 @@ Damit beim Konzert jeder eine Aufgabe hat: **Licht** (MacBook + iPad, macht auch
 - Das Licht kann von den Handys niemand anfassen; das prüft das MacBook bei jedem Befehl.
 - Am MacBook bei den Nachrichten: **grüner Punkt** = an diesem Platz ist ein Gerät verbunden, grau = niemand sieht es.
 - Tipp: „Bildschirm bleibt an“ unten auf der Seite (geht in Safari ab iOS 16.4) – sonst geht das Handy aus.
+
+## X32 übers Netzwerk mitlesen (ab 3.3.0)
+
+Zusätzlich zum USB-Ton kann die Lichtsteuerung am X32 **mitlesen**: Kanalnamen, an/stumm, Fader und Pegel. Sie ändert
+am Mischpult **nie** etwas (sie schickt nur Fragen, Port 10023).
+
+1. Netzwerkkabel hinten am X32 („Remote“/Ethernet) zum selben Router wie das MacBook.
+2. **Setup → X32**: die IP-Adresse eintragen (steht am X32 unter Setup → Network) oder **„X32 im Netz suchen“**.
+   Grüner Punkt = verbunden. Darunter stehen alle 32 Kanäle mit Namen, Fader und Pegel.
+3. Pro Kanal eine **Aufgabe** wählen:
+   - **Funk:** Der Platz „Funk + Ablauf“ sieht auf dem Handy jedes Funkmikro mit OFFEN/STUMM/Fader unten, Signal-Punkt,
+     Pegel und wer es laut Ablauf gerade hat („Funk 1 · Frau K., danach: Max“).
+   - **Rednerpult:** Ist der Kanal an und der Fader über −30 dB, steht beim Licht oben **„Rednerpult offen“**. Nur ein
+     Hinweis, das Licht macht weiter der Mensch.
+   - **Band:** nur zum Ansehen.
+4. Der **Konzert-Check** hat dann einen Punkt „X32“.
+
+Beim ersten Mal fragt macOS nach **„Lokales Netzwerk“**: erlauben. Sagt Setup → X32 trotzdem, dass macOS sperrt:
+Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk → „Lichtsteuerung“ einschalten und die App neu
+starten. Ohne Netzwerkkabel läuft alles andere wie vorher. Zum Ausprobieren ohne Pult:
+`python -m werkzeuge.x32_attrappe --port 18023` und `python -m werkzeuge.testserver --x32-port 18023`, als IP 127.0.0.1.
 
 ## Ton vom X32 (ab 2.5.1)
 
