@@ -12,6 +12,7 @@ from pathlib import Path
 from . import generalprobe, sicherung, wachhalten
 from .audio.rollen import ROLLEN, ist_x32_usb
 from .dmx_ausgabe import kein_enttec_text
+from .x32 import SPERRE_TEXT
 
 
 def pruefen(show) -> list:
@@ -101,6 +102,19 @@ def pruefen(show) -> list:
         else:
             punkt("iPad", "hinweis", "Das iPad-Pult läuft, aber kein iPad ist verbunden. iPad entsperren und das Symbol "
                                      "„Lichtpult“ öffnen (gleiches WLAN wie das MacBook).")
+
+    # X32 übers Netzwerk (nur wenn eine IP eingetragen ist)
+    x32 = show.x32
+    if x32.ip:
+        if x32.verbunden:
+            funk = len(x32.rollen["funk"])
+            punkt("X32", "ok", f"X32 übers Netzwerk verbunden ({x32.ip}). " + (f"{funk} Funk-Kanäle für den Funk-Platz."
+                  if funk else "Noch keine Funk-Kanäle angekreuzt (Setup → X32)."))
+        elif x32.gesperrt:
+            punkt("X32", "problem", SPERRE_TEXT)
+        else:
+            punkt("X32", "hinweis", f"X32 ({x32.ip}) antwortet nicht übers Netzwerk: Netzwerkkabel am X32, gleiches Netz, "
+                                    "IP-Adresse prüfen. Der Ton über USB geht trotzdem; nur Funk-Anzeige und Rednerpult-Hinweis fehlen.")
 
     # Die anderen Plätze (Handys für Ton, Monitor, Gesang, Funk) – nur, wenn welche gekoppelt sind
     gekoppelt = {g["platz"]: g["rolle_name"] for g in fern.kopplung.liste() if g["platz"] != "licht"}

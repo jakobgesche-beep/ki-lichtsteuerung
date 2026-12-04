@@ -101,6 +101,7 @@ def test_ohne_ip_startet_nichts(tmp_path):
     show = Show(daten.Pfade(tmp_path / "d", daten.PROJEKT / "catalog"))
     assert show.x32.ip == "" and show.x32.kurz() == {"eingerichtet": False, "verbunden": False, "rednerpult": False}
     assert tablet.x32_funk(show) == {"eingerichtet": False}
+    assert not [p for p in konzertcheck.pruefen(show) if p["thema"] == "X32"]
 
 
 # --- Mitlesen ---------------------------------------------------------------------------------
@@ -237,3 +238,21 @@ def test_rednerpult_offen_ist_nur_ein_hinweis_fuers_licht(show, pult):
     assert show.live_daten()["x32"]["rednerpult"] is True
     assert show._hinweis_mit_x32({"art": "drop", "text": "Drop!"})["art"] == "drop"          # Drop ist wichtiger
     assert show.pult.status() == vorher                                                      # Licht schaltet nichts
+
+
+def test_konzertcheck_zeigt_den_x32_stand(show, pult, monkeypatch):
+    import lichtsteuerung.x32 as modul
+    show.x32.einstellen("127.0.0.1", {"funk": [5, 6]})
+    show.x32.starten()
+    assert _warten(lambda: show.x32.verbunden)
+    punkt = next(p for p in konzertcheck.pruefen(show) if p["thema"] == "X32")
+    assert punkt["stufe"] == "ok" and "2 Funk-Kanäle" in punkt["text"]
+    show.x32.stoppen()
+    pult.stumm = True
+    show.x32.zuletzt -= 30
+    punkt = next(p for p in konzertcheck.pruefen(show) if p["thema"] == "X32")
+    assert punkt["stufe"] == "hinweis" and "antwortet nicht" in punkt["text"]
+    monkeypatch.setattr(modul, "lokales_netz_gesperrt", lambda: True)
+    show.x32.gesperrt = True
+    punkt = next(p for p in konzertcheck.pruefen(show) if p["thema"] == "X32")
+    assert punkt["stufe"] == "problem" and "Lokales Netzwerk" in punkt["text"]
