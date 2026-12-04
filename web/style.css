@@ -627,3 +627,23 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .pp-hilfe code { font-size: 11.5px; background: #22252a; padding: 0 3px; border-radius: 2px; }
 @media (max-width: 800px) { .hilfe-schritte, .hilfe-spalten { grid-template-columns: minmax(0, 1fr); } }
 .ex.pausiert .ex-cue { color: var(--auswahl); }
+
+/* Reiter Ablauf: die Reihenfolge des Abends für alle Plätze */
+.ablauf-seite .ablauf-tasten button { flex: 1; padding: 10px; font-size: 15px; }
+.ablauf-gross { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0; }
+.ablauf-gross b { font-size: 18px; }
+.ablauf-notiz { display: flex; gap: 8px; padding: 3px 0; border-top: 1px solid var(--linie); }
+.ablauf-notiz span { min-width: 64px; color: var(--leise); }
+.ablauf-tausch { color: var(--auswahl); }
+.ablauf-punkt { border: 1px solid var(--linie); border-radius: 3px; padding: 6px; margin-bottom: 6px; display: grid; gap: 5px; }
+.ablauf-punkt.ist-jetzt { border-color: var(--blau); box-shadow: inset 3px 0 0 var(--blau); }
+.ablauf-punkt.ist-vorbei { opacity: .6; }
+.ablauf-kopf { display: flex; gap: 6px; align-items: center; }
+.ablauf-kopf input[data-feld="titel"] { flex: 1; min-width: 80px; }
+.ablauf-nr { min-width: 20px; text-align: right; color: var(--leise); }
+.ablauf-notizen { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.ablauf-notizen label, .ablauf-mikros { display: grid; gap: 2px; font-size: 11px; color: var(--leise); margin: 0; }
+.ablauf-notizen input, .ablauf-mikros input { width: 100%; box-sizing: border-box; }
+.ablauf-akku { justify-content: space-between; }
+.ablauf-punkt input::placeholder { color: var(--leise); opacity: .5; font-style: italic; }
+@media (max-width: 900px) { .ablauf-notizen { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ablauf-kopf { flex-wrap: wrap; } }

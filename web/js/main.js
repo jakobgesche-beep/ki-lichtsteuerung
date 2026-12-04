@@ -2,6 +2,7 @@
 // Unten ist immer die Befehlszeile, oben immer die Not-Tasten.
 import { showSeite } from "./show.js";
 import { liveSeite } from "./live.js";
+import { ablaufSeite } from "./ablauf.js";
 import { gesangSeite } from "./gesang.js";
 import { pultSeite } from "./pult.js";
 import { probeSeite } from "./probe.js";
@@ -22,6 +23,7 @@ const views = [
   ["Show", showSeite],
   ["Pult", pultSeite],
   ["Live", liveSeite],
+  ["Ablauf", ablaufSeite],
   ["Probe", probeSeite],
   ["Gesang", gesangSeite],
   ["Setup", null, [["Patch", patchSeite], ["Positionen", positionenSeite], ["Profile", profileSeite], ["Katalog", katalogSeite], ["DMX-Test", dmxTestSeite], ["MIDI", midiSeite], ["iPad", ipadSeite], ["Sicherung", sicherungSeite]]],
