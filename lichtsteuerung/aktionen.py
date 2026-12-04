@@ -557,12 +557,18 @@ AKTIONEN: dict = {
     "chat_verwerfen": chat_verwerfen, "chat_neu": chat_neu,
 }
 LANGSAM = {"chat", "chat_uebernehmen", "profil", "dmx", "song"}   # laufen in einem eigenen Faden
+# Die anderen Plätze fassen das Licht nicht an: Nachrichten für alle, Funk + Ablauf schaltet dazu den Ablauf weiter
+NACHRICHTEN = {"nachricht", "nachricht_gesehen"}
+PLATZ_DARF: dict = {"ton": NACHRICHTEN, "monitor": NACHRICHTEN, "gesang": NACHRICHTEN,
+                    "funk": NACHRICHTEN | {"ablauf_weiter", "ablauf_zurueck", "akku"}}
 
 
 def ausfuehren(show, was: str, daten: dict, sitzung: Sitzung) -> Optional[dict]:
     aktion: Optional[Callable] = AKTIONEN.get(was)
     if aktion is None:
         raise ValueError(f"Das darf das iPad nicht ({was!r}).")
+    if sitzung.platz != "licht" and was not in PLATZ_DARF.get(sitzung.platz, ()):
+        raise PermissionError("Das geht nur am Lichtpult.")
     return aktion(show, daten if isinstance(daten, dict) else {}, sitzung)
 
 

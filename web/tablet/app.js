@@ -37,9 +37,10 @@ function koppelBildschirm({ neu = false } = {}) {
   const knopf = tippen(el("button.taste.gruen.gross", {}, "Koppeln"), async () => {
     try {
       merken("name", name.value);
-      await koppeln(pinFeld.value.trim(), name.value.trim());
-      // Neu laden: sauberer Start mit dem neuen Schlüssel (der alte wurde erst jetzt überschrieben)
-      location.replace("/pult/");
+      const antwort = await koppeln(pinFeld.value.trim(), name.value.trim());
+      // Neu laden: sauberer Start mit dem neuen Schlüssel (der alte wurde erst jetzt überschrieben).
+      // Am MacBook für einen anderen Platz gekoppelt (Ton, Funk …)? Dann auf die Platz-Seite.
+      location.replace(antwort.platz && antwort.platz !== "licht" ? "/platz/" : "/pult/");
     } catch (e) { text.textContent = e.message; }
   });
   const formular = el("div.koppel-formular", {}, el("label", {}, "PIN vom MacBook", pinFeld),
@@ -164,6 +165,7 @@ function start() {
   masterSpalte(master, { chatOeffnen: () => chatSteuerung.oeffnen() });
   wechseln(erinnern("ansicht", "wing"));
   abonnieren((s, teile) => {
+    if (teile.includes("fest") && s.fest?.platz && s.fest.platz !== "licht") { location.replace("/platz/"); return; }
     if (teile.includes("verbunden")) document.body.classList.toggle("getrennt", !s.verbunden);
     if (teile.includes("abgelehnt")) abgelehnt.hidden = !s.abgelehnt;
     if (teile.includes("nachrichten") || teile.includes("fest")) nachrichtBandIpad.zeigen();

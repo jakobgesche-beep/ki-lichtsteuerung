@@ -32,7 +32,7 @@ from fastapi import Body, FastAPI, Header, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from . import daten, showtasten
-from .kopplung import Kopplung
+from .kopplung import ROLLEN, Kopplung, platz_von
 from .tablet import Hub
 from .version import VERSION
 
@@ -200,7 +200,7 @@ class Fernbedienung:
             if self.server is not None:
                 return
             port = port or _freier_port(host, PORT_WUNSCH,
-                                        warten_s=8.0 if self.kopplung.hat_ipad() or self.war_an() else 0.0)
+                                        warten_s=8.0 if self.kopplung.hat_geraet() or self.war_an() else 0.0)
             if port != PORT_WUNSCH and host == self.host:
                 logging.warning("Netz-Server: Port %d belegt, nehme %d (Lesezeichen auf dem iPad passen dann nicht)",
                                 PORT_WUNSCH, port)
@@ -267,36 +267,40 @@ class Fernbedienung:
         return bool(self._einstellungen().get("war_an", False))
 
     def automatisch_starten(self) -> None:
-        """Beim Programmstart: Ist ein iPad gekoppelt oder lief der Netz-Server beim letzten Mal, läuft er gleich mit.
+        """Beim Programmstart: Ist ein Gerät gekoppelt oder lief der Netz-Server beim letzten Mal, läuft er gleich mit.
         (Früher nur mit gekoppeltem iPad – nachdem am 3.12. alle iPads entfernt waren, kam das neue nicht mehr rein.)"""
-        if self.beim_start() and (self.kopplung.hat_ipad() or self.war_an()):
+        if self.beim_start() and (self.kopplung.hat_geraet() or self.war_an()):
             try:
                 self.einschalten()
             except Exception as fehler:
                 logging.warning("Netz-Server startet nicht: %s", fehler)
 
-    def ipad_koppeln(self) -> dict:
-        """Knopf am MacBook: Netz-Server an (falls aus) und 5 Minuten Kopplungsfenster mit PIN."""
+    def ipad_koppeln(self, rolle: str = "ipad") -> dict:
+        """Knopf am MacBook: Netz-Server an (falls aus) und 5 Minuten Kopplungsfenster mit PIN – für diesen Platz."""
+        if rolle not in ROLLEN:
+            raise ValueError("Unbekannter Platz.")
         if self.server is None:
             self.einschalten()
-        self.kopplung.fenster_oeffnen()
+        self.kopplung.fenster_oeffnen(rolle)
         return self.ipad_zustand()
 
-    def ipad_links(self, pin: Optional[str] = None) -> list:
+    def ipad_links(self, pin: Optional[str] = None, rolle: str = "ipad") -> list:
+        """Lichtpult: /pult/ (iPad), alle anderen Plätze: /platz/ (Handy-Seite mit Ablauf und Nachrichten)."""
         if self.server is None:
             return []
         if self._name is None:
             self._name = rechnername() or ""
+        pfad = "/pult/" if platz_von(rolle) == "licht" else "/platz/"
         frage = f"?pin={pin}" if pin else ""
         links = []
         if self._name:
-            links.append({"art": "name", "link": f"http://{self._name}.local:{self.port}/pult/{frage}"})
-        links += [{"art": "ip", "link": f"http://{a}:{self.port}/pult/{frage}"} for a in lan_adressen()]
+            links.append({"art": "name", "link": f"http://{self._name}.local:{self.port}{pfad}{frage}"})
+        links += [{"art": "ip", "link": f"http://{a}:{self.port}{pfad}{frage}"} for a in lan_adressen()]
         return links
 
     def ipad_zustand(self) -> dict:
         fenster = self.kopplung.fenster()
-        links = self.ipad_links(fenster["pin"] if fenster["offen"] else None)
+        links = self.ipad_links(fenster["pin"] if fenster["offen"] else None, fenster["rolle"] if fenster["offen"] else "ipad")
         qr = None
         if links:
             link = links[0]["link"]
@@ -305,7 +309,7 @@ class Fernbedienung:
             qr = self._qr[1]
         return {"an": self.server is not None, "port": self.port, "links": links, "qr": qr, "fenster": fenster,
                 "geraete": self.kopplung.liste(self.hub.verbundene()), "verbunden": self.hub.anzahl(), "beim_start": self.beim_start(),
-                "fehler": self.fehler}
+                "fehler": self.fehler, "rollen": ROLLEN}
 
     @staticmethod
     def _neue_pin() -> str:
@@ -413,6 +417,22 @@ class Fernbedienung:
             html = (TABLET / "index.html").read_text("utf-8").replace("{{VERSION}}", VERSION)
             return HTMLResponse(html)
 
+        # Handy-Seite für die anderen Plätze (Ton, Monitor, Gesang, Funk): Ablauf, eigene Notiz, Nachrichten
+        @app.get("/platz")
+        @app.get("/platz/")
+        def platz_seite():
+            html = (TABLET / "platz.html").read_text("utf-8").replace("{{VERSION}}", VERSION)
+            return HTMLResponse(html)
+
+        @app.get("/platz/manifest.webmanifest")
+        def platz_manifest():
+            return JSONResponse({
+                "name": "Show-Platz", "short_name": "Platz", "start_url": "/platz/", "scope": "/platz/",
+                "display": "standalone", "background_color": "#000000", "theme_color": "#000000",
+                "icons": [{"src": "/pult/static/symbol-192.png", "sizes": "192x192", "type": "image/png"},
+                          {"src": "/pult/static/symbol-512.png", "sizes": "512x512", "type": "image/png"}]},
+                media_type="application/manifest+json")
+
         @app.get("/pult/static/{pfad:path}")
         def pult_datei(pfad: str):
             try:
@@ -444,8 +464,10 @@ class Fernbedienung:
             adresse = anfrage.client.host if anfrage.client else "?"
             token = fern.kopplung.koppeln(str(auftrag.get("pin", "")), str(auftrag.get("name", "iPad")), adresse,
                                           art=str(auftrag.get("art", "")))
-            fern.show.rueckblick.ereignis("fernbedienung", handy="iPad gekoppelt")
-            return {"token": token}
+            geraet = fern.kopplung.pruefen(token) or {}
+            platz = platz_von(geraet.get("rolle"))
+            fern.show.rueckblick.ereignis("fernbedienung", handy=f"{ROLLEN.get(geraet.get('rolle', 'ipad'), 'iPad')} gekoppelt")
+            return {"token": token, "platz": platz}
 
         @app.websocket("/pult/ws")
         async def pult_ws(websocket: WebSocket):

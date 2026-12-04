@@ -291,8 +291,8 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         return show.fernbedienung.ipad_zustand()
 
     @app.post("/api/netz/koppeln")
-    def netz_koppeln():
-        return show.fernbedienung.ipad_koppeln()
+    def netz_koppeln(auftrag: dict = Body(default={})):
+        return show.fernbedienung.ipad_koppeln(str((auftrag or {}).get("rolle") or "ipad"))
 
     @app.post("/api/netz/fenster_zu")
     def netz_fenster_zu():

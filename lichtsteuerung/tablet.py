@@ -30,7 +30,9 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from . import adressierung, aktionen, showtasten
+from .ablauf import PLAETZE
 from .cues import nr_text
+from .kopplung import platz_von
 from .pult import EFFEKT_ARTEN, EXECUTOR_FARBEN, SEITEN, PRO_SEITE, TASTEN_ARTEN
 from .version import VERSION
 
@@ -44,6 +46,10 @@ STILL_S = 4.0             # so lange keine Nachricht: Tasten des iPads loslassen
 SENDEN_S = 0.5            # so lange darf eine Sendung hängen (plus Zeit für große Nachrichten), sonst: Verbindung tot
 INTERNET_S = 30.0
 MAX_CHAT = 30             # so viele Chat-Zeilen gehen ans iPad
+# Was die anderen Plätze (Ton, Monitor, Gesang, Funk) bekommen: kein Licht, sondern den ganzen Ablauf, die
+# Nachrichten und den Musik-Hinweis („Ansage“, „Applaus“). Der Gesang-Platz sieht dazu das Gesang-Programm.
+PLATZ_TEILE = ("ablauf_voll", "nachrichten", "hinweis", "netz")
+PLATZ_EXTRA = {"gesang": ("gesang",)}
 
 
 def _r(wert, stellen=3):
@@ -164,6 +170,18 @@ def _entwurf(entwurf: Optional[dict]) -> Optional[dict]:
                       "effekte": [e.get("art") for e in c.get("effekte", [])]} for c in sequenz.get("cues", [])]}
 
 
+def platz_teil(teil: dict, platz: str) -> dict:
+    """Der Teil des Stands, den ein Gerät an diesem Platz bekommt (das Lichtpult bekommt alles)."""
+    if platz == "licht":
+        return {k: v for k, v in teil.items() if k not in ("ablauf_voll", "hinweis")}
+    return {k: teil[k] for k in PLATZ_TEILE + PLATZ_EXTRA.get(platz, ()) if k in teil}
+
+
+def platz_fest(platz: str) -> dict:
+    """„fest“ für ein Platz-Gerät: keine Geräte, Gruppen oder Presets – nur wer es ist."""
+    return {"version": VERSION, "protokoll": PROTOKOLL, "platz": platz, "platz_name": PLAETZE.get(platz, platz)}
+
+
 def _herkunft_passt(websocket) -> bool:
     """Wie am MacBook: Eine fremde Seite darf keine Verbindung aufbauen (Origin muss zum Host passen)."""
     origin = websocket.headers.get("origin")
@@ -272,12 +290,14 @@ class Hub:
             logging.warning("iPad-Pult: Gerät von %s abgelehnt (nicht oder nicht mehr gekoppelt)", adresse)
             await self._schliessen(websocket, 4401)
             return
-        verbindung = Verbindung(websocket, aktionen.Sitzung(self.show, geraet["name"]))
+        platz = platz_von(geraet.get("rolle"))
+        verbindung = Verbindung(websocket, aktionen.Sitzung(self.show, geraet["name"], platz))
         verbindung.hash = geraet["hash"]
         try:
             await self._fest_senden(verbindung, erzwingen=True)
             self.verbindungen.add(verbindung)
-            logging.info("iPad-Pult: „%s“ verbunden", geraet["name"])
+            logging.info("iPad-Pult: „%s“ verbunden%s", geraet["name"],
+                         "" if platz == "licht" else f" (Platz {PLAETZE.get(platz, platz)})")
             if self._takt is None or self._takt.done():
                 self._takt = asyncio.ensure_future(self._takten())
             arbeiter = asyncio.ensure_future(self._abarbeiten(verbindung))
@@ -378,6 +398,12 @@ class Hub:
     # --- Der Takt ---------------------------------------------------------------------
 
     async def _fest_senden(self, verbindung: Verbindung, erzwingen: bool = False) -> None:
+        platz = verbindung.sitzung.platz
+        if platz != "licht":
+            if erzwingen or verbindung.fest_kennung is None:
+                verbindung.fest_kennung = -1
+                await verbindung.senden({"typ": "fest", "internet": self.internet, **platz_fest(platz)})
+            return
         jetzt = time.monotonic()
         if self._fest is None or jetzt - self._fest_zeit > FEST_PRUEFEN_S:
             neu = await asyncio.to_thread(fest, self.show)
@@ -386,13 +412,13 @@ class Hub:
             self._fest_zeit = jetzt
         if erzwingen or verbindung.fest_kennung != self._fest_kennung:
             verbindung.fest_kennung = self._fest_kennung
-            await verbindung.senden({"typ": "fest", "internet": self.internet, **self._fest})
+            await verbindung.senden({"typ": "fest", "internet": self.internet, **self._fest, "platz": "licht"})
 
     async def _an_einen(self, verbindung: Verbindung, teil: dict) -> None:
         try:
             await self._fest_senden(verbindung)
             voll = time.monotonic() - verbindung.voll_zeit > VOLL_ALLE_S
-            await verbindung.zustand_senden(teil, voll)
+            await verbindung.zustand_senden(platz_teil(teil, verbindung.sitzung.platz), voll)
         except Exception:
             if verbindung in self.verbindungen:
                 self.verbindungen.discard(verbindung)
@@ -405,8 +431,11 @@ class Hub:
             return None                                  # Show rechnet gerade lange: diesen Takt auslassen
         try:
             teil = stand(self.show, mit_buehne)
+            if any(v.sitzung.platz != "licht" for v in list(self.verbindungen)):
+                teil["ablauf_voll"] = self.show.ablauf.zustand()
         finally:
             self.show.sperre.release()
+        teil["hinweis"] = teil["musik"]["hinweis"]
         teil["netz"] = {"internet": self.internet, "ipads": len(self.verbindungen)}
         return teil
 

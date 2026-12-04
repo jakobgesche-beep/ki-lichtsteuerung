@@ -1,0 +1,59 @@
+/* Show-Platz (Handy hochkant, geht auch am Laptop): ruhig, große Schrift, scrollen erlaubt. Baut auf stil.css auf. */
+body.platz { overflow: auto; height: auto; min-height: 100%; touch-action: manipulation; overscroll-behavior: auto; }
+body.platz .koppeln { margin: 20px auto; height: auto; }
+.platz-seite { max-width: 640px; margin: 0 auto; display: grid; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)); }
+
+.platz-kopf { display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 30; background: var(--grund);
+  padding: 6px 0; border-bottom: 1px solid var(--linie); }
+.platz-name { font-size: 1.15em; color: var(--auswahl); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taste.platz-ruf { min-height: 44px; }
+
+/* Nachricht an diesen Platz: oben im Fluss statt über der Master-Spalte des iPads */
+body.platz .nachricht-band { position: sticky; top: 58px; left: auto; right: auto; font-size: 1.05em; flex-wrap: wrap; }
+.platz-banner { display: none; background: var(--programmer); color: #fff; font-weight: 800; text-align: center; padding: 8px; border-radius: 8px; }
+body.getrennt .platz-banner { display: block; }
+body.getrennt .platz-seite button { opacity: 0.4; pointer-events: none; }
+
+.platz-hinweis { padding: 8px 12px; border-radius: 8px; background: var(--kachel); font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; text-align: center; }
+.platz-hinweis.gelb { background: #4a3b05; color: #ffe08a; }
+.platz-hinweis.rot { background: #5a1410; color: #ffb3ab; }
+
+.platz-karte { background: var(--fenster); border: 1px solid var(--linie); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.platz-karte h3 { margin: 0; font-size: 0.8em; color: var(--leise); text-transform: uppercase; letter-spacing: 0.4px; }
+.platz-karte.jetzt { border-color: var(--gruen); }
+.platz-titel { font-size: 1.5em; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.platz-titel small { display: block; font-size: 0.5em; font-weight: 600; color: var(--leise); text-transform: uppercase; margin-top: 2px; }
+.platz-notiz { font-size: 1.25em; font-weight: 700; color: var(--auswahl); background: #1c1a0c; border-left: 4px solid var(--auswahl);
+  padding: 8px 10px; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.platz-notiz.leer { font-size: 0.95em; font-weight: 400; color: var(--leise); background: transparent; border-left-color: var(--linie); }
+.platz-nr { font-size: 0.85em; }
+.platz-mikros { display: flex; flex-wrap: wrap; gap: 6px; }
+.platz-mikros span { background: var(--kachel); border-radius: 6px; padding: 4px 8px; }
+.platz-tausch { background: #10233a; border-left: 4px solid #4a9be8; padding: 8px 10px; border-radius: 4px; display: grid; gap: 2px; font-size: 1.1em; }
+
+.platz-funk .platz-schalten { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+.taste.platz-weiter { min-height: 72px; font-size: 1.3em; }
+
+.platz-akku { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+
+.platz-liste ol { margin: 0; padding-left: 1.6em; display: grid; gap: 4px; }
+.platz-liste li small { display: block; color: var(--auswahl); }
+.platz-liste li small.leise { color: var(--leise); }
+.platz-liste li.ist-jetzt { font-weight: 800; color: #8ff0a4; }
+.platz-liste li.ist-vorbei { opacity: 0.45; }
+
+.platz-gesang-banner { padding: 6px 10px; border-radius: 6px; background: var(--kachel); font-weight: 700; }
+.platz-gesang-banner.rot { background: #5a1410; color: #ffb3ab; } .platz-gesang-banner.gelb { background: #4a3b05; color: #ffe08a; }
+.platz-linien { display: grid; gap: 4px; }
+.platz-linien div { display: flex; gap: 8px; align-items: baseline; } .platz-linien div.an b { color: #8ff0a4; }
+.platz-gesang a { color: #4aa3ff; font-weight: 700; }
+
+.platz-fuss { color: var(--leise); font-size: 0.85em; padding-top: 4px; }
+.platz-wach { display: inline-flex; gap: 6px; align-items: center; }
+
+/* Blatt „Nachricht an …“ auf dem Handy: volle Breite, Knöpfe zweispaltig */
+@media (max-width: 520px) {
+  body.platz .blatt { width: 96vw; padding: 12px; }
+  body.platz .nachricht-vorlagen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .platz-titel { font-size: 1.3em; }
+}

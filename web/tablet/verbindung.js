@@ -33,7 +33,7 @@ export async function koppeln(pin, name) {
   const daten = await antwort.json().catch(() => ({}));
   if (!antwort.ok) throw new Error(daten.fehler || "Koppeln ging nicht.");
   merken("token", daten.token);
-  return daten.token;
+  return daten;                     // {token, platz}: „licht“ = Lichtpult, sonst ein anderer Platz (/platz/)
 }
 
 export function verbinden() {

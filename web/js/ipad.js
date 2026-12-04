@@ -1,6 +1,6 @@
-// Setup → iPad: das iPad-Pult koppeln (QR-Code und PIN), gekoppelte Geräte verwalten.
+// Setup → iPad: das iPad-Pult und die Handys der anderen Plätze koppeln (QR-Code und PIN), Geräte verwalten.
 // Das iPad bedient dann übers WLAN alles wie ein Pult. Patch, Profile bearbeiten, Ton, Schlüssel und
-// Sicherung bleiben beim MacBook.
+// Sicherung bleiben beim MacBook. Ton, Monitor, Gesang und Funk sehen auf dem Handy nur Ablauf und Nachrichten.
 import { api, senden, t, meldung } from "./api.js";
 
 export function ipadSeite(wurzel) {
@@ -13,9 +13,13 @@ export function ipadSeite(wurzel) {
             Dann in Safari <b>Teilen → „Zum Home-Bildschirm“</b>, das neue Symbol „Lichtpult“ öffnen und <b>dort</b> die PIN
             eingeben (Safari und das Symbol merken sich die Kopplung getrennt). Die PIN gilt 5 Minuten und für genau ein iPad.</p>
           <p><button id="koppeln" class="haupt">iPad koppeln</button> <button id="zu" hidden>Abbrechen</button></p>
+          <h3>Handys für die anderen Plätze</h3>
+          <p class="leise">Sie sehen den Ablauf mit ihrer Notiz und können Kurznachrichten schicken – das Licht fassen sie nicht an.
+            „Funk + Ablauf“ drückt dazu „Weiter“ und hakt Akkus ab.</p>
+          <p class="zeile" id="plaetze"></p>
           <div id="fenster"></div>
         </div>
-        <div class="kasten"><h2>Gekoppelte iPads</h2>
+        <div class="kasten"><h2>Gekoppelte Geräte</h2>
           <div id="geraete" class="leise">Noch keins.</div>
           <label class="schalter"><input type="checkbox" id="beim-start"> iPad-Pult beim Start der Lichtsteuerung einschalten
             (wenn ein iPad gekoppelt ist oder der Netz-Server beim letzten Mal lief)</label>
@@ -40,34 +44,47 @@ export function ipadSeite(wurzel) {
   let uhr = null;
 
   function zeigen(z) {
-    feld("status").textContent = z.an ? `an (Port ${z.port}), ${z.verbunden} iPad${z.verbunden === 1 ? "" : "s"} verbunden` : "aus";
+    feld("status").textContent = z.an ? `an (Port ${z.port}), ${z.verbunden} Gerät${z.verbunden === 1 ? "" : "e"} verbunden` : "aus";
+    if (!feld("plaetze").childElementCount && z.rollen) {
+      feld("plaetze").innerHTML = Object.entries(z.rollen).filter(([id]) => id !== "ipad")
+        .map(([id, name]) => `<button data-rolle="${id}">${t(name)} koppeln</button>`).join(" ");
+    }
     feld("beim-start").checked = z.beim_start;
     feld("zu").hidden = !z.fenster.offen;
     feld("fenster").innerHTML = z.fenster.offen ? `
       <div class="ipad-koppeln">
         <div class="qr">${z.qr || ""}</div>
         <div>
+          <p>Koppeln als: <b>${t(z.rollen?.[z.fenster.rolle] ?? "Lichtpult")}</b></p>
           <p>PIN: <b class="pin">${t(z.fenster.pin)}</b> <span class="leise">(noch ${Math.floor(z.fenster.rest_s / 60)}:${String(z.fenster.rest_s % 60).padStart(2, "0")})</span></p>
           ${z.links.map((l) => `<p><span class="leise">${l.art === "name" ? "Adresse (bleibt gleich):" : "oder über die IP:"}</span><br><code>${t(l.link.replace(/\?pin=\d+/, ""))}</code></p>`).join("")}
         </div>
       </div>` : (z.links.length ? `<p class="leise">Adresse fürs iPad: <code>${t(z.links[0].link)}</code></p>` : "");
-    feld("geraete").innerHTML = z.geraete.length ? `<table><tr><th></th><th>Name</th><th>wo</th><th>Adresse</th><th>gekoppelt</th><th>zuletzt</th><th></th></tr>${z.geraete.map((g) => `
+    feld("geraete").innerHTML = z.geraete.length ? `<table><tr><th></th><th>Name</th><th>Platz</th><th>wo</th><th>Adresse</th><th>gekoppelt</th><th>zuletzt</th><th></th></tr>${z.geraete.map((g) => `
       <tr><td><span class="ipad-punkt${g.verbunden ? " an" : ""}" title="${g.verbunden ? "gerade verbunden" : "nicht verbunden"}"></span></td>
-        <td>${t(g.name)}</td><td>${t(g.art || "–")}</td><td>${t(g.ip || "–")}</td><td>${t(g.seit)}</td><td>${g.verbunden ? "<b>jetzt</b>" : t(g.zuletzt)}</td>
+        <td>${t(g.name)}</td><td>${t(g.rolle_name || "Lichtpult")}</td><td>${t(g.art || "–")}</td><td>${t(g.ip || "–")}</td><td>${t(g.seit)}</td><td>${g.verbunden ? "<b>jetzt</b>" : t(g.zuletzt)}</td>
         <td><button class="gefahr" data-weg="${g.nummer}" data-verbunden="${g.verbunden ? 1 : 0}" data-name="${t(g.name)}">Entfernen</button></td></tr>`).join("")}</table>
       <p class="leise">„wo“: Symbol = vom Home-Bildschirm (so soll es sein), Safari = im Browser gekoppelt. Grüner Punkt = gerade verbunden.</p>` : "Noch keins.";
     wurzel.querySelectorAll("[data-weg]").forEach((knopf) => {
       knopf.onclick = async () => {
         const frage = knopf.dataset.verbunden === "1"
           ? `„${knopf.dataset.name}“ ist GERADE VERBUNDEN und wird sofort getrennt. Wirklich entfernen? Es muss danach neu gekoppelt werden.`
-          : "Dieses iPad entfernen? Es muss danach neu gekoppelt werden.";
+          : "Dieses Gerät entfernen? Es muss danach neu gekoppelt werden.";
         if (confirm(frage)) zeigen(await senden("/netz/entfernen", { nummer: Number(knopf.dataset.weg) }));
       };
     });
   }
   async function laden() { try { zeigen(await api("/netz")); } catch {} }
 
-  feld("koppeln").onclick = async () => { try { zeigen(await senden("/netz/koppeln")); meldung("Kopplungsfenster offen: QR-Code mit dem iPad scannen.", "ok"); } catch {} };
+  feld("koppeln").onclick = async () => { try { zeigen(await senden("/netz/koppeln", { rolle: "ipad" })); meldung("Kopplungsfenster offen: QR-Code mit dem iPad scannen.", "ok"); } catch {} };
+  feld("plaetze").onclick = async (ereignis) => {
+    const knopf = ereignis.target.closest("[data-rolle]");
+    if (!knopf) return;
+    try {
+      zeigen(await senden("/netz/koppeln", { rolle: knopf.dataset.rolle }));
+      meldung(`Kopplungsfenster offen für ${knopf.textContent.replace(" koppeln", "")}: QR-Code mit dem Handy scannen.`, "ok");
+    } catch {}
+  };
   feld("zu").onclick = async () => zeigen(await senden("/netz/fenster_zu"));
   feld("beim-start").onchange = async () => zeigen(await senden("/netz/beim_start", { an: feld("beim-start").checked }));
   feld("an").onclick = async () => zeigen(await senden("/netz/an"));
