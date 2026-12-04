@@ -17,6 +17,8 @@ export function liveSeite(wurzel) {
             <span class="takt-punkte"><i></i><i></i><i></i><i></i></span>
             <span class="takt-bpm" id="takt-bpm">–</span>
             <span class="takt-hinweis" id="takt-hinweis" hidden></span>
+            <label class="schalter klein takt-eins" title="Für alle Fader: GO etwas zu früh gedrückt → der Cue startet genau auf der nächsten Eins (höchstens einen Takt später). Zweites GO = sofort. Bei Ansage, Applaus oder Stille wartet nichts.">
+              <input type="checkbox" id="go-eins-alle"> ♩ Go auf die Eins</label>
           </div>
           <div class="go-info" id="go-info"></div>
           <div class="go-tasten">
@@ -160,6 +162,8 @@ export function liveSeite(wurzel) {
   function zeigen(live) {
     if (!live) return;
     taktZeigen(live.takt);
+    const eins = feld("go-eins-alle"), allesEins = Boolean(live.pult.einstellungen?.go_auf_eins);
+    if (eins.checked !== allesEins && document.activeElement !== eins) eins.checked = allesEins;
     buehne?.setzeWerte(live.geraete);
     leiste.zeigen(live.pult);
     cuesZeigen(live.pult);
@@ -211,6 +215,7 @@ export function liveSeite(wurzel) {
     }
   }
 
+  feld("go-eins-alle").onchange = (ereignis) => senden("/pult/einstellungen", { go_auf_eins: ereignis.target.checked }).catch(() => {});
   feld("go-vor").onclick = () => senden("/go/plus").catch(() => {});
   feld("go-zurueck").onclick = () => senden("/go/minus").catch(() => {});
   feld("go-pause").onclick = () => senden(`/executor/${feld("cues").dataset.executor}/taste`, { taste: "pause" }).catch(() => {});

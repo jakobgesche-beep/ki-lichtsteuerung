@@ -367,6 +367,12 @@ def exec_farbe(show, d, sitzung):
         show.pult.farbe_setzen(_nr(d), d.get("farbe") or None)
 
 
+def go_auf_eins_alle(show, d, sitzung):
+    """Schalter für alle Fader: Jedes Go wartet auf die nächste Eins im Takt (zweites Go = sofort)."""
+    with show.sperre:
+        show.pult.einstellung_setzen(go_auf_eins=bool(d.get("an")))
+
+
 def exec_einstellungen(show, d, sitzung):
     zeit = d.get("aus_zeit_s")
     with show.sperre:
@@ -512,7 +518,7 @@ AKTIONEN: dict = {
     "preset": preset, "preset_speichern": preset_speichern, "kommando": kommando,
     "speichern": speichern, "cue_aendern": cue_aendern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,
     "seite": seite, "seite_name": seite_name,
-    "exec_farbe": exec_farbe, "exec_einstellungen": exec_einstellungen,
+    "exec_farbe": exec_farbe, "exec_einstellungen": exec_einstellungen, "go_auf_eins_alle": go_auf_eins_alle,
     # Show
     "look": look, "farben": farben, "halten": halten, "tap": tap, "song": song, "automatik": automatik,
     "profil": profil, "regie": regie, "followspot": followspot, "dmx": dmx, "aufblitzen": aufblitzen,

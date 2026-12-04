@@ -117,6 +117,7 @@ tr.rot td { background: #44201d; }
 .takt-hinweis { padding: 2px 8px; border-radius: 3px; background: var(--titel); font-weight: 600; }
 .takt-hinweis.gelb { background: var(--gelb); color: #000; }
 .takt-hinweis.rot { background: var(--rot); color: #fff; }
+.takt-eins { margin-left: auto; }
 .go-wartet { color: var(--auswahl); animation: blinken 0.5s steps(2) infinite; }
 .go-pause-text { color: var(--auswahl); font-weight: 700; }
 .go-tasten { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 6px; }

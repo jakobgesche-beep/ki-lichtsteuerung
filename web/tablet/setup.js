@@ -25,6 +25,8 @@ export function setupAnsicht(wurzel) {
     merken("fader-art", id); for (const b of faderArt.children) b.classList.toggle("an", b.dataset.art === id);
   })));
   for (const b of faderArt.children) b.classList.toggle("an", b.dataset.art === erinnern("fader-art", "relativ"));
+  // Für alle Fader (gilt auch am Mac): Go etwas zu früh gedrückt → startet genau auf der nächsten Eins
+  const eins = tippen(el("button.taste"), () => befehl("go_auf_eins_alle", { an: !stand.z.master?.go_auf_eins }).catch(() => {}));
   const liste = el("div.geraete-liste");
   const dmx = el("div.zeile");
   const ton = el("div.ton-info");
@@ -40,6 +42,9 @@ export function setupAnsicht(wurzel) {
     zeigen();
   }
   function zeigen() {
+    const allesEins = Boolean(stand.z.master?.go_auf_eins);
+    eins.textContent = allesEins ? "♩ Go auf die Eins: an (alle Fader)" : "♩ Go auf die Eins: aus";
+    eins.classList.toggle("an", allesEins);
     const d = stand.z.dmx || {};
     dmx.replaceChildren(el("span", {}, d.an ? (d.verbunden ? "DMX ist an." : "DMX ist an, aber das Enttec antwortet nicht.") : "DMX ist aus (Lichter bekommen nichts)."),
       tippen(el(`button.taste${d.an ? ".warnung" : ".gruen"}`, {}, d.an ? "DMX aus" : "DMX an"), async () => {
@@ -56,6 +61,8 @@ export function setupAnsicht(wurzel) {
     el("section.fenster", {}, el("header", {}, "Größe der Bedienung"), groessen,
       el("header", {}, "Fader"), faderArt,
       el("p.leise", {}, "Relativ: Der Fader bewegt sich so weit wie der Finger, egal wo du anfasst. Absolut: Der Fader steht, wo der Finger ist – er fängt aber erst, wenn der Finger an seinem Wert vorbeikommt (gelber Strich = dein Finger). So springt nie etwas."),
+      el("div.zeile", {}, eins),
+      el("p.leise", {}, "Go auf die Eins: Wer GO etwas zu früh drückt, startet den Cue genau auf der nächsten Eins im Takt (höchstens einen Takt später). Zweites GO = sofort. Bei Ansage, Applaus oder Stille wartet nichts."),
       el("header", {}, "Geräte, Adressen und DIP-Schalter"), el("p.leise", {}, "So stellt man jedes Gerät ein: DIP-Schalter (Hebel oben = an) oder Display. Bei Geräten ohne Eintrag steht beides – was dein Gerät hat, steht in seinem Handbuch. „Aufblitzen“ (halten) zeigt, welches Licht es ist."), liste),
     el("section.fenster", {}, el("header", {}, "DMX"), dmx, el("header", {}, "Ton"), ton,
       el("header", {}, "Verbindung"), verbindung,
@@ -65,5 +72,5 @@ export function setupAnsicht(wurzel) {
         el("li", {}, "Am Abend: Geführter Zugriff (Bedienungshilfen), Ladekabel dran"))),
       tippen(el("button.taste.warnung.klein", {}, "Dieses iPad abmelden"), async () => { if (await frage("Abmelden?", "Danach muss das iPad mit einer neuen PIN vom MacBook gekoppelt werden.", "Abmelden")) abmelden(); }))));
   bauen();
-  return abonnieren((s, teile) => { if (teile.includes("fest")) bauen(); else if (teile.includes("dmx") || teile.includes("musik")) zeigen(); });
+  return abonnieren((s, teile) => { if (teile.includes("fest")) bauen(); else if (teile.includes("dmx") || teile.includes("musik") || teile.includes("master")) zeigen(); });
 }

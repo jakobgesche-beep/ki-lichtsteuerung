@@ -500,6 +500,19 @@ def test_go_auf_die_eins_pro_cue_und_hoechstens_ein_takt(show):
     assert "eins" not in sequenz["cues"][1]
 
 
+def test_go_auf_die_eins_fuer_alle_fader(show):
+    """Ein Schalter im GO-Block: Jedes Go wartet auf die nächste Eins, auch ohne Einstellung am Fader."""
+    sequenz_anlegen(show, [cue("A", [{"geraet": "par-1", "helligkeit": 1}]), cue("B", [{"geraet": "par-1", "helligkeit": 0.5}])])
+    show.pult.einstellung_setzen(go_auf_eins=True)
+    assert not show.pult.executor(1).go_auf_eins
+    show.baue_bild(0.0)
+    show.baue_bild(0.5)
+    show.pult.go(1, 0.5)
+    assert show.pult.executor(1).vorgemerkt and show.pult.executor(1).index == -1
+    assert show.baue_bild(2.05)[DIMMER] == 255
+    assert Show(show.pfade).pult.einstellungen["go_auf_eins"] is True          # bleibt nach dem Neustart
+
+
 def test_bei_ansage_wartet_go_nicht_auf_die_eins(show):
     """Redet jemand (oder Applaus, Stille, Band hat aufgehört), gibt es keinen Takt: Go kommt sofort."""
     import time

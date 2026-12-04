@@ -427,3 +427,12 @@ def test_ipad_pause_fuer_den_gewaehlten_fader(show):
     assert show.pult.executor(3).pause_seit is not None
     aktionen.ausfuehren(show, "haupt_pause", {}, aktionen.Sitzung(show))
     assert show.pult.executor(3).pause_seit is None
+
+
+def test_ipad_go_auf_die_eins_fuer_alle(show):
+    aktionen.ausfuehren(show, "go_auf_eins_alle", {"an": True}, aktionen.Sitzung(show))
+    assert show.pult.einstellungen["go_auf_eins"] is True
+    with show.sperre:
+        assert tablet.stand(show, False)["master"]["go_auf_eins"] is True
+    aktionen.ausfuehren(show, "go_auf_eins_alle", {"an": False}, aktionen.Sitzung(show))
+    assert show.pult.einstellungen["go_auf_eins"] is False

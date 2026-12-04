@@ -96,6 +96,7 @@ def stand(show, mit_buehne: bool) -> dict:
                    if haupt.sequenz else [],
                    "haupt_index": haupt.index, "seite": pult.seite, "seiten_namen": list(pult.seiten_namen),
                    "tempo_faktor": _r(pult.effekte.faktor if pult.effekte else 1.0, 2),
+                   "go_auf_eins": pult.einstellungen["go_auf_eins"],
                    "oops": len(pult.oops)},
         "ov": dict(vars(show.overrides)),
         # Kopien: Der Programmer ändert seine Werte an Ort und Stelle. Ohne Kopie sähe der Vergleich mit dem

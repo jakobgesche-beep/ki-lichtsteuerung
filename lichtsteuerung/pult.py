@@ -359,7 +359,7 @@ STANDARD_MISCHUNG = "master"
 AUS_ZEIT_S = 1.0                # so lange blendet ein Executor beim Aus weg
 AUS_ZEIT_MAX_S = 60.0
 STORE_ARTEN = {"ueberschreiben": "Überschreiben", "zusammenfuehren": "Zusammenführen", "einfuegen": "Davor einfügen"}
-STANDARD_EINSTELLUNGEN = {"store_leeren": True, "hilfe_gesehen": False}   # hilfe: Karte im Pult einmal von selbst    # Programmer nach Store leeren (wie „Clear after Store“)
+STANDARD_EINSTELLUNGEN = {"store_leeren": True, "hilfe_gesehen": False, "go_auf_eins": False}   # hilfe: Karte im Pult einmal von selbst    # Programmer nach Store leeren (wie „Clear after Store“)
 EINS_MAX_S = 4.0                # „Go auf die Eins“: länger als einen langsamen Takt wartet Go nie
 # Eigene Presets (wie bei grandMA): gespeicherte Werte einer Feature-Art, zum Beispiel "Lieblingsblau"
 PRESET_ARTEN = {"dimmer": ("helligkeit",), "position": ("position", "punkt", "pan", "tilt"), "farbe": ("farbe",),
@@ -731,7 +731,7 @@ class Pult:
             return
         ziel = executor.naechster_index()
         if (schritt > 0 and ziel is not None and self.effekte is not None and not executor.zeitcode
-                and (executor.go_auf_eins or executor.sequenz["cues"][ziel].get("eins"))
+                and (executor.go_auf_eins or self.einstellungen["go_auf_eins"] or executor.sequenz["cues"][ziel].get("eins"))
                 and self._takt_laeuft()):
             executor.vorgemerkt = {"index": ziel, "takt": self._takt_nr(), "seit": jetzt}
             return
