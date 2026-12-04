@@ -1,6 +1,7 @@
 # Was das Programm zum Laufen braucht
 numpy>=1.24
 fastapi>=0.110
+opentelemetry-api<1.46  # kommt mit fastapi; 1.46 passt nicht zu fastapi 0.165 (get_logger), Release 3.2.0 scheiterte daran
 uvicorn[standard]>=0.29
 sounddevice>=0.5       # WASAPI mit automatischer Umrechnung (Windows)
 soundfile>=0.12
