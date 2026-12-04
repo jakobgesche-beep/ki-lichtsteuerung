@@ -632,6 +632,46 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         show.chat.vorschau_cue(int(auftrag.get("cue", 0)))
         return show.chat.status()
 
+    # --- Show-Ablauf (für alle Plätze) ---------------------------------------------------
+
+    @app.get("/api/ablauf")
+    def ablauf_lesen():
+        return {**show.ablauf.zustand(), "setlist": show.song.setlist(), "seiten_namen": show.pult.seiten_namen}
+
+    @app.post("/api/ablauf")
+    def ablauf_speichern(auftrag: dict = Body(...)):
+        with show.sperre:
+            show.ablauf.punkte_setzen(auftrag.get("punkte"))
+        return ablauf_lesen()
+
+    @app.post("/api/ablauf/setlist")
+    def ablauf_aus_setlist():
+        with show.sperre:
+            anzahl = show.ablauf.aus_setlist(show.song.setlist())
+        return {**ablauf_lesen(), "neu": anzahl}
+
+    @app.post("/api/ablauf/schalten")
+    def ablauf_schalten(auftrag: dict = Body(...)):
+        """{"wohin": "weiter" | "zurueck" | Nummer ab 0 (-1 = vor dem Anfang)}"""
+        wohin = auftrag.get("wohin")
+        if wohin not in ("weiter", "zurueck") and not (isinstance(wohin, int) and not isinstance(wohin, bool)):
+            raise ValueError("Wohin im Ablauf? weiter, zurueck oder eine Nummer.")
+        with show.sperre:
+            show.ablauf_schalten(wohin, "MacBook")
+        return ablauf_lesen()
+
+    @app.post("/api/ablauf/licht_folgen")
+    def ablauf_licht_folgen(auftrag: dict = Body(...)):
+        with show.sperre:
+            show.ablauf.licht_folgen_setzen(bool(auftrag.get("an")))
+        return ablauf_lesen()
+
+    @app.post("/api/ablauf/akku")
+    def ablauf_akku(auftrag: dict = Body(...)):
+        with show.sperre:
+            show.ablauf.akku_gewechselt(str(auftrag.get("mikro", "")))
+        return ablauf_lesen()
+
     @app.post("/api/chat/programmer")
     def chat_programmer():
         """Den gezeigten Cue des Vorschlags in den Programmer: anpassen, dann Store und Fader-Taste."""

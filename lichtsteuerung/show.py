@@ -48,7 +48,8 @@ from .musik_hinweis import MusikHinweis, schlag_im_takt
 from .zwischenlicht import Zwischenlicht
 from .tonwunsch import TonWunsch
 from .stromwache import Stromwache
-from .pult import FADER_NULL, Executor, Pult
+from .pult import FADER_NULL, SEITEN, Executor, Pult
+from .ablauf import Ablauf
 from .profile import Profile, RUHE_PROFIL, strobo_grenzen
 from .pruefung import Pruefer, Vorgaben
 from .render import Eigenschaften, Renderer
@@ -126,6 +127,7 @@ class Show:
         self.pult = Pult(self, self.pfade.sequenzen, self.pfade.executoren)
         self.proben = Proben(self.pfade.proben)
         self.song = SongSpieler(self)
+        self.ablauf = Ablauf(self.pfade.sequenzen.parent / "ablauf.json", seiten=SEITEN)   # Reihenfolge des Abends
         self._beat = False                 # kam in diesem Bild ein Schlag? (für das Einrasten der Effekte)
         self._eins = False                 # ... und war es die Eins im Takt?
         self._letztes_tempo: Optional[float] = None
@@ -814,6 +816,22 @@ class Show:
             self.pult.sequenz_speichern(sequenz)
         return sequenz
 
+    def ablauf_schalten(self, wohin, wer: str = "") -> Optional[dict]:
+        """Show-Ablauf: "weiter", "zurueck" oder eine Punkt-Nummer (ab 0, -1 = vor dem Anfang).
+        Steht beim Punkt eine Fader-Seite und ist „Licht folgt“ an, blättert das Licht dorthin. Muss unter der Sperre laufen."""
+        if wohin == "weiter":
+            punkt = self.ablauf.weiter()
+        elif wohin == "zurueck":
+            punkt = self.ablauf.zurueck()
+        else:
+            punkt = self.ablauf.gehe_zu(int(wohin))
+        if punkt and punkt["seite"] and self.ablauf.licht_seite_folgen:
+            self.pult.seite_setzen(punkt["seite"])
+        titel = punkt["titel"] if punkt else "vor dem Anfang"
+        logging.info("Ablauf: jetzt %s (%s)", titel, wer or "?")
+        self.rueckblick.ereignis("ablauf", punkt=titel, nummer=self.ablauf.aktuell + 1, wer=wer)
+        return punkt
+
     def takt_stand(self, jetzt: Optional[float] = None) -> dict:
         """Für die Anzeige am Pult: Schlag im Takt (1 bis 4, so zählt auch „Go auf die Eins“), Tempo, Musik-Hinweis."""
         jetzt = time.monotonic() if jetzt is None else jetzt
@@ -840,6 +858,7 @@ class Show:
                     "update": self.update.status(),
                     "pult": self.pult.status(), "automatik": self.automatik_an,
                     "song": self.song.zustand(), "tempo": round(self._musik_bpm(), 1), "takt": self.takt_stand(),
+                    "ablauf": self.ablauf.kurz(),
                     "erkennung": self.song.erkennung_zustand(), "zwischenlicht": self.zwischenlicht.status(),
                     "mitschnitt": {"song": self.mitschnitt.song, "status": self.mitschnitt.status},
                     "midi": self.midi.kurz(), "follow_spot": self.follow_spot.zustand(),
