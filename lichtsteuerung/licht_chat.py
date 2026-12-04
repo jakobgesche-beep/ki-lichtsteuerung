@@ -28,7 +28,7 @@ from typing import Optional
 from .farben import FARBNAMEN
 from .ki import MODELL, Schluessel  # noqa: F401  (Schluessel: für ältere Importe)
 from .profile import BEWEGUNGEN, pruefe_profil
-from .pult import ANZAHL_EXECUTOREN, BEWEGUNGS_ARTEN, EFFEKT_ARTEN, pruefe_sequenz
+from .pult import ANZAHL_EXECUTOREN, BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, ebene_von, pruefe_sequenz
 
 MAX_ANFRAGEN = 5               # höchstens so viele Anfragen an Claude pro Nachricht (Korrekturen eingeschlossen)
 MAX_NACHRICHTEN = 40           # danach beginnt ein neues Gespräch (der Verlauf wird nie gekürzt oder geändert)
@@ -131,8 +131,25 @@ song_show_entwerfen). Der Mensch übernimmt oder verwirft ihn; was er gemacht ha
 bewegliche Gruppen. gobo nur Namen, die die Gruppe hat. strobo_hz nur für Gruppen mit Strobo und nie über der Grenze. \
 zeit_s ist die Überblendzeit in Sekunden.
 - Effekte: ohne tempo laufen sie im Tempo der Musik (meistens richtig). beats = Beats pro Runde (4 ist ein Takt, \
-8 oder 16 ist ruhig). Bewegungs-Effekte (kreis, acht, schwenk, nicken, publikum) nur für bewegliche Gruppen. \
-farbwechsel braucht eine Liste farben. dimmer_welle und dimmer_puls brauchen eine Helligkeit über 0 im selben Cue.
+8 oder 16 ist ruhig). Bewegungs-Effekte (kreis, acht, schwenk, nicken, publikum, ballyhoo, faecher, kreuzen) nur \
+für bewegliche Gruppen. farbwechsel braucht eine Liste farben. dimmer_welle und dimmer_puls brauchen eine Helligkeit \
+über 0 im selben Cue.
+- Bewegen wie an der grandMA: Jeder Kopf hat seinen eigenen Weg, nicht alle auf einen Punkt. Drei Dinge bestimmen \
+das Bild:
+  ebene = wo die Bewegung läuft: buehne (Lichtmuster auf dem Bühnenboden, zum Beispiel um die Band), publikum \
+(die Strahlen fliegen durch den Saal knapp über die Köpfe bis an die hintere Wand – das ist der Konzert-Look; das \
+Programm hält jeden Strahl samt Kegel automatisch über Kopfhöhe, niemand wird geblendet) oder raum (hoch in den Saal, \
+an die Decke). Ohne ebene: kreis, acht, schwenk, nicken auf der Bühne; publikum, ballyhoo, faecher, kreuzen über dem \
+Publikum.
+  faecher = 0 bis 1, wie weit die Köpfe über die Breite verteilt sind (0 alle auf eine Mitte, 1 ganz auseinander; \
+über dem Publikum ohne Angabe 0,7).
+  verteilung = 0 bis 1, zeitlicher Versatz zwischen den Köpfen (0 alle gleich, 0,5 bei zwei Köpfen gespiegelt, \
+1 jeder anders). Bei Wellen über viele Köpfe 0,3 bis 0,6.
+  Arten über dem Publikum: publikum (Strahlen schwenken über die Köpfe), ballyhoo (wild in großen Bögen durch den \
+Raum, für Höhepunkte), faecher (Strahlen gehen auf und zu), kreuzen (Schere: linke und rechte Köpfe kreuzen sich).
+- „durchs Publikum“, „über die Leute“, „in den Saal“, „schweifen“, „Strahlen“, „Konzert“, „Stadion“: ebene publikum. \
+„an die Decke“, „nach oben“, „Himmel“: ebene raum. Auf der Bühne bleiben nur, wenn es um die Bühne, die Band oder eine \
+Position geht. Strahlen in der Luft sieht man nur mit Nebel/Dunst – sag das kurz dazu, wenn es passt.
 - Ruhige Musik: ruhig und schön (wenige Farben, weiche Überblendungen, langsame Bewegung). Laute Musik, Refrain, \
 Solo, Höhepunkt: kräftig (schneller Puls, Bewegung, kurze weiße Akzente). Strobo nur, wenn es gewünscht ist oder \
 zu einem Höhepunkt passt, und nie über der Grenze.
@@ -140,8 +157,10 @@ zu einem Höhepunkt passt, und nie über der Grenze.
 und ersetzt = true. Eine Song-Show (Sequenz mit „Song“) änderst du mit song_show_entwerfen, nicht mit vorschlag_machen.
 - Nennt der Mensch einen Fader, setze fader auf diese Nummer. Sonst lass fader weg (der Mensch wählt beim Übernehmen).
 - Szenen für Fader (wie beim spontanen Fahren am grandMA, „Busking“): eine Sequenz mit EINEM Cue, helligkeit 1, kurzer Name (höchstens 14 Zeichen, zum Beispiel „Wirbel Bunt“), zeit_s 0 bis 0,5 bei kräftigen Szenen, 1 bis 3 bei ruhigen. Der Fader regelt dann die Helligkeit, die Taste startet sie.
-- „Wild“, „drehen“, „wirbeln“, „Party“: Bewegungs-Effekt kreis oder acht mit groesse 0,7 bis 1, beats 2 bis 4 und verteilung 0,5 bis 1 (dann laufen die Köpfe versetzt, das sieht nach mehr aus). Dazu farbwechsel mit 3 bis 6 kräftigen Farben und beats 1 bis 2, auf Wunsch dimmer_puls mit beats 1 und tiefe 0,6 bis 0,8, bei Spots gobo_drehung.
-- Mit zwei Köpfen: Fächer und Gegenbewegung wirken stark (verteilung 0,5 = Gegenbewegung bei zwei Geräten). Farb-PARs in einer Gegenfarbe zu den Spots, oder als Puls im Takt.
+- „Wild“, „drehen“, „wirbeln“, „Party“: ballyhoo über dem Publikum (oder kreis/acht auf der Bühne) mit groesse 0,7 bis 1, beats 2 bis 4 und verteilung 0,5 bis 1 (dann laufen die Köpfe versetzt, das sieht nach mehr aus). Dazu farbwechsel mit 3 bis 6 kräftigen Farben und beats 1 bis 2, auf Wunsch dimmer_puls mit beats 1 und tiefe 0,6 bis 0,8, bei Spots gobo_drehung.
+- Mit zwei Köpfen: kreuzen, faecher und Gegenbewegung wirken stark (verteilung 0,5 = Gegenbewegung bei zwei Geräten).
+- Refrain, Solo, Höhepunkt: Strahlen über dem Publikum (publikum mit beats 4 bis 8, kreuzen, ballyhoo mit beats 2 bis 4). \
+Ruhige Songs: langsam über dem Publikum (publikum, beats 16 bis 32, groesse 0,4 bis 0,6) oder ruhig auf der Bühne. Farb-PARs in einer Gegenfarbe zu den Spots, oder als Puls im Takt.
 - Ruhig, „Ballade“, „schön“: beats 16 bis 32, groesse 0,2 bis 0,4, ein bis zwei Farben, keine Gobo-Drehung.
 - Meldet die Prüfung Fehler, korrigiere den Vorschlag und rufe das Werkzeug noch einmal auf.
 - Fehlt dir eine wichtige Angabe, frag kurz nach. Antworte immer kurz, in einfachem Deutsch und in der du-Form. \
@@ -176,6 +195,10 @@ def werkzeuge() -> list:
         "tiefe": _feld("number", "nur Dimmer-Effekte: 0 bis 1, wie weit es dunkler wird"),
         "farben": {"type": "array", "items": {"type": "string"}, "description": "nur farbwechsel: Farbnamen oder #rrggbb"},
         "mitte": _feld("string", "benannte Position als Mittelpunkt der Bewegung"),
+        "ebene": {"type": "string", "enum": list(EBENEN),
+                  "description": "wo die Bewegung läuft: buehne (Boden), publikum (über die Köpfe durch den Saal), "
+                                 "raum (hoch, an die Decke)"},
+        "faecher": _feld("number", "0 bis 1, wie weit die Köpfe über die Breite verteilt sind (0 alle auf eine Mitte)"),
     }}
     cue = {"type": "object", "additionalProperties": False, "required": ["name", "zeit_s", "werte", "effekte"],
            "properties": {
@@ -293,7 +316,7 @@ def aus_vorschlag(eingabe: dict) -> dict:
             tempo = _zahl(e.get("tempo"))
             effekt = {"art": e.get("art"), "ziel": {"gruppe": e.get("gruppe")},
                       "tempo": "musik" if tempo is None else tempo}
-            for feld in ("groesse", "beats", "verteilung", "tiefe", "farben", "mitte"):
+            for feld in ("groesse", "beats", "verteilung", "tiefe", "farben", "mitte", "ebene", "faecher"):
                 if e.get(feld) is not None and e.get(feld) != "":
                     effekt[feld] = e[feld]
             effekte.append(effekt)
@@ -393,6 +416,17 @@ EFFEKT_WOERTER = {
     "wabern": "dimmer_welle", "puls": "dimmer_puls", "pulsieren": "dimmer_puls", "pulsiert": "dimmer_puls",
     "pulsierend": "dimmer_puls", "beat": "dimmer_puls", "takt": "dimmer_puls", "farbwechsel": "farbwechsel",
     "wechsel": "farbwechsel", "wechseln": "farbwechsel", "bunt": "farbwechsel", "regenbogen": "farbwechsel",
+    "schweifen": "publikum", "schweift": "publikum", "schweifend": "publikum", "sweep": "publikum",
+    "ballyhoo": "ballyhoo", "faecher": "faecher", "faechern": "faecher", "faechert": "faecher",
+    "kreuzen": "kreuzen", "kreuzt": "kreuzen", "kreuzend": "kreuzen", "schere": "kreuzen", "scheren": "kreuzen",
+}
+# Wo die Köpfe hinzeigen: über das Publikum (bis an die hintere Wand, immer über Kopfhöhe) oder hoch in den Raum
+EBENE_WOERTER = {
+    "publikum": "publikum", "saal": "publikum", "leute": "publikum", "koepfe": "publikum", "koepfen": "publikum",
+    "zuschauer": "publikum", "zuschauern": "publikum", "halle": "publikum", "aula": "publikum",
+    "schweifen": "publikum", "schweift": "publikum", "schweifend": "publikum", "strahlen": "publikum",
+    "konzert": "publikum", "stadion": "publikum",
+    "decke": "raum", "himmel": "raum", "oben": "raum", "hoch": "raum", "raum": "raum",
 }
 EFFEKT_STAEMME = (("kreis", "kreis"), ("schwenk", "schwenk"), ("pulsier", "dimmer_puls"), ("farbwechsel", "farbwechsel"))
 
@@ -447,6 +481,7 @@ TEMPO_SCHNELL = ("schnell", "wild", "hektisch", "zackig", "flott", "rasant")
 
 def _wortschatz() -> list:
     woerter = set(FARB_WOERTER) | set(EFFEKT_WOERTER) | set(STIL_WOERTER) | set(WIRBEL_WOERTER) | set(STROBO_WOERTER)
+    woerter |= set(EBENE_WOERTER)
     woerter |= set(ALLE_WOERTER) | set(TEMPO_LANGSAM) | set(TEMPO_SCHNELL)
     for synonyme, _ in GRUPPEN_WOERTER:
         woerter |= set(synonyme)
@@ -547,6 +582,13 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
         schnell = any(x.startswith(TEMPO_SCHNELL) for x in woerter)
         positionen = [p for p in w["positionen"] if _grundform(p) in teil]
         effekt_arten = list(dict.fromkeys(art for art in map(_effekt_art, woerter) if art))
+        ebenen = [EBENE_WOERTER[x] for x in woerter if x in EBENE_WOERTER]
+        ebene = "raum" if "raum" in ebenen else ebenen[0] if ebenen else None
+        if ebene and "publikum" in effekt_arten and len([a for a in effekt_arten if a in BEWEGUNGS_ARTEN]) > 1:
+            effekt_arten.remove("publikum")         # „Kreis über das Publikum“: Kreis, nur eben dort
+        if ebene and effekt_arten == ["publikum"] and (
+                any(x in WIRBEL_WOERTER for x in woerter) or (stil and stil.get("durcheinander"))):
+            effekt_arten = ["ballyhoo"]             # „Party durchs Publikum“: wild, nicht nur schwenken
         wirbel = any(x in WIRBEL_WOERTER for x in woerter) or bool(stil and stil.get("durcheinander"))
         if not farben and stil:
             farben = list(stil["farben"])
@@ -572,9 +614,11 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
             arten = list(effekt_arten)
             if info["beweglich"] and not any(a in BEWEGUNGS_ARTEN for a in arten):
                 if wirbel:
-                    arten.append("kreis")
+                    arten.append("ballyhoo" if ebene else "kreis")
                 elif stil and stil["bewegung"]:
                     arten.append(stil["bewegung"])
+                elif ebene:
+                    arten.append("publikum" if ebene == "publikum" else "schwenk")
             if not info["beweglich"] and stil and not arten:
                 arten.append({"puls": "dimmer_puls", "welle": "dimmer_welle", "wechsel": "farbwechsel"}[stil["pars"]])
             if wechsel and "farbwechsel" not in arten:
@@ -586,6 +630,9 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
                     mehr = {"groesse": 0.6 if wirbel else 0.5}
                     if positionen:
                         mehr["mitte"] = positionen[0]
+                    if ebene:
+                        mehr["ebene"] = ebene
+                        mehr["groesse"] = 0.8 if wirbel or schnell else 0.6
                     effekt_setzen(art, gruppe, (stil["beats"] if stil and not (langsam or schnell) else beats_bewegung),
                                   **mehr)
                     if wirbel:
@@ -599,7 +646,7 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
                     effekt_setzen(art, gruppe, 16 if langsam or (stil and stil["beats"] >= 16) else 8, tiefe=0.6)
                 else:
                     effekt_setzen(art, gruppe, 1 if art == "dimmer_puls" else 4)
-        verstanden += farben + effekt_arten + positionen + (["Helligkeit"] if hell is not None else []) \
+        verstanden += farben + effekt_arten + positionen + ([EBENEN[ebene]] if ebene else []) + (["Helligkeit"] if hell is not None else []) \
             + (["Strobo"] if strobo else []) + (["Wirbel"] if wirbel else []) + ([stil["name"]] if stil else [])
     if not verstanden:
         return None
@@ -631,8 +678,10 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
     erklaerung = ", ".join(beschreibung)
     if effekte:
         erklaerung += ". Effekte: " + ", ".join(
-            f"{'Wirbel (Kreis, jeder Kopf anders)' if e.get('verteilung') == 1.0 and e['art'] in BEWEGUNGS_ARTEN else EFFEKT_ARTEN[e['art']]}"
-            f" ({e['ziel']['gruppe']})" for e in effekte)
+            f"{'Wirbel (jeder Kopf anders)' if e.get('verteilung') == 1.0 and e['art'] in BEWEGUNGS_ARTEN else EFFEKT_ARTEN[e['art']]}"
+            f" ({e['ziel']['gruppe']}"
+            + (f", {EBENEN[ebene_von(e)].lower()}" if e["art"] in BEWEGUNGS_ARTEN and ebene_von(e) != "buehne"
+               and e["art"] != "publikum" else "") + ")" for e in effekte)
     erklaerung += "." + ("".join(" " + n for n in dict.fromkeys(notizen)) if notizen else "")
     return {"sequenz": {"name": name, "cues": [cue]}, "erklaerung": erklaerung, "fader": fader, "ersetzt": False}
 

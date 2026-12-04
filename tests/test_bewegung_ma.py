@@ -2,7 +2,9 @@
 Ballyhoo, Fächer auf/zu, Kreuzen – und die Sperrzone Publikum muss dabei nie eingreifen."""
 import pytest
 
+from lichtsteuerung import daten
 from lichtsteuerung.buehne import Buehne
+from lichtsteuerung.licht_chat import aus_vorschlag, einfach_verstehen, pruefen, werkzeuge
 from lichtsteuerung.pantilt import Montage, richtung
 from lichtsteuerung.patch import Patch
 from lichtsteuerung.pult import BEWEGUNGS_ARTEN, EBENEN, pruefe_effekt
@@ -129,3 +131,59 @@ def test_pruefung_der_neuen_felder():
     assert pruefe_effekt(gut, ["Spots"], []) == []
     assert pruefe_effekt({**gut, "ebene": "decke"}, ["Spots"], [])
     assert pruefe_effekt({**gut, "faecher": 2}, ["Spots"], [])
+
+
+# --- Chat --------------------------------------------------------------------------------------
+
+@pytest.fixture
+def chat_show(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    daten.einrichten(tmp_path / "d")
+    s = Show(daten.Pfade(tmp_path / "d", daten.PROJEKT / "catalog"))
+    s.automatik_an = False
+    return s
+
+
+def _bewegung(vorschlag):
+    effekte = vorschlag["sequenz"]["cues"][0]["effekte"]
+    return next(e for e in effekte if e["art"] in BEWEGUNGS_ARTEN)
+
+
+@pytest.mark.parametrize("satz, art, ebene", [
+    ("Spots blau, schweifen über das Publikum", "publikum", "publikum"),
+    ("Kreis über die Köpfe der Leute", "kreis", "publikum"),
+    ("Party durchs Publikum", "ballyhoo", "publikum"),
+    ("Spots weiß, Strahlen an die Decke", "schwenk", "raum"),
+    ("Spots rot kreuzen", "kreuzen", None),
+    ("Ballyhoo in grün", "ballyhoo", None),
+    ("Fächer im Saal", "faecher", "publikum"),
+])
+def test_chat_ohne_schluessel_versteht_publikum_und_raum(chat_show, satz, art, ebene):
+    vorschlag = einfach_verstehen(chat_show, satz)
+    effekt = _bewegung(vorschlag)
+    assert effekt["art"] == art and effekt.get("ebene") == ebene, effekt
+    assert pruefen(chat_show, vorschlag["sequenz"]) == []
+
+
+def test_chat_ohne_schluessel_buehne_bleibt_buehne(chat_show):
+    effekt = _bewegung(einfach_verstehen(chat_show, "Spots blau, langsamer Kreis"))
+    assert effekt["art"] == "kreis" and "ebene" not in effekt
+
+
+def test_claude_kann_ebene_und_faecher_schicken(chat_show):
+    schema = next(w for w in werkzeuge() if w["name"] == "vorschlag_machen")["input_schema"]
+    effekt_schema = schema["properties"]["cues"]["items"]["properties"]["effekte"]["items"]
+    assert effekt_schema["properties"]["ebene"]["enum"] == ["buehne", "publikum", "raum"]
+    assert "faecher" in effekt_schema["properties"]
+    assert {"ballyhoo", "faecher", "kreuzen"} <= set(effekt_schema["properties"]["art"]["enum"])
+    eingabe = {"name": "Über die Köpfe", "erklaerung": "Strahlen über das Publikum.", "fader": None, "ersetzt": False,
+               "cues": [{"name": "Strahlen", "zeit_s": 0.5, "folgen_s": None,
+                         "werte": [{"gruppe": "Spots", "geraet": None, "helligkeit": 1.0, "farbe": "blau",
+                                    "position": None, "gobo": None, "gobo_drehung": None, "strobo_hz": None}],
+                         "effekte": [{"art": "kreuzen", "gruppe": "Spots", "groesse": 0.8, "beats": 4.0,
+                                      "verteilung": None, "tempo": None, "tiefe": None, "farben": None, "mitte": None,
+                                      "ebene": "publikum", "faecher": 0.6}]}]}
+    sequenz = aus_vorschlag(eingabe)
+    effekt = sequenz["cues"][0]["effekte"][0]
+    assert effekt["ebene"] == "publikum" and effekt["faecher"] == 0.6
+    assert pruefen(chat_show, sequenz) == []
