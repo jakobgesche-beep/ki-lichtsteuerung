@@ -229,6 +229,29 @@ def test_flash_wird_beim_abbruch_losgelassen(show):
     assert not any(seit is not None for seit in show.pult.halten.values())   # Halten auch
 
 
+def test_flash_los_auch_wenn_die_verbindung_abgebrochen_wird(show, monkeypatch):
+    """Beim Abbruch (Server fährt runter, Test-Abbau) startet der Hilfs-Faden fürs Loslassen vielleicht nie –
+    so wackelte der Test oben auf Windows. Der Flash muss trotzdem los."""
+    import asyncio
+    from lichtsteuerung import aktionen
+    echt = asyncio.to_thread
+
+    async def spaet(funktion, *args):
+        if funktion is aktionen.loslassen:
+            await asyncio.sleep(5)                        # Hilfs-Faden kommt nicht rechtzeitig dran
+        return await echt(funktion, *args)
+
+    monkeypatch.setattr(asyncio, "to_thread", spaet)
+    token = _koppeln(show)
+    show.pult.zuweisen(5, "sequenz", "Wild")
+    client = TestClient(show.fernbedienung.app)
+    with client.websocket_connect("/pult/ws") as ws:
+        ws.send_json({"typ": "hallo", "token": token})
+        _bis(ws, lambda n: n.get("typ") == "fest")
+        assert _befehl(ws, 1, "taste", nr=5, taste="flash", an=True)["ok"]
+    assert show.pult.executor(5).flash_seit is None
+
+
 def test_chat_vorschlag_auf_fader_und_sofort_drueckbar(show):
     """Ohne Claude-Schlüssel antwortet der einfache Satz-Leser: Szene bauen, auf Fader legen, drücken."""
     token = _koppeln(show)

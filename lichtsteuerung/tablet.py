@@ -340,7 +340,13 @@ class Hub:
             pass                                         # Sendung hing schon beim Verbinden: das iPad versucht es neu
         finally:
             self.verbindungen.discard(verbindung)
-            await asyncio.to_thread(aktionen.loslassen, self.show, verbindung.sitzung)
+            try:
+                await asyncio.to_thread(aktionen.loslassen, self.show, verbindung.sitzung)
+            except asyncio.CancelledError:
+                # Abbruch (Server fährt runter): Der Hilfs-Faden startet dann vielleicht nie – Flash, Halten
+                # und Temp trotzdem loslassen, sonst bliebe ein Flash an. Doppelt loslassen schadet nicht.
+                aktionen.loslassen(self.show, verbindung.sitzung)
+                raise
             logging.info("iPad-Pult: „%s“ getrennt", geraet["name"])
 
     async def _schliessen(self, websocket, code: int) -> None:
