@@ -44,6 +44,7 @@ from .ki_show import KiDesign
 from .licht_chat import LichtChat
 from .regie import KiRegie
 from .midi import Midi
+from .musik_hinweis import MusikHinweis, schlag_im_takt
 from .zwischenlicht import Zwischenlicht
 from .tonwunsch import TonWunsch
 from .stromwache import Stromwache
@@ -150,6 +151,7 @@ class Show:
         self.follow_spot = FollowSpot(self)
         self.pult.extra.append(self.zwischenlicht.platz)
         self._messwerte = None
+        self.musik_hinweis = MusikHinweis()
         self.letzter_zustand = {}               # Eigenschaften je Gerät im letzten Bild
         self.chat_platz = Executor(-1)          # spielt den Vorschlag des Licht-Chats, nur für die Vorschau
         self.chat_platz.quelle = "Licht-Chat"
@@ -812,6 +814,16 @@ class Show:
             self.pult.sequenz_speichern(sequenz)
         return sequenz
 
+    def takt_stand(self, jetzt: Optional[float] = None) -> dict:
+        """Für die Anzeige am Pult: Schlag im Takt (1 bis 4, so zählt auch „Go auf die Eins“), Tempo, Musik-Hinweis."""
+        jetzt = time.monotonic() if jetzt is None else jetzt
+        werte = self.audio.aktuell(jetzt)
+        effekte = self.pult.effekte
+        return {"schlag": schlag_im_takt(effekte.musik_beats) if effekte is not None else 0,
+                "musik": werte is not None or bool(self.midi.clock_bpm()),
+                "bpm": round(self._musik_bpm(), 1),
+                "hinweis": self.musik_hinweis.hinweis(werte, self.audio.drop_zaehler, jetzt)}
+
     def live_daten(self) -> dict:
         """Das schickt der Server laufend an die 3D-Vorschau."""
         with self.sperre:
@@ -827,7 +839,7 @@ class Show:
                     "test_laeuft": self._test_laeuft(), "version": VERSION,
                     "update": self.update.status(),
                     "pult": self.pult.status(), "automatik": self.automatik_an,
-                    "song": self.song.zustand(), "tempo": round(self._musik_bpm(), 1),
+                    "song": self.song.zustand(), "tempo": round(self._musik_bpm(), 1), "takt": self.takt_stand(),
                     "erkennung": self.song.erkennung_zustand(), "zwischenlicht": self.zwischenlicht.status(),
                     "mitschnitt": {"song": self.mitschnitt.song, "status": self.mitschnitt.status},
                     "midi": self.midi.kurz(), "follow_spot": self.follow_spot.zustand(),

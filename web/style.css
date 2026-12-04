@@ -29,6 +29,7 @@ input[type=range] { accent-color: var(--blau); }
 .chip { padding: 3px 8px; border-radius: 3px; background: var(--titel); color: var(--leise); font-size: 12px; white-space: nowrap; }
 .chip.an { background: #1d4d2c; color: #b8f0c8; }
 .chip.warn { background: #5a1c18; color: #ffc1bb; }
+.chip.rot { background: var(--rot); color: #fff; }
 .nottasten { display: flex; gap: 4px; }
 .nottasten button { padding: 7px 10px; font-weight: 700; font-size: 12px; }
 .nottasten button.an { background: var(--blau); }
@@ -105,6 +106,17 @@ tr.rot td { background: #44201d; }
 .fahren-cues .tabelle-huelle { position: relative; max-height: max(120px, calc(36vh - 110px)); min-height: 120px; overflow: auto; }
 .go-block { display: grid; gap: 8px; padding: 8px; border-top: 1px solid var(--linie); }
 .go-info { display: grid; gap: 2px; min-height: 36px; }
+.takt-leiste { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+.takt-punkte { display: flex; align-items: center; gap: 6px; }
+.takt-punkte i { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--leise); }
+.takt-punkte i:first-child { width: 14px; height: 14px; }
+.takt-punkte i.an { background: var(--gruen); border-color: var(--gruen); }
+.takt-punkte i:first-child.an { background: var(--auswahl); border-color: var(--auswahl); }
+.takt-leiste.ohne-musik .takt-punkte { opacity: .35; }
+.takt-bpm { color: var(--leise); font-variant-numeric: tabular-nums; }
+.takt-hinweis { padding: 2px 8px; border-radius: 3px; background: var(--titel); font-weight: 600; }
+.takt-hinweis.gelb { background: var(--gelb); color: #000; }
+.takt-hinweis.rot { background: var(--rot); color: #fff; }
 .go-wartet { color: var(--auswahl); animation: blinken 0.5s steps(2) infinite; }
 .go-pause-text { color: var(--auswahl); font-weight: 700; }
 .go-tasten { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 6px; }

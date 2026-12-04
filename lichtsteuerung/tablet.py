@@ -83,6 +83,7 @@ def stand(show, mit_buehne: bool) -> dict:
     haupt = pult.executor(pult.haupt + 1)
     werte = show.audio.aktuell()
     frisch = show.audio.frisch() is not None
+    takt = show.takt_stand()
     song = show.song.zustand()
     tasten = {"look": pult.look if pult.tasten.index >= 0 else None, "farbe_1": pult.farbe_1, "farbe_2": pult.farbe_2,
               "halten": {a: s is not None for a, s in pult.halten.items()}, "tempo_quelle": pult.tempo_quelle,
@@ -103,6 +104,7 @@ def stand(show, mit_buehne: bool) -> dict:
                  "effekte": copy.deepcopy(pult.programmer.effekte),
                  "blind": pult.programmer.blind, "highlight": pult.highlight},
         "musik": {"bpm": _r(show._musik_bpm(), 1), "beats": show.audio.beat_zaehler, "eins": show.audio.eins_zaehler,
+                  "schlag": takt["schlag"], "hinweis": takt["hinweis"],
                   "ton": "ok" if frisch else ("gehalten" if werte is not None else ("aus" if show.audio.name == "aus" else "weg")),
                   "quelle": show.audio.name, "fehlt": show.tonwunsch.wartet_auf, "rede": bool(werte and werte.rede), "applaus": bool(werte and werte.applaus),
                   "drop": bool(werte and (werte.drop or werte.spannung >= 0.3)), "leise": bool(werte and werte.leise),

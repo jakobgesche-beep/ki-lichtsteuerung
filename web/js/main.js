@@ -83,6 +83,7 @@ abonnieren((live) => {
       : `<span class="chip ${live.dmx_ein ? "an" : ""}">DMX ${live.dmx_ein ? "an" : "aus"}</span>`}
     ${live.audio.wartet_auf ? `<span class="chip warn" title="Wird alle 3 s gesucht und geht von selbst auf">Ton: ${t(live.audio.wartet_auf)} fehlt</span>` : ""}
     <span class="chip">${bpm}</span>
+    ${live.takt?.hinweis ? `<span class="chip ${live.takt.hinweis.farbe}" title="Das hört die Musik-Erkennung gerade">${t(live.takt.hinweis.text)}</span>` : ""}
     <span class="chip">${live.automatik ? "Automatik" : "Automatik aus"}</span>
     <span class="chip ${live.pult.blind ? "warn" : ""}">${live.pult.blind ? "Blind" : "Programmer live"}</span>
     ${gesangChip(live.gesang)}`;

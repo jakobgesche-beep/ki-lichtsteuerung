@@ -13,6 +13,11 @@ export function liveSeite(wurzel) {
       <section class="fenster fahren-cues"><header><span id="cue-titel">Cue-Liste</span><span class="leise">Klick = Goto</span></header>
         <div class="inhalt tabelle-huelle"><table class="cueliste" id="cues"></table></div>
         <div class="go-block">
+          <div class="takt-leiste" id="takt" title="Takt der Musik. Der große Punkt ist die Eins: Darauf wartet „Go auf die Eins“.">
+            <span class="takt-punkte"><i></i><i></i><i></i><i></i></span>
+            <span class="takt-bpm" id="takt-bpm">–</span>
+            <span class="takt-hinweis" id="takt-hinweis" hidden></span>
+          </div>
           <div class="go-info" id="go-info"></div>
           <div class="go-tasten">
             <button id="go-zurueck" title="Go− (Pfeil links)">Go−</button>
@@ -137,8 +142,24 @@ export function liveSeite(wurzel) {
     feld("go-pause").classList.toggle("an", Boolean(e.pausiert));
   }
 
+  // Takt-Punkte, Tempo und Musik-Hinweis: Die Musik-Erkennung hilft, statt selbst zu fahren
+  function taktZeigen(takt) {
+    if (!takt) return;
+    feld("takt").classList.toggle("ohne-musik", !takt.musik);
+    feld("takt").querySelectorAll(".takt-punkte i").forEach((punkt, n) => punkt.classList.toggle("an", takt.schlag === n + 1));
+    const bpm = `${Math.round(takt.bpm)} BPM`;
+    if (feld("takt-bpm").textContent !== bpm) feld("takt-bpm").textContent = bpm;
+    const h = takt.hinweis, hinweis = feld("takt-hinweis");
+    if (hinweis.textContent !== (h?.text ?? "")) {
+      hinweis.textContent = h?.text ?? "";
+      hinweis.hidden = !h;
+      hinweis.className = `takt-hinweis ${h?.farbe ?? ""}`;
+    }
+  }
+
   function zeigen(live) {
     if (!live) return;
+    taktZeigen(live.takt);
     buehne?.setzeWerte(live.geraete);
     leiste.zeigen(live.pult);
     cuesZeigen(live.pult);
