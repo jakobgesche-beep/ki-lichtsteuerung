@@ -4,6 +4,7 @@ import { befehl, faderSenden, stand, abonnieren } from "./verbindung.js";
 import { el, t, tippen } from "./hilfe.js";
 import { fader } from "./fader.js";
 import { frage } from "./kontext.js";
+import { nachrichtSenden } from "./nachrichten.js";
 
 const NOT = [["blackout", "BLACKOUT", "rot"], ["warmweiss", "WARMWEISS", "gelb"], ["pause", "AUTO PAUSE", "blau"], ["strobo_aus", "STROBO AUS", "grau"]];
 
@@ -24,12 +25,13 @@ export function masterSpalte(wurzel, { chatOeffnen }) {
   })]));
   const tap = tippen(el("button.taste.tap", {}, el("b", {}, "TAP"), el("span.tap-bpm", {}, "–")), () => befehl("tap").catch(() => {}));
   const ki = tippen(el("button.taste.ki", {}, "KI-Chat"), () => chatOeffnen());
+  const ruf = tippen(el("button.taste.ruf", {}, el("b", {}, "📣"), el("span", {}, "Nachricht")), () => nachrichtSenden());
 
   wurzel.replaceChildren(el("div.master", {},
     ablauf, hauptName, el("div.master-go", {}, go, el("div.master-drei", {}, zurueck, pause, aus)),
     el("div.master-gm", {}, gmWert, gm.element),
     el("div.master-not", {}, ...Object.values(notKnoepfe)),
-    el("div.master-zwei", {}, tap, ki)));
+    el("div.master-zwei", {}, tap, ruf, ki)));
 
   return abonnieren((s, teile) => {
     if (teile.includes("master") || teile.includes("exec")) {

@@ -26,9 +26,10 @@ WINKEL_PRO_SCHRITT = 1.0  # XY-Feld: Grad pro Einheit (das iPad schickt schon sk
 class Sitzung:
     """Ein verbundenes iPad: was es gerade festhält, seine Befehlszeile."""
 
-    def __init__(self, show, name: str = "iPad"):
+    def __init__(self, show, name: str = "iPad", platz: str = "licht"):
         self.show = show
         self.name = name
+        self.platz = platz                # licht (iPad-Pult), ton, monitor, gesang, funk
         self.flashes: set = set()
         self.temps: set = set()           # gehaltene Temp-Tasten (Fader-Nummern)
         self.halten: set = set()
@@ -382,6 +383,14 @@ def akku(show, d, sitzung):
         show.ablauf.akku_gewechselt(str(d.get("mikro", "")))
 
 
+def nachricht(show, d, sitzung):
+    show.nachrichten.senden(sitzung.platz, str(d.get("an", "")), d.get("art"), d.get("text"), sitzung.name)
+
+
+def nachricht_gesehen(show, d, sitzung):
+    show.nachrichten.gesehen(int(_zahl(d, "nr", 0, 1e9)), sitzung.platz)
+
+
 def go_auf_eins_alle(show, d, sitzung):
     """Schalter für alle Fader: Jedes Go wartet auf die nächste Eins im Takt (zweites Go = sofort)."""
     with show.sperre:
@@ -539,6 +548,7 @@ AKTIONEN: dict = {
     "seite": seite, "seite_name": seite_name,
     "exec_farbe": exec_farbe, "exec_einstellungen": exec_einstellungen, "go_auf_eins_alle": go_auf_eins_alle,
     "ablauf_weiter": ablauf_weiter, "ablauf_zurueck": ablauf_zurueck, "akku": akku,
+    "nachricht": nachricht, "nachricht_gesehen": nachricht_gesehen,
     # Show
     "look": look, "farben": farben, "halten": halten, "tap": tap, "song": song, "automatik": automatik,
     "profil": profil, "regie": regie, "followspot": followspot, "dmx": dmx, "aufblitzen": aufblitzen,

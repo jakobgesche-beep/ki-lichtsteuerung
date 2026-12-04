@@ -3,6 +3,7 @@
 // Rechts: den Ablauf bauen (Punkte, Notiz pro Platz, Fader-Seite fürs Licht, Mikro-Plan).
 import { api, senden, t, meldung } from "./api.js";
 import { abonnieren } from "./verbindung.js";
+import { nachrichtenKasten } from "./nachrichten.js";
 
 const ZEIGEN = [["licht", "Licht"], ["ton", "Ton FOH"], ["monitor", "Monitor"], ["gesang", "Gesang"], ["funk", "Funk"]];
 
@@ -29,6 +30,7 @@ export function ablaufSeite(wurzel) {
           </div>
           <div id="naechster"></div>
         </div>
+        <div class="kasten"><h2>Nachricht an die Plätze</h2><div id="nachrichten"></div></div>
         <div class="kasten"><h2>Funkmikros</h2>
           <div id="mikros" class="leise">Noch kein Mikro-Plan. Rechts beim Punkt eintragen, zum Beispiel „Funk 1 = Max, Funk 2 = Lea“.</div>
         </div>
@@ -211,7 +213,11 @@ export function ablaufSeite(wurzel) {
   feld("zurueck").onclick = () => senden("/ablauf/schalten", { wohin: "zurueck" }).catch(() => {});
 
   api("/ablauf").then((neu) => { if (!beendet) annehmen(neu); }).catch(() => {});
-  const abmelden = abonnieren((live) => { if (live?.ablauf && stand) jetztZeigen(live.ablauf); });
+  const nachrichten = nachrichtenKasten(feld("nachrichten"));
+  const abmelden = abonnieren((live) => {
+    if (live?.ablauf && stand) jetztZeigen(live.ablauf);
+    nachrichten.zeigen(live?.nachrichten);
+  });
   return () => {
     beendet = true;
     abmelden();

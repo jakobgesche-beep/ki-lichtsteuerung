@@ -17,6 +17,7 @@ import { ipadSeite } from "./ipad.js";
 import { tastenLeiste } from "./tasten.js";
 import { befehlszeile } from "./befehl.js";
 import { abonnieren } from "./verbindung.js";
+import { nachrichtenBand } from "./nachrichten.js";
 import { t } from "./api.js";
 
 const views = [
@@ -95,6 +96,8 @@ abonnieren((live) => {
   const text = g && ["rot", "gelb"].includes(g.banner_art) ? g.banner : "";
   if (banner.textContent !== text) { banner.textContent = text; banner.hidden = !text; }
   banner.classList.toggle("gelb", g?.banner_art === "gelb");
+  // Kurznachricht von einem anderen Platz: blinkt groß, bis jemand OK drückt
+  nachrichtenBand(document.getElementById("nachricht-band"), live.nachrichten);
   // Akku / Deckel zu während DMX an ist (3.12.: Hub ohne Strom → Akku → Deckel zu → Mac schlief)
   const rechner = document.getElementById("rechner-banner"), warnung = live.rechner_warnung || "";
   if (rechner.textContent !== warnung) { rechner.textContent = warnung; rechner.hidden = !warnung; }

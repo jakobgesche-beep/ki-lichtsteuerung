@@ -672,6 +672,17 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
             show.ablauf.akku_gewechselt(str(auftrag.get("mikro", "")))
         return ablauf_lesen()
 
+    @app.post("/api/nachricht")
+    def nachricht_senden(auftrag: dict = Body(...)):
+        """Kurznachricht vom MacBook (Platz Licht): {"an": "ton" | … | "alle", "art": "achtung" | … oder "text": "…"}"""
+        show.nachrichten.senden("licht", str(auftrag.get("an", "")), auftrag.get("art"), auftrag.get("text"), "MacBook")
+        return show.nachrichten.stand()
+
+    @app.post("/api/nachricht/gesehen")
+    def nachricht_gesehen(auftrag: dict = Body(...)):
+        show.nachrichten.gesehen(int(auftrag.get("nr", 0)), "licht")
+        return show.nachrichten.stand()
+
     @app.post("/api/chat/programmer")
     def chat_programmer():
         """Den gezeigten Cue des Vorschlags in den Programmer: anpassen, dann Store und Fader-Taste."""

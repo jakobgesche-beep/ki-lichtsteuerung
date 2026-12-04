@@ -11,6 +11,7 @@ import { setupAnsicht, groesseAnwenden } from "./setup.js";
 import { chatLeiste } from "./chat.js";
 import { buehne2d } from "./buehne2d.js";
 import { gesangAnsicht, gesangAmpel } from "./gesang.js";
+import { nachrichtBand } from "./nachrichten.js";
 
 const ANSICHTEN = [["wing", "Wing", wingAnsicht], ["programmieren", "Programmieren", programmierenAnsicht],
   ["show", "Show", showAnsicht], ["buehne", "Bühne", buehneAnsicht], ["gesang", "Gesang", gesangAnsicht], ["setup", "Setup", setupAnsicht]];
@@ -144,6 +145,7 @@ function start() {
   const banner = el("div.banner", {}, "Keine Verbindung zum MacBook – das Licht läuft dort weiter. Verbinde neu …");
   const gesangBanner = el("div.gesang-banner", { hidden: true });
   const rechnerBanner = el("div.gesang-banner.rechner-banner", { hidden: true });
+  const nachrichtBandIpad = nachrichtBand();         // Kurznachricht von einem anderen Platz: blinkt bis OK
   const quer = el("div.quer-hinweis", {}, "Bitte das iPad quer halten.");
   const abgelehnt = abgelehntFenster();
   let aufraeumen = null;
@@ -157,13 +159,14 @@ function start() {
     aufraeumen = eintrag[2](inhalt);
   }
   const chatSteuerung = chatLeiste(chat);
-  document.body.replaceChildren(el("div.rahmen", {}, kopf.element, el("div.mitte", {}, inhalt, master), banner, gesangBanner, rechnerBanner),
+  document.body.replaceChildren(el("div.rahmen", {}, kopf.element, el("div.mitte", {}, inhalt, master), banner, gesangBanner, rechnerBanner, nachrichtBandIpad.element),
     chat, el("div.toasts", { id: "toasts" }), quer, abgelehnt);
   masterSpalte(master, { chatOeffnen: () => chatSteuerung.oeffnen() });
   wechseln(erinnern("ansicht", "wing"));
   abonnieren((s, teile) => {
     if (teile.includes("verbunden")) document.body.classList.toggle("getrennt", !s.verbunden);
     if (teile.includes("abgelehnt")) abgelehnt.hidden = !s.abgelehnt;
+    if (teile.includes("nachrichten") || teile.includes("fest")) nachrichtBandIpad.zeigen();
     if (teile.includes("meld")) for (const text of s.z.meld || []) meldung(text, "hinweis");
     if (teile.includes("show")) {
       const warnung = s.z.show?.rechner_warnung || "";

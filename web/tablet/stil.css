@@ -139,7 +139,19 @@ button { font: inherit; color: inherit; }
 .master-haupt span { font-size: 0.75em; color: var(--leise); } .master-haupt b { color: var(--auswahl); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .master-go { display: flex; flex-direction: column; gap: 5px; }
 .taste.go { background: linear-gradient(#2fbf55, #1f8a3f); border-color: #4fe07a; color: #fff; min-height: calc(72px * var(--masz)); font-size: 1.4em; }
-.master-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.master-zwei { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+.taste.ruf { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 4px 2px; font-size: 0.78em; }
+.nachricht-band { position: fixed; left: 8px; right: calc(208px * var(--masz)); top: calc(54px * var(--masz)); z-index: 46; display: flex; align-items: center;
+                  justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 10px; background: var(--auswahl); color: #000;
+                  font-size: 1.15em; box-shadow: 0 8px 30px #000; animation: gPochen 0.9s ease-in-out infinite; }
+.nachricht-band[hidden], body.getrennt .nachricht-band { display: none; }
+.nachricht-band small { font-size: 0.7em; opacity: .75; }
+.nachricht-band .taste { min-width: 90px; font-size: 1em; }
+.nachricht-blatt { display: grid; gap: 10px; }
+.nachricht-ziele { display: flex; flex-wrap: wrap; gap: 6px; }
+.nachricht-vorlagen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.nachricht-vorlagen .taste { min-height: 54px; }
+.nachricht-eigene { font-size: 0.8em; color: var(--leise); display: grid; gap: 2px; }
 .master-drei { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
 .master-drei .taste.gross { font-size: 0.95em; padding: 0 2px; }
 .pause-knopf.an { background: var(--gelb); color: #000; }

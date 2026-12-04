@@ -50,6 +50,7 @@ from .tonwunsch import TonWunsch
 from .stromwache import Stromwache
 from .pult import FADER_NULL, SEITEN, Executor, Pult
 from .ablauf import Ablauf
+from .nachrichten import Nachrichten
 from .profile import Profile, RUHE_PROFIL, strobo_grenzen
 from .pruefung import Pruefer, Vorgaben
 from .render import Eigenschaften, Renderer
@@ -128,6 +129,7 @@ class Show:
         self.proben = Proben(self.pfade.proben)
         self.song = SongSpieler(self)
         self.ablauf = Ablauf(self.pfade.sequenzen.parent / "ablauf.json", seiten=SEITEN)   # Reihenfolge des Abends
+        self.nachrichten = Nachrichten(beim_senden=self._nachricht_merken)                 # Kurznachrichten der Plätze
         self._beat = False                 # kam in diesem Bild ein Schlag? (für das Einrasten der Effekte)
         self._eins = False                 # ... und war es die Eins im Takt?
         self._letztes_tempo: Optional[float] = None
@@ -816,6 +818,10 @@ class Show:
             self.pult.sequenz_speichern(sequenz)
         return sequenz
 
+    def _nachricht_merken(self, nachricht: dict) -> None:
+        logging.info("Nachricht %s → %s: %s", nachricht["von"], nachricht["an"], nachricht["text"])
+        self.rueckblick.ereignis("nachricht", von=nachricht["von"], an=nachricht["an"], text=nachricht["text"])
+
     def ablauf_schalten(self, wohin, wer: str = "") -> Optional[dict]:
         """Show-Ablauf: "weiter", "zurueck" oder eine Punkt-Nummer (ab 0, -1 = vor dem Anfang).
         Steht beim Punkt eine Fader-Seite und ist „Licht folgt“ an, blättert das Licht dorthin. Muss unter der Sperre laufen."""
@@ -858,7 +864,7 @@ class Show:
                     "update": self.update.status(),
                     "pult": self.pult.status(), "automatik": self.automatik_an,
                     "song": self.song.zustand(), "tempo": round(self._musik_bpm(), 1), "takt": self.takt_stand(),
-                    "ablauf": self.ablauf.kurz(),
+                    "ablauf": self.ablauf.kurz(), "nachrichten": self.nachrichten.stand(),
                     "erkennung": self.song.erkennung_zustand(), "zwischenlicht": self.zwischenlicht.status(),
                     "mitschnitt": {"song": self.mitschnitt.song, "status": self.mitschnitt.status},
                     "midi": self.midi.kurz(), "follow_spot": self.follow_spot.zustand(),

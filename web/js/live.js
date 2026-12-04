@@ -4,6 +4,7 @@ import { api, senden, t } from "./api.js";
 import { Buehne3D } from "./buehne3d.js";
 import { abonnieren } from "./verbindung.js";
 import { executorLeiste } from "./executoren.js";
+import { nachrichtenKasten } from "./nachrichten.js";
 
 export function liveSeite(wurzel) {
   wurzel.innerHTML = `
@@ -30,6 +31,7 @@ export function liveSeite(wurzel) {
       <div class="fahren-rechts">
         <section class="fenster" id="ablauf-kasten" hidden><header>Ablauf <span class="leise" id="ablauf-nr"></span></header>
           <div class="inhalt" id="ablauf-inhalt"></div></section>
+        <section class="fenster"><header>Nachricht an die Plätze</header><div class="inhalt" id="nachrichten"></div></section>
         <section class="fenster"><header>Ton <span id="beat" class="beat"></span></header>
           <div class="inhalt">
             <label>Quelle <select id="quelle"></select></label>
@@ -57,6 +59,7 @@ export function liveSeite(wurzel) {
       <div class="inhalt"><div id="executoren"></div></div></section>`;
   const feld = (id) => wurzel.querySelector("#" + id);
   const leiste = executorLeiste(feld("executoren"));
+  const nachrichten = nachrichtenKasten(feld("nachrichten"));
   let buehne = null;
   let beendet = false;
   let letzterBeat = 0;
@@ -180,6 +183,7 @@ export function liveSeite(wurzel) {
     if (!live) return;
     taktZeigen(live.takt);
     ablaufZeigen(live.ablauf);
+    nachrichten.zeigen(live.nachrichten);
     const eins = feld("go-eins-alle"), allesEins = Boolean(live.pult.einstellungen?.go_auf_eins);
     if (eins.checked !== allesEins && document.activeElement !== eins) eins.checked = allesEins;
     buehne?.setzeWerte(live.geraete);

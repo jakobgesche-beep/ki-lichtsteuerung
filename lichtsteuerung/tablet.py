@@ -100,6 +100,7 @@ def stand(show, mit_buehne: bool) -> dict:
                    "oops": len(pult.oops)},
         "ov": dict(vars(show.overrides)),
         "ablauf": show.ablauf.kurz(),
+        "nachrichten": show.nachrichten.stand(),
         # Kopien: Der Programmer ändert seine Werte an Ort und Stelle. Ohne Kopie sähe der Vergleich mit dem
         # letzten Stand keinen Unterschied, und das iPad bekäme neue Werte erst beim vollen Stand (bis 5 s).
         "prog": {"auswahl": list(pult.auswahl), "werte": copy.deepcopy(pult.programmer.werte),

@@ -552,6 +552,16 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .kanal-pegel i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2fbf55, #e0a800 75%, #ff453a); transition: width 0.12s; }
 .check-fuss { display: flex; gap: 8px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--linie); flex-wrap: wrap; }
 /* Gesang-Programm (nur Anzeige) */
+/* Kurznachrichten zwischen den Plätzen */
+.nachricht-band { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 10px 0; padding: 10px 14px;
+                  border-radius: 6px; background: var(--auswahl); color: #000; font-size: 17px; animation: g-pochen 0.9s ease-in-out infinite; }
+.nachricht-band small { font-size: 12px; opacity: .75; }
+.nachricht-band button { font-size: 16px; padding: 8px 22px; }
+.nachricht-an, .nachricht-knoepfe { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.nachricht-knoepfe button { flex: 1 1 30%; }
+.nachricht-text input { flex: 1; min-width: 0; }
+.nachricht-liste { margin-top: 6px; display: grid; gap: 3px; font-size: 12px; }
+.nachricht-ok { color: #7fd69a; }
 .gesang-banner { margin: 6px 10px 0; padding: 12px 14px; border-radius: 6px; background: var(--rot); color: #fff;
                  font-size: 17px; font-weight: 800; letter-spacing: .3px; animation: g-pochen 1.2s ease-in-out infinite; }
 @keyframes g-pochen { 50% { filter: brightness(1.35); } }
