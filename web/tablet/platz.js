@@ -70,6 +70,7 @@ function start() {
   const naechster = el("section.platz-karte.naechster");
   const funk = el("section.platz-funk", { hidden: true });
   const akkus = el("section.platz-karte.platz-akkus", { hidden: true });
+  const funkLive = el("section.platz-karte.platz-x32", { hidden: true });               // Funkmikros am X32 (nur Funk)
   const gesang = el("section.platz-karte.platz-gesang", { hidden: true });             // nur am Gesang-Platz
   const liste = el("section.platz-karte.platz-liste");
   const wach = el("label.platz-wach", {}, el("input", { type: "checkbox" }), " Bildschirm bleibt an");
@@ -93,7 +94,7 @@ function start() {
 
   document.body.replaceChildren(el("div.platz-seite", {},
     el("header.platz-kopf", {}, punkt, titel, ruf),
-    band.element, hinweis, banner, jetzt, funk, gesang, naechster, akkus, liste, el("footer.platz-fuss", {}, wach)),
+    band.element, hinweis, banner, jetzt, funk, funkLive, gesang, naechster, akkus, liste, el("footer.platz-fuss", {}, wach)),
     el("div.toasts", { id: "toasts" }), abgelehnt);
 
   // Bildschirm an lassen (Wake Lock; geht in Safari ab iOS 16.4) – Standard: an
@@ -161,6 +162,34 @@ function start() {
     hinweis.className = `platz-hinweis ${h.farbe || ""}`;
   }
 
+  // Funkmikros am X32 (übers Netzwerk gelesen, nur Anzeige): an/stumm, Fader, Signal, wer es gerade hat
+  let sigFunk = "";
+  function funkLiveZeigen() {
+    const f = stand.z.x32_funk;
+    funkLive.hidden = meinPlatz() !== "funk" || !f?.eingerichtet;
+    if (funkLive.hidden) return;
+    const sig = JSON.stringify(f);
+    if (sig === sigFunk) return;
+    sigFunk = sig;
+    if (!f.verbunden) {
+      funkLive.replaceChildren(el("h3", {}, "Funkmikros am X32"), el("p.leise", {}, "Das X32 antwortet gerade nicht (Netzwerkkabel am X32, gleiches Netz?)."));
+      return;
+    }
+    if (!f.kanaele.length) {
+      funkLive.replaceChildren(el("h3", {}, "Funkmikros am X32"), el("p.leise", {}, "Am MacBook unter Setup → X32 die Funk-Kanäle ankreuzen."));
+      return;
+    }
+    funkLive.replaceChildren(el("h3", {}, "Funkmikros am X32"), ...f.kanaele.map((k) => {
+      const zustand = k.an === false ? ["stumm", "STUMM"] : k.offen ? ["offen", "OFFEN"] : ["zu", "Fader unten"];
+      return el(`div.funk-kanal.${zustand[0]}`, {},
+        el(`span.funk-signal${k.signal ? ".an" : ""}`, { title: k.signal ? "Signal kommt an" : "kein Signal" }),
+        el("div.funk-name", {}, el("b", {}, k.name), k.person ? el("span", {}, ` · ${k.person}`) : null,
+          k.danach && k.danach !== k.person ? el("small.leise", {}, `danach: ${k.danach}`) : null),
+        el("span.funk-zustand", {}, zustand[1]),
+        el("div.funk-pegel", {}, Array.from({ length: 10 }, (_, i) => el(`i${i < k.stufe ? ".an" : ""}`))));
+    }));
+  }
+
   const gesangTeil = gesangPlatz(gesang);
   function gesangZeigen() {
     gesang.hidden = meinPlatz() !== "gesang";
@@ -172,7 +201,7 @@ function start() {
       if (s.fest.platz === "licht") { location.replace("/pult/"); return; }      // ein Lichtpult-Schlüssel: dorthin
       titel.textContent = s.fest.platz_name || "Platz";
       document.title = s.fest.platz_name || "Show-Platz";
-      sigAblauf = "";
+      sigAblauf = sigFunk = "";
     }
     if (teile.includes("verbunden")) {
       document.body.classList.toggle("getrennt", !s.verbunden);
@@ -183,6 +212,7 @@ function start() {
     if (teile.includes("nachrichten") || teile.includes("fest")) band.zeigen();
     if (teile.includes("hinweis")) hinweisZeigen();
     if (["gesang", "gesang_effekte", "ablauf_voll", "fest"].some((x) => teile.includes(x))) gesangZeigen();
+    if (teile.includes("x32_funk") || teile.includes("fest")) funkLiveZeigen();
   });
   setInterval(ablaufZeigen, 30000);                     // „seit … min“ weiterzählen
   document.body.classList.add("getrennt");

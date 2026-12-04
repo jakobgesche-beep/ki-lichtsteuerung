@@ -100,6 +100,7 @@ def test_ohne_ip_startet_nichts(tmp_path):
     daten.einrichten(tmp_path / "d")
     show = Show(daten.Pfade(tmp_path / "d", daten.PROJEKT / "catalog"))
     assert show.x32.ip == "" and show.x32.kurz() == {"eingerichtet": False, "verbunden": False, "rednerpult": False}
+    assert tablet.x32_funk(show) == {"eingerichtet": False}
 
 
 # --- Mitlesen ---------------------------------------------------------------------------------
@@ -182,4 +183,43 @@ def test_setup_seite_speichert_und_startet(show, pult):
     assert client.post("/api/x32", json={"rollen": {"funk": [5], "band": [5]}}).status_code == 400
     gefunden = client.post("/api/x32/suchen").json()["gefunden"]
     assert any(g["name"] == "X32-Attrappe" for g in gefunden)
+    assert pult.aenderungen == []
+
+
+def test_funk_platz_sieht_mikros_mit_personen_aus_dem_ablauf(show, pult):
+    show.x32.einstellen("127.0.0.1", {"funk": [5, 6], "rednerpult": [17]})
+    show.x32.starten()
+    assert _warten(lambda: show.x32.kanal(6)["name"] == "Funk 2" and show.x32.kanal(5)["pegel_db"] is not None)
+    show.ablauf.weiter()                                              # Begrüßung
+    f = tablet.x32_funk(show)
+    assert f["eingerichtet"] and f["verbunden"] and f["anzahl"] == 2
+    eins, zwei = f["kanaele"]
+    assert eins["name"] == "Funk 1" and eins["offen"] and eins["signal"] and eins["person"] == "Frau K."
+    assert eins["danach"] == "Max" and 7 <= eins["stufe"] <= 9                        # „funk 1“ = „Funk 1“
+    assert zwei["an"] is False and zwei["person"] == "" and zwei["danach"] == "Lea" and zwei["stufe"] == 0
+
+
+def _koppeln(show, rolle, name):
+    show.fernbedienung.kopplung.fenster_oeffnen(rolle)
+    pin = show.fernbedienung.kopplung.fenster()["pin"]
+    return TestClient(show.fernbedienung.app).post("/pult/koppeln", json={"pin": pin, "name": name}).json()["token"]
+
+
+def test_nur_der_funk_platz_bekommt_die_x32_mikros(show, pult):
+    show.x32.einstellen("127.0.0.1", {"funk": [5]})
+    show.x32.starten()
+    assert _warten(lambda: show.x32.verbunden)
+    funk, ton = _koppeln(show, "funk", "Funk-Handy"), _koppeln(show, "ton", "Ton-Handy")
+    client = TestClient(show.fernbedienung.app)
+    with client.websocket_connect("/pult/ws") as ws_funk, client.websocket_connect("/pult/ws") as ws_ton:
+        ws_funk.send_json({"typ": "hallo", "token": funk})
+        ws_ton.send_json({"typ": "hallo", "token": ton})
+        voll = _bis(ws_funk, lambda n: n.get("typ") == "zustand" and n.get("voll"))
+        assert voll["x32_funk"]["kanaele"][0]["name"] == "Funk 1"
+        voll_ton = _bis(ws_ton, lambda n: n.get("typ") == "zustand" and n.get("voll"))
+        assert "x32_funk" not in voll_ton
+        pult.kanal(5, an=0)                                           # Funk 1 am X32 stumm geschaltet
+        neu = _bis(ws_funk, lambda n: n.get("typ") == "zustand" and "x32_funk" in n
+                   and n["x32_funk"]["kanaele"][0]["an"] is False)
+        assert neu["x32_funk"]["kanaele"][0]["offen"] is False
     assert pult.aenderungen == []

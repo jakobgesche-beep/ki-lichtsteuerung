@@ -76,3 +76,20 @@ body.getrennt .platz-seite button { opacity: 0.4; pointer-events: none; }
   body.platz .nachricht-vorlagen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .platz-titel { font-size: 1.3em; }
 }
+
+/* Funkmikros am X32 (Funk-Platz) */
+.funk-kanal { display: grid; grid-template-columns: 14px 1fr auto; grid-template-rows: auto auto; gap: 4px 8px; align-items: center;
+  padding: 6px 0; border-top: 1px solid var(--linie); }
+.funk-kanal:first-of-type { border-top: 0; }
+.funk-signal { width: 12px; height: 12px; border-radius: 50%; background: #333; }
+.funk-signal.an { background: var(--gruen); }
+.funk-name { min-width: 0; overflow-wrap: anywhere; }
+.funk-name small { display: block; }
+.funk-zustand { font-size: 0.75em; font-weight: 800; padding: 3px 7px; border-radius: 5px; background: var(--kachel); color: var(--leise); }
+.funk-kanal.offen .funk-zustand { background: #1d4d2b; color: #8ff0a4; }
+.funk-kanal.stumm .funk-zustand { background: #5a1410; color: #ffb3ab; }
+.funk-pegel { grid-column: 2 / 4; display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; }
+.funk-pegel i { height: 6px; border-radius: 1px; background: #26282c; }
+.funk-pegel i.an { background: var(--gruen); }
+.funk-pegel i.an:nth-child(n+8) { background: var(--gelb); }
+.funk-pegel i.an:nth-child(10) { background: var(--rot); }

@@ -49,7 +49,7 @@ MAX_CHAT = 30             # so viele Chat-Zeilen gehen ans iPad
 # Was die anderen Plätze (Ton, Monitor, Gesang, Funk) bekommen: kein Licht, sondern den ganzen Ablauf, die
 # Nachrichten und den Musik-Hinweis („Ansage“, „Applaus“). Der Gesang-Platz sieht dazu das Gesang-Programm.
 PLATZ_TEILE = ("ablauf_voll", "nachrichten", "hinweis", "netz")
-PLATZ_EXTRA = {"gesang": ("gesang", "gesang_effekte")}
+PLATZ_EXTRA = {"gesang": ("gesang", "gesang_effekte"), "funk": ("x32_funk",)}
 
 
 def _r(wert, stellen=3):
@@ -170,10 +170,33 @@ def _entwurf(entwurf: Optional[dict]) -> Optional[dict]:
                       "effekte": [e.get("art") for e in c.get("effekte", [])]} for c in sequenz.get("cues", [])]}
 
 
+def _gleich(name: str) -> str:
+    return "".join(z for z in str(name or "").lower() if z.isalnum())
+
+
+def x32_funk(show) -> dict:
+    """Für den Funk-Platz: die Funk-Kanäle am X32 (an/stumm, Fader, Signal) mit der Person aus dem Ablauf.
+    Der Pegel kommt in 11 Stufen (−60 bis 0 dB), damit nicht bei jedem Zucken eine Nachricht ans Handy geht."""
+    x = show.x32
+    if not x.ip:
+        return {"eingerichtet": False}
+    jetzt = show.ablauf.jetzt() or {}
+    naechster = show.ablauf.naechster() or {}
+    def person(punkt, name):
+        return next((p for m, p in (punkt.get("mikros") or {}).items() if _gleich(m) == _gleich(name)), "")
+    kanaele = []
+    for k in x.rolle("funk"):
+        stufe = 0 if k["pegel_db"] is None else max(0, min(10, round((k["pegel_db"] + 60) / 6)))
+        kanaele.append({"nummer": k["nummer"], "name": k["name"], "an": k["an"], "offen": k["offen"], "db": k["db"],
+                        "signal": k["signal"], "stufe": stufe, "person": person(jetzt, k["name"]),
+                        "danach": person(naechster, k["name"])})
+    return {"eingerichtet": True, "verbunden": x.verbunden, "anzahl": len(x.rollen["funk"]), "kanaele": kanaele}
+
+
 def platz_teil(teil: dict, platz: str) -> dict:
     """Der Teil des Stands, den ein Gerät an diesem Platz bekommt (das Lichtpult bekommt alles)."""
     if platz == "licht":
-        return {k: v for k, v in teil.items() if k not in ("ablauf_voll", "hinweis", "gesang_effekte")}
+        return {k: v for k, v in teil.items() if k not in ("ablauf_voll", "hinweis", "gesang_effekte", "x32_funk")}
     return {k: teil[k] for k in PLATZ_TEILE + PLATZ_EXTRA.get(platz, ()) if k in teil}
 
 
@@ -442,6 +465,8 @@ class Hub:
             plaetze = {v.sitzung.platz for v in list(self.verbindungen)}
             if plaetze - {"licht"}:
                 teil["ablauf_voll"] = self.show.ablauf.zustand()
+            if "funk" in plaetze:
+                teil["x32_funk"] = x32_funk(self.show)
             if "gesang" in plaetze:
                 self.show.gesang.effekte_gewuenscht = time.monotonic()      # Gesang-Schalter holen lassen
                 teil["gesang_effekte"] = self.show.gesang.effekte_stand()
