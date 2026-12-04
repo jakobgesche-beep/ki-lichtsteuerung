@@ -1,15 +1,14 @@
 """Der Zugang zu Claude für die ganze Lichtsteuerung: Schlüssel, Modelle und Kosten an einer Stelle.
 
-Drei Teile fragen Claude:
+Zwei Teile fragen Claude:
     Licht-Chat       programmiert Looks, Fader, Profile und Song-Shows (großes Modell, in der Probe)
     KI-Lichtdesign   baut aus einer Probe-Aufnahme die Show für einen Song (großes Modell, vor dem Auftritt)
-    KI-Regie         sagt live alle paar Sekunden, was gerade los ist und welcher Look passt (schnelles Modell)
 
 Grundregeln aus CLAUDE.md:
     Offline zuerst   Ohne Schlüssel oder ohne Internet läuft alles ohne Claude weiter.
     Kein Key im Code Der Schlüssel liegt nur in lokal.json im Datenordner (oder in ANTHROPIC_API_KEY).
                      Die Oberfläche sieht nur den Anfang.
-    Kosten im Blick  Jede Antwort wird mitgezählt. Die Live-Regie hat zusätzlich ein Limit pro Sitzung.
+    Kosten im Blick  Jede Antwort wird mitgezählt.
 
 Claude bekommt nie den Ton selbst, nur Zahlen und Namen.
 """
@@ -23,14 +22,13 @@ from typing import Optional
 from . import daten
 
 MODELL = "claude-opus-5-5"            # Chat und Lichtdesign: gründlich
-MODELL_SCHNELL = "claude-haiku-5-5"   # Live-Regie: antwortet in 1 bis 2 Sekunden
 # Dollar pro Million Tokens (Eingabe, Ausgabe, Cache lesen, Cache schreiben). Nur für die Kosten-Anzeige.
 PREISE = {
     "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0),
     "claude-sonnet-5-5": (2.0, 10.0, 0.20, 2.5),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
 }
-BEREICHE = ("chat", "design", "regie")
+BEREICHE = ("chat", "design")
 
 
 class Schluessel:
@@ -89,8 +87,6 @@ class KiKonto:
     """Schlüssel, Modelle und Kosten. Einstellungen stehen in lokal.json (bleibt auf diesem Rechner):
 
         "modell"            Modell für Chat und Lichtdesign (Standard claude-opus-5-5)
-        "regie_modell"      Modell für die Live-Regie (Standard claude-haiku-5-5)
-        "regie_limit_cent"  so viel darf die Live-Regie pro Sitzung kosten (Standard 100 Cent)
     """
 
     def __init__(self, pfad_lokal):
@@ -105,15 +101,6 @@ class KiKonto:
 
     def modell(self) -> str:
         return str(self.einstellung("modell", MODELL))
-
-    def modell_schnell(self) -> str:
-        return str(self.einstellung("regie_modell", MODELL_SCHNELL))
-
-    def regie_limit_cent(self) -> float:
-        try:
-            return float(self.einstellung("regie_limit_cent", 100.0))
-        except (TypeError, ValueError):
-            return 100.0
 
     def bereit(self) -> bool:
         return bool(self.schluessel.lesen())

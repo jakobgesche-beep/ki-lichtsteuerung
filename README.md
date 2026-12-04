@@ -59,13 +59,13 @@ Beim ersten Mal dauert es ein paar Minuten, danach geht der Browser von selbst a
   - **Oops** nimmt den letzten Schritt zurück. **Clear**: erst Auswahl, dann Programmer leeren. **Highlight** und **Blind** wie gewohnt.
 - **Seiten mit Namen:** Doppelklick auf „Seite 2“ (iPad: lange drücken) und zum Beispiel „Band“ eintippen. Mac, iPad und MIDI zeigen dieselbe Seite; am iPad lässt sich „Eigene“ Seite einstellen (iPad als Flügel neben dem Mac).
 - **Fader:** 10 pro Seite, 4 Seiten. Ein Balken unter dem Cue zeigt, wie weit die Überblendung ist. Fader hoch startet die Sequenz, ganz runter schaltet sie aus. Go+, Go−, Flash (solange gedrückt), Aus. Fader-Arten: Sequenz, **Gruppen-Master** (Helligkeit einer Gruppe) und **Tempo** (alle Effekte langsamer oder schneller, Learn = im Takt tippen). Rechts der **Grand Master**.
-- **Automatik-Fader** (ab 3.0, Fader „Auto“ neben den Seiten): Die Musik-Automatik ist ein eigener Fader und startet bei 0. Je höher, desto mehr Musik-Licht liegt unter allem anderen (Strobo nur ganz oben). Die KI-Regie arbeitet nur, wenn er über 0 steht. Der Schalter „Musik-Automatik“ fährt nur diesen Fader.
+- **Automatik-Fader** (ab 3.0, Fader „Auto“ neben den Seiten): Die Musik-Automatik ist ein eigener Fader und startet bei 0. Je höher, desto mehr Musik-Licht liegt unter allem anderen (Strobo nur ganz oben). Der Schalter „Musik-Automatik“ fährt nur diesen Fader.
 - **Go auf die Eins** (ab 3.0): GO etwas zu früh gedrückt → der Cue startet genau auf der nächsten Eins im Takt (höchstens einen Takt später, zweites GO = sofort). Pro Fader (Rechtsklick), pro Cue (♩ in der Cue-Liste) oder ab 3.1 für alle Fader (Schalter im GO-Block unter Live, iPad: Setup). Bei Ansage, Applaus, Stille oder wenn die Band aufgehört hat, wartet nichts.
 - **Befehlszeile** (unten, immer da), deutsch oder englisch: `Group 2 At Full` · `Farbe Rot` · `Store Exec 5` · `Assign Sequence Intro At Exec 3` · `Exec 3 At 50` · `Go Exec 3` · `Off Exec 3` · `Delete Exec 3` · `Label Exec 3 Intro` · `Update` · `Page 2` · `Grandmaster At 80` · `Oops`.
 
-### Claude: Licht-Chat, Lichtdesign und KI-Regie
+### Claude: Licht-Chat und Lichtdesign
 
-Claude ist an drei Stellen dabei. Alle brauchen den Schlüssel aus der [Claude Console](https://console.anthropic.com) (API Keys), einmal unten im Licht-Chat eingetragen. Er liegt nur auf diesem Rechner (`lokal.json` im Datenordner) und kommt nie in eine Sicherung. In der Claude Console ein **Ausgabenlimit** setzen. Claude bekommt nie den Ton, nur Zahlen und Lichtdaten.
+Claude ist an zwei Stellen dabei. Beide brauchen den Schlüssel aus der [Claude Console](https://console.anthropic.com) (API Keys), einmal unten im Licht-Chat eingetragen. Er liegt nur auf diesem Rechner (`lokal.json` im Datenordner) und kommt nie in eine Sicherung. In der Claude Console ein **Ausgabenlimit** setzen. Claude bekommt nie den Ton, nur Zahlen und Lichtdaten.
 
 **1. Licht-Chat (im Pult, rechts): programmieren mit Sätzen.** Zum Beispiel:
 
@@ -78,15 +78,6 @@ Claude ist an drei Stellen dabei. Alle brauchen den Schlüssel aus der [Claude C
 Jeder Vorschlag läuft erst nur in der **Vorschau** (Bühne zeigt „Vorschau Licht-Chat“), nichts geht live. Gespeichert, auf den Fader gelegt oder geladen wird erst mit **Übernehmen**, **Oops** nimmt es zurück. Oder wie am Pult weiterbauen: **„In den Programmer“** holt die Szene in den Programmer (live, außer Blind) und wählt ihre Geräte; mit den Drehreglern anpassen, dann **Store** und Fader-Taste. Ohne Schlüssel oder Internet versteht der Chat einfache Sätze selbst (Gruppen, Farben, Effekte, Stile, Tippfehler). Kosten: ein paar Cent pro Nachricht (`claude-opus-5-5`).
 
 **2. Lichtdesign mit Claude (Probe, bei jedem Song „Lichtdesign mit Claude“).** Das Programm misst die Aufnahme Takt für Takt (Lautstärke, Bass, wie viel los ist, welcher frühere Takt genauso klingt, große Schläge, deine D-Marken). Claude erkennt daraus die Songteile – bekannte Songs auch mit seinem Wissen über den Song – und entwirft für jeden Teil einen Look: ruhige Teile ruhig, Refrain, Solo und Höhepunkt kräftig, Akzente auf den großen Schlägen. Titel und Wünsche kannst du dazuschreiben. Die Zeiten kommen immer aus den gemessenen Takten. **„Mit Aufnahme ansehen“** spielt die Aufnahme ab, das Licht läuft nur in der 3D-Ansicht; erst **Übernehmen** ersetzt die Show. Dauert etwa 30 Sekunden, kostet etwa 10 Cent. Live läuft die fertige Show ohne Internet.
-
-**3. KI-Regie (Show-Seite, Knopf „KI-Regie“ über der Bühne).** Läuft kein Song mit Song-Start, hört Claude über die Messwerte mit und sagt alle paar Sekunden, was los ist (Strophe, Refrain, Solo, Ansage, Applaus …) und welcher Look passt. Die Engine wechselt im Takt. Unter der Bühne steht, was Claude gerade hört. Grenzen:
-
-- Claude bleibt im Profil (Farben aus der Palette, ohne Bewegung kein bewegter Look). Strobo, Sperrzone und Override-Tasten bleiben, wie sie sind.
-- Ist die Musik kräftig, wird das Licht nie schwächer, als die Automatik es fahren würde. Höchstens eine Stufe kräftiger als die Automatik. Die eigene Rede-Erkennung überstimmt Claude nie; ruhiger machen (Ansage, Applaus) darf er, wenn es nicht gerade kräftig ist.
-- Kein Internet, keine Antwort, Limit erreicht: Die Automatik macht allein weiter. Eine Entscheidung gilt höchstens 20 Sekunden.
-- Kosten: mit dem schnellen Modell (`claude-haiku-5-5`, denkt kurz nach, antwortet in 2 bis 6 Sekunden) etwa 35 Cent pro Stunde Musik; Limit 1 € pro Sitzung. In `lokal.json` ändern `"regie_modell"` das Modell (zum Beispiel `claude-sonnet-5-5`, etwa 3 € pro Stunde) und `"regie_limit_cent"` das Limit.
-
-Getestet (Kunst-Konzert aus Song, Applaus, Ansage, Schlagzeug-Solo, Ballade, Song, echtes Claude): Applaus, Ansage, Ballade und die lauten Teile hat Haiku erkannt. Am Anfang der Ansage hielt er sie einmal für ein Solo; die Grenzen oben sorgen dafür, dass so etwas nicht schadet. Mit echter Band und echtem Publikum ist die Regie noch nicht ausprobiert.
 
 ### Probe und Song-Start
 
@@ -164,7 +155,7 @@ Automatik (Engine) → Fader und Song → Programmer → Gruppen-Master → Halt
 | `pult.py` | Programmer, Effekte, Sequenzen, Fader (Seiten, Arten, Flash, Oops) |
 | `befehle.py` | die Befehlszeile |
 | `licht_chat.py` | Licht-Chat (Claude und einfache Sätze ohne Internet) |
-| `ki.py`, `ki_show.py`, `regie.py` | Claude: Schlüssel und Kosten, Lichtdesign aus der Probe, KI-Regie live |
+| `ki.py`, `ki_show.py` | Claude: Schlüssel und Kosten, Lichtdesign aus der Probe |
 | `probe.py`, `songspieler.py` | Probe, Teile richtigstellen, Song-Start |
 | `sicherung.py`, `konzertcheck.py`, `wachhalten.py` | Show sichern und laden, Konzert-Check, kein Ruhezustand |
 | `szenen.py`, `profile.py`, `overrides.py`, `vorschau.py` | Werte auflösen, Profile, feste Tasten, Entwürfe |

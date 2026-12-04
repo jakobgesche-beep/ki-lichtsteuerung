@@ -5,7 +5,6 @@ import { el, t, tippen, halten, FARBWERTE, FARBNAMEN } from "./hilfe.js";
 export function showAnsicht(wurzel) {
   const fest = () => stand.fest || {};
   const profile = el("div.pool");
-  const regie = tippen(el("button.taste"), () => befehl("regie", { an: !stand.z.show?.regie }).catch(() => {}));
   const musik = el("div.show-musik");
   const looks = el("div.look-raster.gross");
   const farben1 = el("div.farb-reihe"), farben2 = el("div.farb-reihe");
@@ -34,8 +33,6 @@ export function showAnsicht(wurzel) {
   function zeigen() {
     const s = stand.z.show || {}, m = stand.z.musik || {};
     for (const k of profile.children) k.classList.toggle("gewaehlt", k.dataset.profil === s.profil);
-    regie.textContent = s.regie ? "KI-Regie: an" : "KI-Regie: aus";
-    regie.classList.toggle("an", Boolean(s.regie));
     for (const k of looks.children) k.classList.toggle("an", k.dataset.look === s.look);
     for (const k of farben1.children) k.classList.toggle("an", k.dataset.farbe === s.farbe_1);
     for (const k of farben2.children) k.classList.toggle("an", k.dataset.farbe === s.farbe_2);
@@ -55,7 +52,7 @@ export function showAnsicht(wurzel) {
   }
 
   wurzel.replaceChildren(el("div.showseite", {},
-    el("section.fenster", {}, el("header", {}, "Musik"), musik, el("header", {}, "Profil"), profile, el("div.zeile", {}, regie)),
+    el("section.fenster", {}, el("header", {}, "Musik"), musik, el("header", {}, "Profil"), profile),
     el("section.fenster", {}, el("header", {}, "Looks (liegen über der Automatik)"), looks, el("header", {}, "Farbe 1"), farben1, el("header", {}, "Farbe 2"), farben2),
     el("section.fenster", {}, el("header", {}, "Halten (solange gedrückt)"), haltenFeld, el("header", {}, "Song"), songJetzt, songs)));
   bauen();

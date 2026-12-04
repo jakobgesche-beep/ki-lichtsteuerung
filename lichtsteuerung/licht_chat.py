@@ -111,7 +111,7 @@ oder holt eine Szene „In den Programmer“, passt sie dort am Pult an und spei
 - vorschlag_machen: ein Look oder Ablauf als Sequenz mit Cues, auf Wunsch für einen Fader.
 - sequenz_lesen: eine vorhandene Sequenz lesen, bevor du sie änderst.
 - fader_belegen: eine vorhandene Sequenz auf einen Fader legen oder einen Fader frei machen.
-- profil_vorschlagen: ein Veranstaltungsprofil (Grenzen für die Automatik und die KI-Regie am Abend).
+- profil_vorschlagen: ein Veranstaltungsprofil (Grenzen für die Automatik am Abend).
 - song_show_entwerfen: die komplette Lichtshow für einen Song aus seiner Probe-Aufnahme. Das macht ein eigener \
 Lichtdesign-Schritt, der die Aufnahme Takt für Takt kennt. Gib ihm die Wünsche des Menschen mit (auch Änderungen an \
 einer vorhandenen Song-Show, zum Beispiel „im Refrain mehr Rot, im Solo Strobo“).
@@ -239,7 +239,7 @@ def werkzeuge() -> list:
                   "hazer": _feld("boolean", "Nebel erlaubt"),
                   "grundlicht": {"type": "array", "items": grundlicht,
                                  "description": "das ruhige Licht für leise Stellen, Reden und als sicherer Rückfall"},
-                  "hinweise_ki": _feld("string", "Wünsche für die KI-Regie am Abend in einem Satz, zum Beispiel "
+                  "hinweise_ki": _feld("string", "Wünsche für das KI-Lichtdesign der Songs in einem Satz, zum Beispiel "
                                                  "„bei Soli richtig knallen, sonst ruhig“"),
               }}
     return [
@@ -260,7 +260,7 @@ def werkzeuge() -> list:
                         "Gilt erst, wenn der Mensch Übernehmen drückt."},
         {"name": "profil_vorschlagen", "strict": True, "input_schema": profil,
          "description": "Legt ein Veranstaltungsprofil als Vorschlag an. Es legt die Grenzen fest, in denen "
-                        "Automatik und KI-Regie am Abend arbeiten. Gespeichert (und auf Wunsch geladen) wird es erst "
+                        "die Automatik am Abend arbeitet. Gespeichert (und auf Wunsch geladen) wird es erst "
                         "mit Übernehmen."},
         {"name": "song_show_entwerfen", "strict": True,
          "input_schema": {"type": "object", "additionalProperties": False, "required": ["probe"],

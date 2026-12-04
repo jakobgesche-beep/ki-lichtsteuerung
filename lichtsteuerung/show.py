@@ -42,7 +42,6 @@ from .generalprobe import Generalprobe
 from .ki import KiKonto
 from .ki_show import KiDesign
 from .licht_chat import LichtChat
-from .regie import KiRegie
 from .midi import Midi
 from .musik_hinweis import MusikHinweis, schlag_im_takt
 from .zwischenlicht import Zwischenlicht
@@ -142,9 +141,8 @@ class Show:
         self.vorlauf_ms: Optional[int] = None    # None: automatisch je nach Tonquelle (siehe vorlauf_fuer)
         self.vorschau = Vorschau(self)
         self.vorschau_geraete = None
-        self.ki = KiKonto(self.pfade.lokal)     # Claude: Schlüssel, Modelle, Kosten (Chat, Lichtdesign, Regie)
+        self.ki = KiKonto(self.pfade.lokal)     # Claude: Schlüssel, Modelle, Kosten (Chat, Lichtdesign)
         self.ki_design = KiDesign(self)
-        self.regie = KiRegie(self)
         self.chat = LichtChat(self)
         self.zwischenlicht = Zwischenlicht(self)
         self.generalprobe = Generalprobe(self)
@@ -465,7 +463,6 @@ class Show:
             self._messwerte = messwerte
             self._beat = bool(messwerte is not None and messwerte.beat) if clock_beat is None else clock_beat
             self._eins = bool(messwerte is not None and messwerte.eins) if clock_beat is None else False
-            self.regie.messen(messwerte, jetzt)            # KI-Regie sammelt nur (pro Sekunde zusammengefasst)
             return self.engine.bewerte(messwerte, self.profil, jetzt, self.overrides.pause)
         except Exception:
             # Sicherer Rückfall: Auch ein Fehler in den Regeln führt zum Grundlicht.
@@ -595,7 +592,7 @@ class Show:
 
     def _sitzung_speichern(self) -> None:
         daten.schreibe_json(self.pfade.sitzung, {"profil": self.profil["name"], "automatik": self.automatik_an,
-                                                 "audio": self.audio_auftrag, "ki_regie": self.regie.an,
+                                                 "audio": self.audio_auftrag,
                                                  "vorlauf_ms": self.vorlauf_ms,
                                                  "ton_bezug": dict(self.audio.bezuege)})
 
@@ -744,9 +741,6 @@ class Show:
         self.audio.bezuege = {str(k): float(v) for k, v in bezuege.items() if isinstance(v, (int, float))} \
             if isinstance(bezuege, dict) else {}
         self.audio.bezug_gelernt = self._sitzung_speichern
-        # KI-Regie: gemerkt wie gewählt; beim ersten Mal an, wenn ein Claude-Schlüssel da ist
-        self.regie.an = bool(sitzung.get("ki_regie", self.ki.bereit()))
-        self.regie.meldung = "wartet auf Musik" if self.regie.an else "aus"
         palette = self.profil.get("palette") or ["rot", "blau"]
         self.pult.farbe_1, self.pult.farbe_2 = palette[0], palette[1 % len(palette)]
 
@@ -888,7 +882,6 @@ class Show:
                     "chat_vorschau": ({"geraete": self.chat_vorschau_geraete, "cue": self.chat.entwurf["cue"]}
                                       if self.chat_vorschau_geraete is not None and self.chat.entwurf else None),
                     "chat_denkt": self.chat.denkt, "start_meldungen": daten.START_MELDUNGEN,
-                    "ki_regie": self.regie.status(),
                     "strobo_erlaubt": self.profil["strobo"] != "aus",
                     "hazer_erlaubt": self.profil["hazer"],
                     "audio": {"quelle": self.audio.name, "fehler": self.audio.fehler, **self.audio_stand(),
@@ -907,7 +900,6 @@ class Show:
             return                                    # läuft schon (nie zwei Show-Threads)
         self.rueckblick.ereignis("programm", version=VERSION)
         self.midi.starten()
-        self.regie.starten()
         if self.x32.ip:
             self.x32.starten()
         self._stopp.clear()
@@ -933,7 +925,7 @@ class Show:
             self._stopp.set()
             schritte = [("Bild-Takt", lambda: self._thread is not None and self._thread.join(timeout=1.0)),
                         ("DMX aus (Blackout)", self.ausgabe.ausschalten),
-                        ("Ton-Wunsch", self.tonwunsch.stoppen), ("Stromwache", self.stromwache.stoppen), ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("KI-Regie", self.regie.stoppen), ("X32", self.x32.stoppen),
+                        ("Ton-Wunsch", self.tonwunsch.stoppen), ("Stromwache", self.stromwache.stoppen), ("Ton", self.audio.stoppen), ("MIDI", self.midi.stoppen), ("X32", self.x32.stoppen),
                         ("Fernbedienung", self.fernbedienung.ausschalten)]
             for name, schritt in schritte:
                 try:

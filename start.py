@@ -81,8 +81,7 @@ def selbsttest(adresse: str) -> None:
     from lichtsteuerung.licht_chat import MAX_UNIONEN, unionen, werkzeuge
     assert len(werkzeuge()) == 5 and unionen(werkzeuge()) <= MAX_UNIONEN   # sonst lehnt Claude jede Anfrage ab
     from lichtsteuerung.ki_show import SCHEMA
-    from lichtsteuerung.regie import schema
-    assert unionen(SCHEMA) == 0 and unionen(schema(["rot", "blau"])) == 0     # Lichtdesign und KI-Regie laden
+    assert unionen(SCHEMA) == 0                                              # KI-Lichtdesign laden
     # Die Musik-Analyse mit dem Takt-Folger muss in der gebauten App laufen: 12 s Takt rein, Beats und Tempo raus.
     from lichtsteuerung.audio.analyse import Analyse, beat_erkennung
     from lichtsteuerung.audio.quellen import BLOCK, erzeuge_takt
@@ -155,7 +154,7 @@ def main() -> None:
         from lichtsteuerung import logdrossel
         logdrossel.einrichten(pfade.wurzel / "logbuch.txt")      # höchstens 3 × 5 MB, keine Flut gleicher Meldungen
         for laut in ("httpx", "httpcore", "anthropic"):
-            logging.getLogger(laut).setLevel(logging.WARNING)   # sonst eine Zeile pro Claude-Anfrage (KI-Regie)
+            logging.getLogger(laut).setLevel(logging.WARNING)   # sonst eine Zeile pro Claude-Anfrage
     show = Show()
     if not args.selbsttest:
         # Bei jedem Start eine kleine Sicherung der Show (die letzten 10 bleiben, ohne Aufnahmen)

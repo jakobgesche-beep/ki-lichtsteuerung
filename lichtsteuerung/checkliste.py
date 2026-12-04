@@ -158,7 +158,7 @@ ohne Internet; das MacBook kann immer alles.</p>
 {_schritt("Fader und Tasten am iPad, Not-Tasten (Blackout, Warmweiß) einmal drücken und wieder lösen.")}
 {_schritt("KI-Chat (nur mit Internet): eine Szene bauen, auf einen Fader legen, drücken.")}
 {_schritt("Rede am Rednerpult: Licht geht auf ruhiges Grundlicht.")}
-{_schritt("Internet da? Ja / Nein (ohne Internet: kein KI-Chat und keine KI-Regie, alles andere geht).")}
+{_schritt("Internet da? Ja / Nein (ohne Internet: kein KI-Chat mit Claude, alles andere geht).")}
 {_schritt("Konzert-Check: keine roten Punkte.")}
 </ol>
 

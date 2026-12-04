@@ -485,11 +485,6 @@ def profil(show, d, sitzung):
     show.profil_laden(str(d.get("name", "")))
 
 
-def regie(show, d, sitzung):
-    show.regie.einschalten(bool(d.get("an")))
-    show._sitzung_speichern()
-
-
 def followspot(show, d, sitzung):
     with show.sperre:
         if d.get("aus"):
@@ -573,7 +568,7 @@ AKTIONEN: dict = {
     "gesang_schalten": gesang_schalten, "gesang_mix": gesang_mix, "gesang_szene": gesang_szene,
     # Show
     "look": look, "farben": farben, "halten": halten, "tap": tap, "song": song, "automatik": automatik,
-    "profil": profil, "regie": regie, "followspot": followspot, "dmx": dmx, "aufblitzen": aufblitzen,
+    "profil": profil, "followspot": followspot, "dmx": dmx, "aufblitzen": aufblitzen,
     # Chat
     "chat": chat, "chat_vorschau": chat_vorschau, "chat_uebernehmen": chat_uebernehmen, "chat_programmer": chat_programmer,
     "chat_verwerfen": chat_verwerfen, "chat_neu": chat_neu,

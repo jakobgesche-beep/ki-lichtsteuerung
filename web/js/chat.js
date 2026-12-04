@@ -79,7 +79,7 @@ export function lichtChat(huelle, { nachUebernehmen } = {}) {
       kasten.innerHTML = `${kopf}<p class="leise">${t(entwurf.erklaerung)}</p>
         <div class="entwurf-profil">Farben: ${p.palette.map(t).join(", ")} · Bewegung: ${t(p.bewegung)} ·
           Beat: ${Math.round(p.beat_reaktion * 100)} % · Strobo: ${strobo} · höchstens ${Math.round(p.max_helligkeit * 100)} % hell
-          ${p.hinweise_ki ? `<br>Für die KI-Regie: ${t(p.hinweise_ki)}` : ""}</div>
+          ${p.hinweise_ki ? `<br>Für das KI-Lichtdesign: ${t(p.hinweise_ki)}` : ""}</div>
         <p class="leise">Die Vorschau zeigt das Grundlicht.${entwurf.vorhanden ? " Ein Profil mit diesem Namen gibt es schon: Übernehmen ersetzt es." : ""}</p>
         <div class="zeile"><button class="haupt" id="entwurf-laden">Speichern und laden</button>
           <button id="entwurf-ok">Nur speichern</button> <button id="entwurf-weg">Verwerfen</button></div>`;
