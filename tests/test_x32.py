@@ -183,6 +183,7 @@ def test_setup_seite_speichert_und_startet(show, pult):
     assert client.post("/api/x32", json={"rollen": {"funk": [5], "band": [5]}}).status_code == 400
     gefunden = client.post("/api/x32/suchen").json()["gefunden"]
     assert any(g["name"] == "X32-Attrappe" for g in gefunden)
+    assert show.live_daten()["x32"]["verbunden"]
     assert pult.aenderungen == []
 
 
@@ -223,3 +224,16 @@ def test_nur_der_funk_platz_bekommt_die_x32_mikros(show, pult):
                    and n["x32_funk"]["kanaele"][0]["an"] is False)
         assert neu["x32_funk"]["kanaele"][0]["offen"] is False
     assert pult.aenderungen == []
+
+
+def test_rednerpult_offen_ist_nur_ein_hinweis_fuers_licht(show, pult):
+    show.x32.einstellen("127.0.0.1", {"rednerpult": [17]})
+    show.x32.starten()
+    assert _warten(lambda: show.x32.verbunden)
+    assert (show.takt_stand()["hinweis"] or {}).get("art") != "rednerpult"
+    vorher = show.pult.status()
+    pult.kanal(17, fader=0.75)
+    assert _warten(lambda: (show.takt_stand()["hinweis"] or {}).get("text") == "Rednerpult offen")
+    assert show.live_daten()["x32"]["rednerpult"] is True
+    assert show._hinweis_mit_x32({"art": "drop", "text": "Drop!"})["art"] == "drop"          # Drop ist wichtiger
+    assert show.pult.status() == vorher                                                      # Licht schaltet nichts

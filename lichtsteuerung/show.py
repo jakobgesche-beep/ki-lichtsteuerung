@@ -848,7 +848,16 @@ class Show:
         return {"schlag": schlag_im_takt(effekte.musik_beats) if effekte is not None else 0,
                 "musik": werte is not None or bool(self.midi.clock_bpm()),
                 "bpm": round(self._musik_bpm(), 1),
-                "hinweis": self.musik_hinweis.hinweis(werte, self.audio.drop_zaehler, jetzt)}
+                "hinweis": self._hinweis_mit_x32(self.musik_hinweis.hinweis(werte, self.audio.drop_zaehler, jetzt))}
+
+    def _hinweis_mit_x32(self, hinweis: Optional[dict]) -> Optional[dict]:
+        """Rednerpult-Mikro am X32 offen (übers Netzwerk gelesen): ein Hinweis fürs Licht, nichts schaltet von selbst.
+        Drop, Stopp und „Drop kommt“ sind wichtiger; „Ansage“ aus dem Ton wird dadurch genauer."""
+        if hinweis is not None and hinweis.get("art") in ("drop", "stopp", "drop_kommt"):
+            return hinweis
+        if self.x32.ip and self.x32.rednerpult_offen():
+            return {"art": "rednerpult", "text": "Rednerpult offen", "farbe": "gelb"}
+        return hinweis
 
     def live_daten(self) -> dict:
         """Das schickt der Server laufend an die 3D-Vorschau."""
@@ -867,7 +876,7 @@ class Show:
                     "pult": self.pult.status(), "automatik": self.automatik_an,
                     "song": self.song.zustand(), "tempo": round(self._musik_bpm(), 1), "takt": self.takt_stand(),
                     "ablauf": self.ablauf.kurz(), "nachrichten": self.nachrichten.stand(),
-                    "plaetze": self.fernbedienung.hub.plaetze(),
+                    "plaetze": self.fernbedienung.hub.plaetze(), "x32": self.x32.kurz(),
                     "erkennung": self.song.erkennung_zustand(), "zwischenlicht": self.zwischenlicht.status(),
                     "mitschnitt": {"song": self.mitschnitt.song, "status": self.mitschnitt.status},
                     "midi": self.midi.kurz(), "follow_spot": self.follow_spot.zustand(),
