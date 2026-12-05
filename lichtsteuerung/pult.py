@@ -413,6 +413,8 @@ class Pult:
                 self.pools.speichern("view", nr, {"fenster": fenster}, name)
         self.programmer.pool = self.pools.nach_nr("phaser")
         self.matricks: dict = {}       # MAtricks im Programmer (wie die MAtricks-Leiste am Pult)
+        self.einzeln_auto = False      # Next/Prev hat das Interleave selbst gesetzt (All nimmt es wieder weg)
+        self.align: Optional[str] = None   # Align am Encoder: <, >, ><, <> (None = aus)
         self.auswahl = []              # gewählte Geräte, wie die gelbe Auswahl bei grandMA
         self.executoren = [Executor(n, STANDARD_MISCHUNG) for n in range(1, ANZAHL_EXECUTOREN + 1)]
         self.song_platz = Executor(SONG_NUMMER)
@@ -1263,7 +1265,7 @@ class Pult:
         preset = self.presets[nummer]
         erster = next(iter(preset["werte"].values()))
         self.merke_programmer()
-        for geraet_id in self.auswahl:
+        for geraet_id in self.ziel_geraete():
             self.programmer.setzen([geraet_id], copy.deepcopy(preset["werte"].get(geraet_id, erster)))
 
     def preset_loeschen(self, nummer: int) -> None:
@@ -1358,12 +1360,54 @@ class Pult:
 
     def matricks_weiter(self, schritt: int = 1) -> dict:
         """MAtricks Next/Prev: die nächste Interleave-Spalte (ohne Interleave: das nächste Gerät der Auswahl)."""
+        if not self.auswahl:
+            raise ValueError("Zuerst Geräte oder eine Gruppe wählen.")
         if not self.matricks.get("interleave") and len(self.auswahl) > 1:
             self.matricks_setzen({"interleave": len(self.auswahl), "teil": 1 if schritt > 0 else len(self.auswahl)})
+            self.einzeln_auto = True
             return self.matricks
         self.merke_programmer()
         self.matricks = mx.weiter(self.matricks, schritt)
         return self.matricks
+
+    def auswahl_alle(self) -> dict:
+        """All: wieder die ganze Auswahl (nach Next/Prev oder Interleave-Teil)."""
+        neu = {k: v for k, v in self.matricks.items() if k != "teil" and not (k == "interleave" and self.einzeln_auto)}
+        self.einzeln_auto = False
+        if neu != self.matricks:
+            self.merke_programmer()
+            self.matricks = neu
+        return self.matricks
+
+    def ziel(self, nur=None) -> list:
+        """Die gewählten Geräte, die gerade dran sind (MAtricks: Interleave-Teil, Next/Prev), mit ihrer Stelle
+        0 bis 1 im Fächer: [(Geräte-id, Stelle), …] in Auswahl-Reihenfolge. `nur`: nur diese Geräte zählen
+        (zum Beispiel für Pan nur die Moving Heads – der Fächer läuft dann über sie)."""
+        auswahl = [g for g in self.auswahl if nur is None or g in nur]
+        stellen = mx.stellen(len(auswahl), self.matricks)
+        return [(g, s) for g, s in zip(auswahl, stellen) if s is not None]
+
+    def ziel_geraete(self) -> list:
+        return [g for g, _ in self.ziel()]
+
+    def align_setzen(self, art: Optional[str]) -> Optional[str]:
+        if art not in (None, *mx.ALIGN):
+            raise ValueError("Align gibt es als <, >, >< oder <>.")
+        self.align = art
+        return art
+
+    def faecher_setzen(self, werte: dict, nur=None) -> int:
+        """Werte auf die Geräte, die dran sind. Eine Liste ist ein Fächer („At 0 Thru 100“): jedes Gerät bekommt
+        seinen Wert nach seiner Stelle. Gibt zurück, wie viele Geräte etwas bekamen."""
+        ziel = self.ziel(nur)
+        if not ziel:
+            raise ValueError("Zuerst Geräte oder eine Gruppe wählen." if not self.auswahl
+                             else "Gerade ist kein passendes Gerät dran (Next/Prev, MAtricks).")
+        self.merke_programmer()
+        for geraet_id, stelle in ziel:
+            eintrag = {k: (mx.faecher(v, stelle) if isinstance(v, list) else v) for k, v in werte.items()}
+            self.programmer.setzen([geraet_id], {k: (round(v, 4) if isinstance(v, float) else v) for k, v in eintrag.items()})
+        return len(ziel)
 
     def effekt_aendern(self, nummer: int, felder: dict, jetzt: Optional[float] = None) -> dict:
         """Encoder am laufenden Effekt im Programmer: Size, Speed, Phase, Width, Wings, Richtung …"""
@@ -1504,7 +1548,15 @@ class Pult:
         self.merke_programmer(zusammen=zusammen)
         self.programmer.leeren()
         self.auswahl = []
+        self._einzeln_beenden()
+        self.matricks.pop("teil", None)
         return True
+
+    def _einzeln_beenden(self) -> None:
+        """Next/Prev ohne eigenes Interleave ist vorbei (neue Auswahl, Clear): das selbst gesetzte Interleave weg."""
+        if self.einzeln_auto:
+            self.matricks = {k: v for k, v in self.matricks.items() if k not in ("interleave", "teil")}
+        self.einzeln_auto = False
 
     def cue_in_programmer(self, cue: dict) -> list:
         """Einen Cue (zum Beispiel einen Vorschlag aus dem KI-Chat) in den Programmer holen und seine Geräte wählen:
@@ -1524,6 +1576,7 @@ class Pult:
         """art: setzen (nur diese), dazu, umschalten (an/aus) oder weg."""
         bekannt = [g["id"] for g in self.show.patch.geraete]
         geraete = [g for g in geraete if g in bekannt]
+        self._einzeln_beenden()
         if art == "setzen":
             self.auswahl = list(dict.fromkeys(geraete))
         elif art == "dazu":
@@ -1887,6 +1940,7 @@ class Pult:
             "presets": [{"nummer": i, "name": p["name"], "art": p["art"]} for i, p in enumerate(self.presets)],
             "effekt_tempo": round(self.effekte.faktor, 2) if self.effekte else 1.0,
             "speed": self.speed_info(), "matricks": dict(self.matricks), "matricks_kurz": mx.kurz(self.matricks),
+            "ziel": self.ziel_geraete(), "align": self.align,
             "tasten": {"look": self.look if self.tasten.index >= 0 else None, "farbe_1": self.farbe_1,
                        "farbe_2": self.farbe_2, "halten": {a: s is not None for a, s in self.halten.items()},
                        "tempo_quelle": self.tempo_quelle,

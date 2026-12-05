@@ -134,7 +134,7 @@ export function drehreglerLeiste(element, { holen, annehmen, attribute = FEATURE
     zeigen() {
       const { pult, info } = holen();
       if (!pult || !info) return;
-      const erster = info.geraete.find((g) => g.id === pult.auswahl[0]);
+      const erster = info.geraete.find((g) => g.id === (pult.ziel?.[0] ?? pult.auswahl[0]));   // Next/Prev: das Gerät, das dran ist
       const eintrag = erster ? pult.programmer.werte[erster.id] : null;
       for (const [attribut, , , anzeige] of REGLER) {
         const knopf = element.querySelector(`[data-knopf="${attribut}"]`);

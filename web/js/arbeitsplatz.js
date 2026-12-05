@@ -37,6 +37,12 @@ export function arbeitsplatzSeite(wurzel) {
       <div class="ap-encoder">
         <div class="ap-features">${FEATURES.map(([id, text]) => `<button data-feature="${id}" class="feat-${id}">${text}</button>`).join("")}</div>
         <div class="ap-knoepfe"></div>
+        <div class="ap-schritt">
+          <button data-schritt="-1" title="Prev: das vorige Gerät der Auswahl allein (Werte nur für dieses)">◀ Prev</button>
+          <button data-schritt="alle" title="All: wieder die ganze Auswahl">All</button>
+          <button data-schritt="1" title="Next: das nächste Gerät der Auswahl allein">Next ▶</button>
+          <button data-align title="Align: Encoder verteilen die Drehung über die Auswahl (Fächer). Antippen schaltet weiter.">Align</button>
+        </div>
         <div class="ap-auswahl leise"></div>
       </div>
     </div>
@@ -311,12 +317,25 @@ export function arbeitsplatzSeite(wurzel) {
   }
   featureSetzen("dimmer");
 
+  const ALIGN = [null, "<", ">", "><", "<>"];
+  const ALIGN_TEXT = { "<": "Align <", ">": "Align >", "><": "Align ><", "<>": "Align <>" };
   function auswahlZeigen() {
     const geraete = ctx.gewaehlt();
-    const text = geraete.length ? `${geraete.length} gewählt: ${geraete.slice(0, 6).map((g) => g.nummer).join(", ")}${geraete.length > 6 ? " …" : ""}`
-      + (ctx.pult?.matricks_kurz ? ` · MAtricks ${ctx.pult.matricks_kurz}` : "") : "Nichts gewählt";
+    const dran = new Set(ctx.pult?.ziel ?? []);
+    const teil = geraete.length && dran.size < geraete.length;
+    const nummern = (liste) => `${liste.slice(0, 6).map((g) => g.nummer).join(", ")}${liste.length > 6 ? " …" : ""}`;
+    const text = !geraete.length ? "Nichts gewählt"
+      : teil ? `${dran.size} von ${geraete.length} dran: ${nummern(geraete.filter((g) => dran.has(g.id)))}`
+      : `${geraete.length} gewählt: ${nummern(geraete)}`;
+    const ganz = text + (ctx.pult?.matricks_kurz ? ` · MAtricks ${ctx.pult.matricks_kurz}` : "");
     const ziel = $(".ap-auswahl");
-    if (ziel.textContent !== text) ziel.textContent = text;
+    if (ziel.textContent !== ganz) ziel.textContent = ganz;
+    ziel.classList.toggle("teil", Boolean(teil));
+    $('[data-schritt="alle"]').classList.toggle("an", Boolean(teil));
+    const align = ctx.pult?.align ?? null;
+    const knopf = $("[data-align]");
+    knopf.textContent = ALIGN_TEXT[align] ?? "Align";
+    knopf.classList.toggle("an", Boolean(align));
   }
 
   // --- Klicks ----------------------------------------------------------------------------------------
@@ -328,6 +347,13 @@ export function arbeitsplatzSeite(wurzel) {
     try {
       if (d.tastePult) return await taste(d.tastePult);
       if (d.feature) return featureSetzen(d.feature);
+      if (d.schritt) {
+        return await ctx.aktion("matricks", d.schritt === "alle" ? { alle: true } : { weiter: Number(d.schritt) });
+      }
+      if (d.align !== undefined) {
+        const jetzt = ALIGN.indexOf(ctx.pult?.align ?? null);
+        return await ctx.aktion("align", { art: ALIGN[(jetzt + 1) % ALIGN.length] });
+      }
       if (d.fensterPlus !== undefined) return feld.auswahlZeigen();
       if (d.hilfe !== undefined) return hilfeZeigen($(".ap-hilfe").hidden);
       if (d.hilfeZu !== undefined) return hilfeZeigen(false);

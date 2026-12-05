@@ -111,6 +111,7 @@ body.mit-pult .quellen { display: none; }
 .fx .sheet input[type=checkbox] { width: auto; }
 .fx .sheet td.cue-aktionen button { padding: 1px 5px; margin-left: 2px; }
 .fx .sheet tr.gewaehlt td:nth-child(2) { color: var(--d-auswahl); box-shadow: inset 3px 0 0 var(--d-auswahl); }
+.fx .sheet tr.gewaehlt.ruht td:nth-child(2) { color: #8a7a3a; box-shadow: inset 3px 0 0 #5a4f22; }   /* gewählt, aber gerade nicht dran (Next/Prev) */
 .fx .sheet td.prog, .fx .sheet .zelle.prog { color: var(--d-programmer); }
 .fx .sheet small.quelle { display: block; font-size: 10px; line-height: 1.25; color: var(--d-leise); max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .fx .sheet small.q-prog { color: var(--d-programmer); }
@@ -344,6 +345,11 @@ body.mit-pult .quellen { display: none; }
 .ap-knoepfe { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow: hidden; }
 .ap-knoepfe .knopf { min-width: 104px; background: var(--d-feld); border-color: var(--d-linie); }
 .ap-auswahl { flex: none; max-width: 300px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; }
+.ap-auswahl.teil { color: var(--d-auswahl); }
+.ap-schritt { display: flex; gap: 2px; flex: none; }
+.ap-schritt button { padding: 5px 8px; font-size: 11px; font-weight: 700; }
+.ap-schritt button.an { background: #3a3110; border-color: var(--d-auswahl); color: var(--d-auswahl); }
+.ap-schritt [data-align] { min-width: 64px; margin-left: 4px; }
 
 /* --- Leiste nach Store (über dem Feld, blockiert nichts) -------------------------------------------------- */
 .ap-leiste { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;

@@ -182,6 +182,7 @@ export const fixtureSheet = {
       if (bearbeitet) return;
       const faehig = new Map((ctx.info?.geraete ?? []).map((g) => [g.id, g]));
       const reihe = new Map((ctx.pult?.auswahl ?? []).map((id, i) => [id, i + 1]));
+      const dran = new Set(ctx.pult?.ziel ?? []);
       const zeilen = daten.geraete.map((g) => {
         const f = faehig.get(g.id) ?? {};
         const q = g.quelle;
@@ -195,7 +196,7 @@ export const fixtureSheet = {
         const position = !f.beweglich ? `<td class="leise">–</td>`
           : `<td class="zelle ${prog("position")}" data-bearbeiten="pan" data-geraet="${t(g.id)}">${g.pan === null ? `<span class="leise">–</span>` : `${g.pan}° / ${g.tilt}°`}${quelle(q.position)}</td>`;
         const extra = [g.gobo && g.gobo !== "Offen" ? `Gobo ${t(g.gobo)}` : "", g.strobo_hz > 0 ? `Strobo ${g.strobo_hz} Hz` : ""].filter(Boolean);
-        return `<tr data-werte-geraet="${t(g.id)}" class="${g.gewaehlt ? "gewaehlt" : ""}">
+        return `<tr data-werte-geraet="${t(g.id)}" class="${g.gewaehlt ? "gewaehlt" : ""} ${g.gewaehlt && !dran.has(g.id) ? "ruht" : ""}">
           <td class="zahl">${f.nummer ?? ""}</td><td class="${g.programmer ? "prog" : ""}">${t(g.name)}${reihe.has(g.id) ? ` <small class="leise">#${reihe.get(g.id)}</small>` : ""}</td>
           ${dimmer}${farbe}${position}
           <td>${extra.length ? extra.join(" · ") : `<span class="leise">–</span>`}${extra.length ? quelle(q.gobo ?? q.strobo) : ""}</td></tr>`;

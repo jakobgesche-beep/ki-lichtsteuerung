@@ -611,7 +611,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     @app.post("/api/programmer/werte")
     def programmer_werte(auftrag: dict = Body(...)):
-        geraete, werte = auftrag.get("geraete") or list(show.pult.auswahl), auftrag.get("werte", {})
+        geraete, werte = auftrag.get("geraete") or show.pult.ziel_geraete(), auftrag.get("werte", {})
         if not geraete:
             raise ValueError("Zuerst Geräte auswählen.")
         fehler = pruefe_werte([{"geraet": g, **werte} for g in geraete], None,

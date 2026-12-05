@@ -117,6 +117,37 @@ def verteilen(von, bis, stelle: Optional[float]):
     return von
 
 
+def faecher(punkte: list, stelle: Optional[float]):
+    """Fächer über mehrere Punkte: „At 0 Thru 100 Thru 0“ gibt [0, 100, 0]; die Stelle 0 bis 1 läuft
+    gleichmäßig durch alle Punkte (zwischen zwei Punkten gemischt)."""
+    if stelle is None or not punkte:
+        return None
+    if len(punkte) == 1:
+        return punkte[0]
+    x = max(0.0, min(1.0, stelle)) * (len(punkte) - 1)
+    links = min(int(x), len(punkte) - 2)
+    return verteilen(punkte[links], punkte[links + 1], x - links)
+
+
+ALIGN = {"<": "von links (erstes Gerät bleibt, letztes ganz)", ">": "von rechts (letztes bleibt, erstes ganz)",
+         "><": "zur Mitte (außen bleibt, Mitte ganz)", "<>": "nach außen (Mitte bleibt, außen ganz)"}
+
+
+def align_faktor(art: Optional[str], stelle: Optional[float]) -> float:
+    """Align am Encoder: welcher Anteil der Drehung bei einem Gerät an dieser Stelle ankommt."""
+    if stelle is None:
+        return 0.0
+    if art == "<":
+        return stelle
+    if art == ">":
+        return 1.0 - stelle
+    if art == "<>":
+        return abs(2.0 * stelle - 1.0)
+    if art == "><":
+        return 1.0 - abs(2.0 * stelle - 1.0)
+    return 1.0
+
+
 def weiter(m: Optional[dict], schritt: int = 1) -> dict:
     """MAtricks Next/Prev: die nächste Interleave-Spalte. Ohne Interleave: Interleave = Anzahl wird nicht geraten,
     dann bleibt alles, wie es ist."""

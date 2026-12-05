@@ -31,6 +31,11 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Label Fader 3 Intro                              Fader beschriften
     Seite 2                  Page 2                  Fader-Seite wechseln
     Grandmaster auf 80       Highlight   Blind       Oops (Rückgängig)
+    auf 0 bis 100            At 0 Thru 100           Fächer über die Auswahl (in Wahl-Reihenfolge, mit MAtricks)
+    auf 0 bis 100 bis 0      At 0 Thru 100 Thru 0    Fächer über mehrere Punkte
+    Pan auf -90 bis 90       Pan At -90 Thru 90      auch Tilt, Zoom, Fokus, Iris, Frost, Dimmer
+    Nächstes / Vorheriges    Next / Prev             ein Gerät nach dem anderen (nur dieses bekommt Werte)
+    Alle                     All                     wieder die ganze Auswahl
 """
 from __future__ import annotations
 
@@ -62,13 +67,23 @@ WOERTER = {
     "verzoegerung": "verzoegerung", "merge": "zusammenfuehren", "zusammenführen": "zusammenfuehren",
     "zusammenfuehren": "zusammenfuehren", "overwrite": "ueberschreiben", "überschreiben": "ueberschreiben",
     "ueberschreiben": "ueberschreiben", "insert": "einfuegen", "einfügen": "einfuegen", "einfuegen": "einfuegen",
+    "next": "naechstes", "nächstes": "naechstes", "naechstes": "naechstes", "nächster": "naechstes",
+    "prev": "vorheriges", "previous": "vorheriges", "vorheriges": "vorheriges", "voriges": "vorheriges",
+    "all": "alle", "alle": "alle",
+    "dimmer": "attr_helligkeit", "helligkeit": "attr_helligkeit", "pan": "attr_pan", "tilt": "attr_tilt",
+    "zoom": "attr_zoom", "focus": "attr_fokus", "fokus": "attr_fokus", "iris": "attr_iris", "frost": "attr_frost",
 }
+# Werte der Attribute in der Befehlszeile: (kleinster, größter, Einheit). Prozent werden zu 0–1.
+ATTRIBUTE = {"helligkeit": (0, 100, "%"), "pan": (-270, 270, "°"), "tilt": (-135, 135, "°"),
+             "zoom": (0, 100, "%"), "fokus": (0, 100, "%"), "iris": (0, 100, "%"), "frost": (0, 100, "%")}
+ATTRIBUT_NAMEN = {"helligkeit": "Dimmer", "pan": "Pan", "tilt": "Tilt", "zoom": "Zoom", "fokus": "Fokus",
+                  "iris": "Iris", "frost": "Frost"}
 STORE_ARTEN = ("zusammenfuehren", "ueberschreiben", "einfuegen")
 DEUTSCHE_FARBEN = {"red": "rot", "green": "gruen", "grün": "gruen", "blue": "blau", "white": "weiss",
                    "weiß": "weiss", "yellow": "gelb", "warm": "warmweiss", "warmweiß": "warmweiss"}
 # Wörter, die einen Namen beenden ("Zuweisen Sequenz Rote Show auf Fader 3")
 # („Pause“ nicht: eine Sequenz darf „Pause“ heißen)
-ENDE_DES_NAMENS = set(WOERTER.values()) - {"plus", "bis", "voll", "cue", "tempo", "pause"}
+ENDE_DES_NAMENS = set(WOERTER.values()) - {"plus", "bis", "voll", "cue", "tempo", "pause", "alle"}
 
 
 class BefehlsFehler(ValueError):
@@ -83,6 +98,7 @@ class Befehlszeile:
     def __init__(self, show):
         self.show = show
         self.sequenz: Optional[str] = None      # setzt die Oberfläche: dahin speichert "Speichern"
+        self._weiter_bei = 0                    # wo es nach einem Wert mit „bis“ weitergeht
 
     def ausfuehren(self, text: str) -> str:
         """Führt einen Befehl aus und gibt eine kurze Antwort zurück."""
@@ -117,9 +133,29 @@ class Befehlszeile:
                 antworten.append(self._heller(delta))
                 continue
             if wort == "auf":
-                wert, i = self._wert(teile, i + 1)
-                self._setzen({"helligkeit": wert})
-                antworten.append(f"Helligkeit {round(wert * 100)} %")
+                antworten.append(self._attribut_setzen("helligkeit", teile, i + 1))
+                i = self._weiter_bei
+                continue
+            if wort.startswith("attr_"):
+                attribut = wort[5:]
+                if i + 1 >= len(teile) or self._wort(teile[i + 1]) != "auf":
+                    raise BefehlsFehler(f"So geht es: {ATTRIBUT_NAMEN[attribut]} auf 50 (oder auf 0 bis 100)")
+                if attribut == "helligkeit" and i + 2 < len(teile) and (teile[i + 2] == "+" or teile[i + 2].startswith("-")):
+                    delta, i = self._relativ(teile, i + 2)
+                    antworten.append(self._heller(delta))
+                    continue
+                antworten.append(self._attribut_setzen(attribut, teile, i + 2))
+                i = self._weiter_bei
+                continue
+            if wort in ("naechstes", "vorheriges"):
+                pult.matricks_weiter(1 if wort == "naechstes" else -1)
+                antworten.append(self._dran_text())
+                i += 1
+                continue
+            if wort == "alle":
+                pult.auswahl_alle()
+                antworten.append(f"Alle {len(pult.auswahl)} Geräte")
+                i += 1
                 continue
             if wort in ("farbe", "position", "gobo", "effekt"):
                 name, i = self._name_bis_befehl(teile, i + 1)
@@ -360,8 +396,87 @@ class Befehlszeile:
         pult = self.show.pult
         if not pult.auswahl:
             raise BefehlsFehler("Zuerst Geräte wählen, zum Beispiel: Gruppe Spots")
-        pult.merke_programmer()
-        pult.programmer.setzen(pult.auswahl, werte)
+        try:
+            pult.faecher_setzen(werte)
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+
+    def _attribut_wert(self, attribut: str, teile: list, i: int) -> tuple:
+        """Ein Wert für ein Attribut: Dimmer/Zoom/… in Prozent (auch voll/aus), Pan/Tilt in Grad (auch minus)."""
+        unten, oben, einheit = ATTRIBUTE[attribut]
+        if i >= len(teile):
+            raise BefehlsFehler(f"Auf wie viel? Zum Beispiel: {ATTRIBUT_NAMEN[attribut]} auf 50")
+        wort = self._wort(teile[i])
+        if einheit == "%" and wort in ("voll", "aus"):
+            return (1.0 if wort == "voll" else 0.0), i + 1
+        text = teile[i].rstrip("%°").replace(",", ".")
+        if not re.fullmatch(r"-?\d+(\.\d+)?", text) or not unten <= float(text) <= oben:
+            raise BefehlsFehler(f"{ATTRIBUT_NAMEN[attribut]}: Werte von {unten} bis {oben}{'' if einheit == '%' else ' Grad'}.")
+        wert = float(text)
+        return (wert / 100 if einheit == "%" else wert), i + 1
+
+    def _attribut_setzen(self, attribut: str, teile: list, i: int) -> str:
+        """auf 50 · auf 0 bis 100 · auf 0 bis 100 bis 0 (Fächer über die Geräte, die dran sind)."""
+        punkte = []
+        wert, i = self._attribut_wert(attribut, teile, i)
+        punkte.append(wert)
+        while i + 1 < len(teile) and self._wort(teile[i]) == "bis":
+            wert, i = self._attribut_wert(attribut, teile, i + 1)
+            punkte.append(wert)
+        self._weiter_bei = i
+        pult = self.show.pult
+        if not pult.auswahl:
+            raise BefehlsFehler("Zuerst Geräte wählen, zum Beispiel: Gruppe Spots")
+        nur = self._koennen(attribut)
+        if not nur:
+            raise BefehlsFehler(f"In der Auswahl hat kein Gerät {ATTRIBUT_NAMEN[attribut]}.")
+        werte = {attribut: punkte if len(punkte) > 1 else punkte[0]}
+        if attribut in ("pan", "tilt"):           # Winkel gelten nur zu zweit: der andere bleibt, wie er gerade ist
+            anderer = "tilt" if attribut == "pan" else "pan"
+            try:
+                anzahl = self._mit_anderem(werte, anderer, nur)
+            except ValueError as fehler:
+                raise BefehlsFehler(str(fehler)) from None
+        else:
+            try:
+                anzahl = pult.faecher_setzen(werte, nur)
+            except ValueError as fehler:
+                raise BefehlsFehler(str(fehler)) from None
+        _, _, einheit = ATTRIBUTE[attribut]
+        zeige = (lambda w: f"{round(w * 100)} %") if einheit == "%" else (lambda w: f"{round(w)}°")
+        text = " bis ".join(zeige(w) for w in punkte)
+        return f"{ATTRIBUT_NAMEN[attribut]} {text}" + (f" ({anzahl} Geräte)" if len(punkte) > 1 else "")
+
+    def _koennen(self, attribut: str) -> set:
+        """Die gewählten Geräte, die dieses Attribut haben."""
+        patch, faehig = self.show.patch, self.show.faehigkeiten
+        auswahl = self.show.pult.auswahl
+        if attribut in ("pan", "tilt"):
+            return {g for g in auswahl if faehig(patch.geraet(g))["beweglich"]}
+        if attribut in ("zoom", "fokus", "iris", "frost"):
+            return {g for g in auswahl if attribut in faehig(patch.geraet(g)).get("strahl", [])}
+        return set(auswahl)
+
+    def _mit_anderem(self, werte: dict, anderer: str, nur: set) -> int:
+        """Pan oder Tilt setzen; der andere Winkel kommt aus dem Programmer oder vom Licht, wie es gerade steht."""
+        pult = self.show.pult
+        ergaenzt = dict(werte)
+        anzahl = pult.faecher_setzen(ergaenzt, nur)
+        for geraet_id, _ in pult.ziel(nur):
+            eintrag = pult.programmer.werte.get(geraet_id, {})
+            if anderer not in eintrag:
+                live = self.show.letzter_zustand.get(geraet_id)
+                eintrag[anderer] = round(float(getattr(live, anderer, 0.0) or 0.0), 4) if live is not None else 0.0
+        return anzahl
+
+    def _dran_text(self) -> str:
+        pult = self.show.pult
+        dran = pult.ziel_geraete()
+        if len(dran) == 1:
+            geraet = self.show.patch.geraet(dran[0])
+            nummer = next((i + 1 for i, g in enumerate(self.show.patch.geraete) if g["id"] == dran[0]), "?")
+            return f"Gerät {nummer} ({geraet.get('name', dran[0])})"
+        return f"{len(dran)} von {len(pult.auswahl)} Geräten"
 
     def _farbe(self, name: str) -> str:
         if name.isdigit():
@@ -518,7 +633,7 @@ class Befehlszeile:
         if not pult.auswahl:
             raise BefehlsFehler("Zuerst Geräte wählen, zum Beispiel: Gruppe Spots")
         pult.merke_programmer()
-        for geraet_id in pult.auswahl:
+        for geraet_id in pult.ziel_geraete():
             jetzt = pult.programmer.werte.get(geraet_id, {}).get("helligkeit")
             if jetzt is None:
                 live = self.show.letzter_zustand.get(geraet_id)

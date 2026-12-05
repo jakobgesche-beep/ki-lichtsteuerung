@@ -15,6 +15,7 @@ from typing import Callable, Optional
 
 from .befehle import Befehlszeile
 from .cues import index_von_nr, ist_nr
+from . import matricks as mx
 from .farben import farbe as lies_farbe, ist_farbe
 from .pools import POOL_ARTEN
 from .pult import AUTOMATIK_NUMMER, SEITEN, pruefe_effekt
@@ -134,7 +135,9 @@ def auswahl(show, d, sitzung):
 
 
 def werte(show, d, sitzung):
-    geraete = [str(g) for g in (d.get("geraete") or show.pult.auswahl)]
+    """Werte in den Programmer: auf die genannten Geräte, sonst auf die gewählten, die gerade dran sind
+    (MAtricks, Next/Prev)."""
+    geraete = [str(g) for g in (d.get("geraete") or show.pult.ziel_geraete())]
     neu = d.get("werte") or {}
     if not geraete:
         raise ValueError("Zuerst Geräte auswählen.")
@@ -198,15 +201,20 @@ def encoder(show, d, sitzung):
             geraete = [g for g in geraete if show.faehigkeiten(show.patch.geraet(g)).get("drehung")]
             if not geraete:
                 raise ValueError("In der Auswahl dreht kein Gobo.")
+        # Next/Prev und MAtricks: nur wer dran ist. Align verteilt die Drehung nach der Stelle im Fächer.
+        stelle = dict(show.pult.ziel(set(geraete)))
+        if not stelle:
+            raise ValueError("Gerade ist kein passendes Gerät dran (Next/Prev, MAtricks).")
         show.pult.merke_programmer_gleitend(time.monotonic())
-        for geraet_id in geraete:
+        for geraet_id in stelle:
             eintrag = show.pult.programmer.werte.get(geraet_id, {})
+            schritt = delta * mx.align_faktor(show.pult.align, stelle[geraet_id])
             if attribut in NUR_FARBE:
                 h, sat, v = colorsys.rgb_to_hsv(*_jetzige_farbe(show, geraet_id, eintrag))
                 if attribut == "farbton":
-                    h = (h + delta / 360.0) % 1.0
+                    h = (h + schritt / 360.0) % 1.0
                 else:
-                    sat = max(0.0, min(1.0, sat + delta))
+                    sat = max(0.0, min(1.0, sat + schritt))
                 r, g, b = colorsys.hsv_to_rgb(h, sat, v or 1.0)
                 show.pult.programmer.setzen([geraet_id], {"farbe": "#%02x%02x%02x" % (round(r * 255), round(g * 255),
                                                                                        round(b * 255))})
@@ -217,7 +225,7 @@ def encoder(show, d, sitzung):
                 jetzt = getattr(live, attribut, None) if live is not None else None
             if jetzt is None:
                 jetzt = 0.0
-            neu = max(unten, min(oben, float(jetzt) + delta))
+            neu = max(unten, min(oben, float(jetzt) + schritt))
             werte_neu = {attribut: round(neu, 4)}
             if attribut in ("pan", "tilt"):
                 anderer = "tilt" if attribut == "pan" else "pan"
@@ -327,16 +335,26 @@ def speed(show, d, sitzung):
 
 
 def matricks(show, d, sitzung):
-    """MAtricks im Programmer: {"werte": {...}} setzt, {"weiter": 1|-1} = Next/Prev, {"leeren": true}."""
+    """MAtricks im Programmer: {"werte": {...}} setzt, {"weiter": 1|-1} = Next/Prev, {"alle": true} = All,
+    {"leeren": true}."""
     with show.sperre:
         if d.get("leeren"):
             return {"matricks": show.pult.matricks_setzen({})}
+        if d.get("alle"):
+            return {"matricks": show.pult.auswahl_alle()}
         if d.get("weiter"):
             return {"matricks": show.pult.matricks_weiter(1 if float(d["weiter"]) > 0 else -1)}
         werte = d.get("werte")
         if not isinstance(werte, dict):
             raise ValueError("MAtricks: werte fehlen.")
         return {"matricks": show.pult.matricks_setzen(werte, zusammen=bool(d.get("gleitend")))}
+
+
+def align(show, d, sitzung):
+    """Align am Encoder: {"art": "<"|">"|"><"|"<>"|null}."""
+    art = d.get("art") or None
+    with show.sperre:
+        return {"align": show.pult.align_setzen(art if art is None else str(art))}
 
 
 def leeren(show, d, sitzung):
@@ -623,7 +641,7 @@ AKTIONEN: dict = {
     "haupt_pause": haupt_pause, "haupt_waehlen": haupt_waehlen, "override": override,
     # Programmieren
     "auswahl": auswahl, "werte": werte, "encoder": encoder, "xy": xy, "punkt": punkt, "effekt": effekt,
-    "effekt_weg": effekt_weg, "effekt_aendern": effekt_aendern, "pool": pool, "speed": speed, "matricks": matricks,
+    "effekt_weg": effekt_weg, "effekt_aendern": effekt_aendern, "pool": pool, "speed": speed, "matricks": matricks, "align": align,
     "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
     "preset": preset, "preset_speichern": preset_speichern, "kommando": kommando,
     "speichern": speichern, "cue_aendern": cue_aendern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,
