@@ -1,0 +1,53 @@
+/* Design-Werte für alle Oberflächen (Mac, zweiter Laptop, iPad, Handy-Plätze).
+   Ruhig, flach, dunkelgrau. Eine Schrift, feste Abstände. Farbe nur, wo sie etwas sagt:
+   gelb = ausgewählt, rot = steht im Programmer, blau = läuft, je Feature eine eigene Farbe. */
+:root {
+  /* Flächen, von hinten nach vorn */
+  --d-grund: #0f1012;
+  --d-flaeche: #15171a;
+  --d-fenster: #1a1c20;
+  --d-titel: #212429;
+  --d-kachel: #25292f;
+  --d-kachel-hover: #2e333a;
+  --d-feld: #121417;
+  --d-linie: #2d3137;
+  --d-linie-hell: #3b4048;
+
+  /* Schrift */
+  --d-text: #e4e6e9;
+  --d-leise: #8b929b;
+  --d-schwach: #5c636c;
+  --d-schrift: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --d-zahl: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --d-groesse: 13px;
+  --d-klein: 11px;
+
+  /* Bedeutung */
+  --d-auswahl: #ffcf3a;          /* ausgewählt */
+  --d-programmer: #ff5b4f;       /* steht im Programmer */
+  --d-laeuft: #4aa8e0;           /* läuft / aktiv */
+  --d-ok: #45bf78;
+  --d-warn: #e6a23c;
+  --d-gefahr: #e2473b;
+  --d-getrackt: #6f7781;         /* Wert aus einem früheren Cue (getrackt) */
+
+  /* Features (wie am Pult: jedes Feature hat seine Farbe) */
+  --d-dimmer: #e4c24a;
+  --d-position: #4d9de3;
+  --d-gobo: #3dbd84;
+  --d-farbe: #cc63d3;
+  --d-strahl: #e6883b;
+  --d-fokus: #8c89ee;
+  --d-phaser: #42cdbf;
+
+  /* Maße */
+  --d-a1: 4px;
+  --d-a2: 8px;
+  --d-a3: 12px;
+  --d-a4: 16px;
+  --d-radius: 4px;
+  --d-titelleiste: 40px;
+  --d-fenstertitel: 26px;
+  --d-kachel-min: 76px;
+  --d-finger: 44px;              /* Fingerfläche am iPad */
+}

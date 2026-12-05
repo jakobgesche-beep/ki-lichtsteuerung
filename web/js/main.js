@@ -1,9 +1,9 @@
-// Der Rahmen: Views oben wie am Pult, unter "Setup" die Einrichtungs-Seiten.
+// Der Rahmen: Seiten oben (Pult mit dem frei belegbaren Feld zuerst), unter "Setup" die Einrichtungs-Seiten.
 // Unten ist immer die Befehlszeile, oben immer die Not-Tasten.
 import { showSeite } from "./show.js";
 import { liveSeite } from "./live.js";
 import { ablaufSeite } from "./ablauf.js";
-import { pultSeite } from "./pult.js";
+import { arbeitsplatzSeite } from "./arbeitsplatz.js";
 import { probeSeite } from "./probe.js";
 import { profileSeite } from "./profile.js";
 import { patchSeite } from "./patch.js";
@@ -21,8 +21,8 @@ import { nachrichtenBand } from "./nachrichten.js";
 import { t } from "./api.js";
 
 const views = [
+  ["Pult", arbeitsplatzSeite],
   ["Show", showSeite],
-  ["Pult", pultSeite],
   ["Live", liveSeite],
   ["Ablauf", ablaufSeite],
   ["Probe", probeSeite],
@@ -85,6 +85,7 @@ abonnieren((live) => {
       : `<span class="chip ${live.dmx_ein ? "an" : ""}">DMX ${live.dmx_ein ? "an" : "aus"}</span>`}
     ${live.audio.wartet_auf ? `<span class="chip warn" title="Wird alle 3 s gesucht und geht von selbst auf">Ton: ${t(live.audio.wartet_auf)} fehlt</span>` : ""}
     <span class="chip">${bpm}</span>
+    ${live.pult.speed?.[0] ? `<span class="chip" title="Speed Master 1">SM1 ${live.pult.speed[0].stopp ? "Stop" : Math.round(live.pult.speed[0].tempo)}</span>` : ""}
     ${live.takt?.hinweis ? `<span class="chip ${live.takt.hinweis.farbe}" title="Das hört die Musik-Erkennung gerade">${t(live.takt.hinweis.text)}</span>` : ""}
     <span class="chip">${live.automatik ? "Automatik" : "Automatik aus"}</span>
     <span class="chip ${live.pult.blind ? "warn" : ""}">${live.pult.blind ? "Blind" : "Programmer live"}</span>`;

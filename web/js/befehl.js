@@ -1,4 +1,4 @@
-// Die Befehlszeile unten, wie bei grandMA. Pfeil hoch holt frühere Befehle zurück.
+// Die Befehlszeile unten, wie am Profi-Pult. Pfeil hoch holt frühere Befehle zurück.
 import { senden } from "./api.js";
 
 export function befehlszeile() {
@@ -16,6 +16,8 @@ export function befehlszeile() {
     antwort.textContent = daten.antwort ?? daten.fehler;
     antwort.classList.toggle("fehler", !roh.ok);
     document.dispatchEvent(new CustomEvent("pult-geaendert", { detail: daten.status }));
+    document.dispatchEvent(new CustomEvent("befehl-ausgefuehrt",
+      { detail: { text, antwort: daten.antwort ?? daten.fehler, fehler: !roh.ok } }));
   }
 
   eingabe.addEventListener("keydown", (ereignis) => {

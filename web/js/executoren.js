@@ -6,7 +6,7 @@
 // Die Fader sind selbst gebaut (kein Browser-Schieberegler): So sehen sie auf Mac und Windows gleich aus.
 import { api, senden, t, meldung } from "./api.js";
 
-const ART_KURZ = { sequenz: "SEQ", gruppe: "GRP", tempo: "TEMPO", automatik: "AUTO" };
+const ART_KURZ = { sequenz: "SEQ", gruppe: "GRP", tempo: "SPEED", automatik: "AUTO" };
 
 function prozent(wert) {
   return Math.round(wert * 100);
@@ -188,7 +188,7 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     const element = reihe.querySelector(`[data-ex="${e.nummer}"]`);
     if (!element) return;
     const sig = JSON.stringify([e.art, e.name, e.index, e.anzahl, e.cue, e.cue_nr, e.naechster, e.naechster_nr, e.wartet, e.wartet_nr, e.flash, e.stumm, e.song,
-      e.faktor, e.laeuft, pult.haupt === e.nummer, e.pausiert]);
+      e.faktor, e.laeuft, pult.haupt === e.nummer, e.pausiert, e.speed, e.bpm]);
     if (element.dataset.sig !== sig) {
       element.dataset.sig = sig;
       const laeuft = e.art === "automatik" ? e.laeuft : e.index >= 0;
@@ -203,7 +203,7 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       } else if (e.art === "gruppe") {
         cue = e.stumm ? "Gruppe aus" : "Helligkeit";
       } else if (e.art === "tempo") {
-        cue = "Tempo der Effekte";
+        cue = `Speed ${e.speed ?? 1} · ${Math.round(e.bpm ?? 0)} BPM`;
       } else if (e.art === "automatik") {
         cue = e.laeuft ? "Musik-Licht" : "Musik-Licht aus";
       } else {

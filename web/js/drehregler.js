@@ -5,15 +5,27 @@
 // Die Anzeige zeigt den Wert des ersten gewählten Geräts im Programmer („–“: Gerät hat dort noch keinen Wert).
 import { senden, meldung } from "./api.js";
 
+const PROZENT = (w) => `${Math.round(w * 100)} %`;
 const REGLER = [
   // attribut, Titel, pro Pixel, Anzeige
-  ["helligkeit", "Dimmer", 0.004, (w) => `${Math.round(w * 100)} %`],
+  ["helligkeit", "Dimmer", 0.004, PROZENT],
   ["pan", "Pan", 0.5, (w) => `${Math.round(w)}°`],
   ["tilt", "Tilt", 0.5, (w) => `${Math.round(w)}°`],
-  ["farbton", "Farbton", 1.0, (w) => `${Math.round(w)}°`],
-  ["saettigung", "Sättigung", 0.005, (w) => `${Math.round(w * 100)} %`],
-  ["strobo_hz", "Strobo", 0.02, (w) => (w > 0 ? `${w.toFixed(1)} /s` : "aus")],
+  ["farbton", "Hue", 1.0, (w) => `${Math.round(w)}°`],
+  ["saettigung", "Sat", 0.005, PROZENT],
+  ["strobo_hz", "Strobe", 0.02, (w) => (w > 0 ? `${w.toFixed(1)} /s` : "aus")],
+  ["zoom", "Zoom", 0.004, PROZENT],
+  ["fokus", "Focus", 0.004, PROZENT],
+  ["iris", "Iris", 0.004, PROZENT],
+  ["frost", "Frost", 0.004, PROZENT],
+  ["gobo_drehung", "Gobo ⟳", 0.006, (w) => `${Math.round(w * 100)} %`],
 ];
+// Encoder je Feature (wie am Pult: Feature wählen, die Encoder darunter gehören dazu)
+export const FEATURE_REGLER = {
+  dimmer: ["helligkeit", "strobo_hz"], position: ["pan", "tilt"], gobo: ["gobo_drehung"],
+  farbe: ["farbton", "saettigung"], strahl: ["strobo_hz", "iris"], fokus: ["zoom", "fokus", "frost"],
+  alle: ["helligkeit", "pan", "tilt", "farbton", "saettigung", "strobo_hz"],
+};
 const BENANNT = {
   rot: "#ff0000", gruen: "#00ff00", blau: "#0000ff", weiss: "#ffffff", warmweiss: "#ffd9a0", gold: "#ffb030",
   orange: "#ff8000", gelb: "#ffff00", pink: "#ff00a0", lila: "#8000ff", cyan: "#00ffff", hellblau: "#80c0ff",
@@ -39,16 +51,21 @@ function stand(attribut, eintrag) {
   }
   const wert = eintrag[attribut];
   if (wert === undefined || wert === null) return null;
-  const anteil = { helligkeit: wert, pan: (wert + 270) / 540, tilt: (wert + 135) / 270, strobo_hz: wert / 3 }[attribut];
+  const anteil = { pan: (wert + 270) / 540, tilt: (wert + 135) / 270, strobo_hz: wert / 3, gobo_drehung: (wert + 1) / 2 }[attribut] ?? wert;
   return { wert, anteil: Math.max(0, Math.min(1, anteil)) };
 }
 
-export function drehreglerLeiste(element, { holen, annehmen }) {
-  element.innerHTML = REGLER.map(([attribut, titel]) => `
-    <div class="knopf" data-knopf="${attribut}" title="${titel}: ziehen oder scrollen · ⇧ = fein">
-      <span class="knopf-ring"><span class="knopf-mitte"></span></span>
-      <span class="knopf-titel">${titel}</span><b class="knopf-wert">–</b></div>`).join("")
-    + `<span class="leise knopf-hilfe">ziehen / scrollen · ⇧ fein</span>`;
+export function drehreglerLeiste(element, { holen, annehmen, attribute = FEATURE_REGLER.alle, senden: eigenesSenden = null }) {
+  let liste = attribute;
+  function aufbauen() {
+    element.innerHTML = REGLER.filter(([a]) => liste.includes(a)).sort(([a], [b]) => liste.indexOf(a) - liste.indexOf(b))
+      .map(([attribut, titel]) => `
+      <div class="knopf" data-knopf="${attribut}" title="${titel}: ziehen oder scrollen · ⇧ = fein">
+        <span class="knopf-ring"><span class="knopf-mitte"></span></span>
+        <span class="knopf-titel">${titel}</span><b class="knopf-wert">–</b></div>`).join("")
+      + `<span class="leise knopf-hilfe">ziehen / scrollen · ⇧ fein</span>`;
+  }
+  aufbauen();
 
   const offen = new Map();        // attribut -> noch nicht gesendete Änderung
   let uhr = null, fein = false, unterwegs = false;
@@ -61,7 +78,7 @@ export function drehreglerLeiste(element, { holen, annehmen }) {
     if (!attribut) return;
     unterwegs = true;
     try {
-      annehmen(await senden("/programmer/encoder", { attribut, delta, fein }));
+      annehmen(eigenesSenden ? await eigenesSenden({ attribut, delta, fein }) : await senden("/programmer/encoder", { attribut, delta, fein }));
     } catch { /* Meldung kam schon */ }
     unterwegs = false;
   }
@@ -108,16 +125,25 @@ export function drehreglerLeiste(element, { holen, annehmen }) {
   }, { passive: false });
 
   return {
+    attributeSetzen(neu) {
+      if (JSON.stringify(neu) === JSON.stringify(liste)) return;
+      liste = neu;
+      aufbauen();
+      this.zeigen();
+    },
     zeigen() {
       const { pult, info } = holen();
       if (!pult || !info) return;
-      const erster = info.geraete.find((g) => pult.auswahl.includes(g.id));
+      const erster = info.geraete.find((g) => g.id === pult.auswahl[0]);
       const eintrag = erster ? pult.programmer.werte[erster.id] : null;
       for (const [attribut, , , anzeige] of REGLER) {
         const knopf = element.querySelector(`[data-knopf="${attribut}"]`);
+        if (!knopf) continue;
         const s = stand(attribut, eintrag);
         const passt = !erster ? true : attribut === "pan" || attribut === "tilt" ? erster.beweglich
-          : attribut === "farbton" || attribut === "saettigung" ? Boolean(erster.farbe) : true;
+          : attribut === "farbton" || attribut === "saettigung" ? Boolean(erster.farbe)
+          : ["zoom", "fokus", "iris", "frost"].includes(attribut) ? (erster.strahl ?? []).includes(attribut)
+          : attribut === "gobo_drehung" ? Boolean(erster.drehung) : true;
         knopf.classList.toggle("aus", !passt);
         knopf.querySelector(".knopf-wert").textContent = s ? anzeige(s.wert) : "–";
         const ring = knopf.querySelector(".knopf-ring");

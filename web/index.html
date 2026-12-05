@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lichtsteuerung</title>
 <link rel="icon" href="data:,">
+<link rel="stylesheet" href="gemeinsam/design.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="arbeitsplatz.css">
 <script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
 </head>
 <body>
@@ -24,6 +26,7 @@
   <label for="befehl" class="eingabe-titel">Befehl</label>
   <input id="befehl" autocomplete="off" spellcheck="false" placeholder="zum Beispiel: Gruppe Spots auf 80 Farbe Rot">
   <span id="antwort" class="antwort"></span>
+  <span id="modus-hinweis" class="modus-hinweis"></span>
   <button id="go-minus" class="go">Go−</button>
   <button id="go-plus" class="go haupt">Go+</button>
 </footer>

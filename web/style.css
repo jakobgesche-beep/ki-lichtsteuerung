@@ -1,13 +1,15 @@
 /* Aufbau wie an einem Lichtpult: sehr dunkel, Fenster mit Titelleisten, Kacheln in Pools.
    Gelb heißt ausgewählt, Rot heißt: steht im Programmer. */
 :root {
-  --grund: #0c0c0d; --fenster: #17181a; --titel: #26282b; --kachel: #222427; --kachel-hover: #2d3034;
-  --linie: #34373b; --text: #e3e3e3; --leise: #8d9196;
-  --auswahl: #f2c200; --programmer: #ff453a; --blau: #3f7fc0; --gruen: #3aa55c; --rot: #c8372d; --gelb: #c9a227;
+  /* Die alten Namen zeigen auf die Design-Werte (gemeinsam/design.css) */
+  --grund: var(--d-grund); --fenster: var(--d-fenster); --titel: var(--d-titel); --kachel: var(--d-kachel);
+  --kachel-hover: var(--d-kachel-hover); --linie: var(--d-linie); --text: var(--d-text); --leise: var(--d-leise);
+  --auswahl: var(--d-auswahl); --programmer: var(--d-programmer); --blau: #3a82c4; --gruen: var(--d-ok); --rot: var(--d-gefahr);
+  --gelb: #c9a227;
 }
 * { box-sizing: border-box; }
 html, body { background: var(--grund); }
-body { margin: 0; color: var(--text); font: 13px/1.35 -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom: 54px; }
+body { margin: 0; color: var(--text); font: var(--d-groesse)/1.35 var(--d-schrift); padding-bottom: 54px; }
 a { color: #9cc3e6; }
 button, select, input, textarea { font: inherit; color: var(--text); background: var(--kachel); border: 1px solid var(--linie); border-radius: 3px; padding: 6px 10px; }
 button { cursor: pointer; }
@@ -273,74 +275,7 @@ td input[type=number] { width: 66px; }
 .auto-fader:not(.laeuft) .ex-name { color: var(--leise, #8d9196); }
 @media (max-width: 1000px) { .fader-reihe { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 
-/* View "Pult": alles auf einem Bildschirm wie an einem großen Pult */
-.pultplatz { display: grid; grid-template-rows: minmax(0, 1fr) auto clamp(150px, 27vh, 230px); gap: 6px; min-height: 560px; }
-.pultplatz .fenster { margin: 0; display: flex; flex-direction: column; min-height: 0; }
-.pultplatz .fenster > .inhalt { flex: 1; min-height: 0; overflow: auto; }
-.pp-oben { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 300px; gap: 6px; min-height: 0; }
-.pp-oben:has(.pp-chat.zu) { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 34px; }
-.pp-links, .pp-mitte { display: grid; gap: 6px; min-height: 0; }
-.pp-links { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
-.pp-mitte { grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); }
-.pp-pools { padding: 6px; gap: 6px; overflow: auto; }
-.pool-zeile { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 6px; align-items: start; }
-.pool-titel { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #c5c8cc; padding-top: 4px; }
-.pool.klein { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 3px; }
-.pool.klein .kachel { min-height: 40px; padding: 12px 3px 3px; font-size: 11px; }
-.kachel .unten { display: block; font-size: 9px; color: var(--leise); margin-top: 1px; }
-.kachel.quelle { border-color: #9b6bd6; background: #2a1f3a; }
-.kachel.mini { min-height: 34px; padding: 4px 8px; }
-.pool.farben { grid-template-columns: repeat(6, minmax(46px, 1fr)); gap: 3px; flex: 1; }
-.pool.farben .kachel { min-height: 34px; padding: 11px 2px 2px; font-size: 10px; word-break: normal; overflow-wrap: anywhere; }
-.feature-reiter { display: flex; flex-wrap: wrap; gap: 2px; }
-.feature-reiter button { padding: 3px 9px; font-size: 11px; font-weight: 700; text-transform: none; letter-spacing: 0; }
-.pp-feature > header { text-transform: none; }
-.feature-zeile { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
-.feature-spalte { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 150px; }
-.enc { margin: 0; padding: 4px 7px; background: #111214; border: 1px solid var(--linie); border-radius: 3px; min-width: 150px; flex: 1; }
-.enc .wert { float: right; color: var(--text); font-variant-numeric: tabular-nums; }
-.enc select { margin-top: 2px; width: 100%; padding: 2px 4px; }
-.enc-raster { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 4px; }
-.enc-raster .enc { min-width: 0; }
-.mischer { max-width: 220px; }
-.mischfarbe { display: block; height: 14px; border-radius: 2px; border: 1px solid #000; }
-.laufend { font-size: 11px; justify-content: space-between; padding: 3px 6px; background: #1b2d40; border-radius: 3px; }
-#grundriss { width: 300px; max-width: 100%; height: auto; border-radius: 3px; cursor: crosshair; }
-.pp-drei { flex: 1; height: auto; min-height: 120px; }
-.vorschau-titel { color: #e8d08a; }
-#programmer-text.prog-an { color: var(--programmer); }
-.pp-sheet .cueliste td { padding: 3px 6px; font-size: 12px; }
-.sheet-tabelle input { padding: 2px 4px; font-size: 12px; width: 100%; }
-.sheet-tabelle input[type=number] { width: 58px; }
-.pp-tasten { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.pp-tasten button { padding: 6px 12px; font-weight: 700; font-size: 12px; min-width: 74px; }
-.pp-tasten button.wartet { background: #9b6bd6; border-color: #9b6bd6; color: #fff; }
-.pp-modus { color: #d6c2f2; font-size: 12px; margin-left: 6px; }
-.pp-schalter { margin-left: auto; font-size: 12px; color: var(--leise); }
-.pp-tasten button[data-pulttaste="clear"].voll { background: #5a1f1b; border-color: var(--programmer); color: #fff; animation: blinken 1.2s steps(2) infinite; }
-.pp-leiste { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; background: #1d2330; border: 1px solid #3f7fc0; border-radius: 3px; font-size: 13px; }
-.pp-leiste input { padding: 3px 6px; font-size: 13px; }
-.pp-leiste input[data-leiste-name], .pp-leiste input[data-label-name] { width: 200px; }
-.pp-leiste input[type=number] { width: 64px; }
-.pp-leiste button { min-width: 0; }
-.pp-leiste label { display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
-.sheet-tabelle td.cue-aktionen { white-space: nowrap; }
-.sheet-tabelle td.cue-aktionen button { padding: 1px 5px; min-width: 0; margin-left: 2px; }
-.sheet-tabelle input[data-cue-name] { min-width: 90px; }
-.sheet-tabelle td:nth-child(5) { white-space: nowrap; }
-.sheet-tabelle td:nth-child(5) input { width: 46px; margin-left: 3px; }
-.sheet-tabelle input[data-cue-nr] { width: 52px; }
-.cueliste tr.wartet td { background: #3a3210; animation: blinken 0.5s steps(2) infinite; }
-.cueliste tr.neu-zeile td { color: var(--leise); font-style: italic; }
-.sheet-tabelle select { padding: 1px 2px; font-size: 12px; }
-.sheet-tabelle input[type=checkbox] { width: auto; }
-.pultplatz.zielwahl .ex, .pultplatz.zielwahl .kachel[data-sequenz], .pultplatz.zielwahl .kachel[data-gruppe], .pultplatz.zielwahl .kachel[data-tempo] { outline: 1px dashed #9b6bd6; outline-offset: -2px; }
-.pp-fader { min-height: 0; display: grid; }
-.pp-fader .faderleiste, .pp-fader .fader-reihe { min-height: 0; }
-
 /* Licht-Chat */
-.pp-chat { overflow: hidden; }
-.pp-chat > header .zeile { gap: 3px; }
 .chat-art { font-size: 10px; padding: 1px 6px; border-radius: 3px; background: #3a3d42; color: var(--leise); text-transform: none; letter-spacing: 0; margin-left: 4px; }
 .chat-art.an { background: #1d4d2c; color: #b8f0c8; }
 .chat-verlauf { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 5px; }
@@ -361,23 +296,7 @@ td input[type=number] { width: 66px; }
 .chat-schluessel { padding: 4px 6px 6px; border-top: 1px solid var(--linie); font-size: 11px; }
 .chat-schluessel summary { cursor: pointer; color: var(--leise); }
 .chat-schluessel p { margin: 4px 0; }
-.pp-chat.zu > :not(header) { display: none; }
-.pp-chat.zu > header { writing-mode: vertical-rl; padding: 8px 4px; height: 100%; justify-content: flex-start; }
-.pp-chat.zu #chat-neu { display: none; }
 
-@media (max-width: 1250px) {
-  .pp-oben { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-  .pp-chat { grid-column: span 2; min-height: 260px; }
-  .pp-oben:has(.pp-chat.zu) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-  .pultplatz { height: auto !important; grid-template-rows: auto auto auto; }
-  .pp-links, .pp-mitte { grid-template-rows: auto auto; }
-  .pp-drei { min-height: 240px; }
-  .pp-fader { height: 230px; }
-}
-@media (max-width: 760px) {
-  .pp-oben { grid-template-columns: minmax(0, 1fr); }
-  .pp-chat { grid-column: auto; }
-}
 .ex.frei .regler, .ex.frei .ex-tasten { visibility: hidden; }
 
 /* Probe: Teile richtigstellen */
@@ -578,22 +497,6 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .ex-menue .em-gruppe { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; border-top: 1px solid var(--linie); padding-top: 8px; }
 .ex-menue .em-gruppe p { margin: 0; font-size: 12px; }
 
-/* Werte-Ansicht (Reiter „Werte“ neben der Cue-Liste): Wert und darunter seine Quelle */
-.sheet-reiter { margin-right: 8px; }
-.sheet-reiter button.an { background: var(--blau); border-color: var(--blau); color: #fff; }
-.werte-tabelle td { vertical-align: top; }
-.werte-tabelle tr.gewaehlt td:first-child { box-shadow: inset 3px 0 0 var(--auswahl); color: var(--auswahl); }
-.werte-tabelle small.quelle { display: block; font-size: 10.5px; line-height: 1.25; color: var(--leise, #8d9196); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
-.werte-tabelle small.q-prog { color: var(--programmer); }
-.werte-tabelle small.q-auto { color: #2bb3b3; }
-.werte-tabelle small.q-not { color: #ff9f40; }
-.werte-tabelle small.q-fader { color: #8fb8e8; }
-.werte-tabelle small.q-dimm { color: #b9a35a; }
-.wert-balken { display: inline-block; width: 34px; height: 6px; margin-right: 5px; background: #2a2d31; border-radius: 2px; vertical-align: middle; overflow: hidden; }
-.wert-balken i { display: block; height: 100%; background: #e8e8e8; }
-.wert-farbe { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 2px; vertical-align: -1px; border: 1px solid #0006; }
-.werte-hinweis { margin: 4px 6px; color: var(--auswahl); font-size: 12px; }
-
 /* Drehregler am Mac (unter der Feature-Leiste): ziehen oder scrollen, ⇧ fein */
 .drehregler { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-top: 1px solid var(--linie); flex-wrap: wrap; flex: none; }
 .knopf { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center;
@@ -608,23 +511,6 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .knopf-titel { font-size: 10.5px; color: var(--leise); }
 .knopf-wert { font-size: 12px; font-variant-numeric: tabular-nums; }
 .knopf-hilfe { font-size: 10.5px; margin-left: auto; }
-
-/* Hilfe-Karte im Pult: 1 Gruppe · 2 Wert · 3 Store · 4 Fader · 5 Go */
-.pultplatz { position: relative; }
-.pp-hilfe-knopf { min-width: 0 !important; padding: 5px 11px !important; border-radius: 50%; }
-.pp-hilfe { position: absolute; z-index: 40; left: 50%; top: 40px; transform: translateX(-50%); width: min(760px, calc(100% - 32px));
-  background: var(--fenster); border: 1px solid #4a4e53; border-radius: 4px; box-shadow: 0 10px 40px #000a; padding: 10px 14px 12px; font-size: 13px; }
-.pp-hilfe[hidden] { display: none; }
-.pp-hilfe > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 14px; }
-.hilfe-schritte { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; list-style: none; margin: 0 0 8px; padding: 0; }
-.hilfe-schritte li { border: 1px solid var(--linie); border-radius: 3px; padding: 7px 8px; background: #17191c; display: flex; flex-direction: column; gap: 3px; }
-.hilfe-schritte b { color: var(--auswahl); font-size: 14px; }
-.hilfe-schritte span { color: var(--leise); font-size: 11.5px; line-height: 1.3; }
-.hilfe-spalten { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.hilfe-spalten p, .pp-hilfe > p { margin: 4px 0 0; line-height: 1.45; }
-.pp-hilfe code { font-size: 11.5px; background: #22252a; padding: 0 3px; border-radius: 2px; }
-@media (max-width: 800px) { .hilfe-schritte, .hilfe-spalten { grid-template-columns: minmax(0, 1fr); } }
-.ex.pausiert .ex-cue { color: var(--auswahl); }
 
 /* Reiter Ablauf: die Reihenfolge des Abends für alle Plätze */
 .ablauf-seite .ablauf-tasten button { flex: 1; padding: 10px; font-size: 15px; }
