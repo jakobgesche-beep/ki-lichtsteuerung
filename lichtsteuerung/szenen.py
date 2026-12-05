@@ -32,11 +32,16 @@ def pruefe_werte(werte: list, gruppen: Optional[list] = None, geraete: Optional[
         if "farbe" in wert and not ist_farbe(str(wert["farbe"])):
             fehler.append(f"Unbekannte Farbe: {wert['farbe']}.")
         for feld, unten, oben in (("helligkeit", 0, 1), ("nebel", 0, 1), ("strobo_hz", 0, 1000),
+                                  ("zoom", 0, 1), ("fokus", 0, 1), ("iris", 0, 1), ("frost", 0, 1),
                                   ("gobo_drehung", -1, 1), ("pan", -360, 360), ("tilt", -180, 180)):
             if feld in wert:
                 zahl = wert[feld]
                 if not isinstance(zahl, (int, float)) or isinstance(zahl, bool) or not unten <= zahl <= oben:
                     fehler.append(f"{feld} muss zwischen {unten:g} und {oben:g} liegen.")
+        if "prisma" in wert and not isinstance(wert["prisma"], bool):
+            fehler.append("prisma ist true (rein) oder false (raus).")
+        if "farbrad" in wert and not (isinstance(wert["farbrad"], str) and wert["farbrad"].strip()):
+            fehler.append("farbrad ist der Name eines Platzes auf dem Farbrad.")
         if "punkt" in wert:
             punkt = wert["punkt"]
             if not isinstance(punkt, dict) or not all(isinstance(punkt.get(k), (int, float)) for k in "xyz"):
@@ -83,7 +88,8 @@ def loese_auf(werte: list, patch, buehne, positionen: dict, basis: Optional[dict
                 aenderung["helligkeit"] = float(wert["helligkeit"])
             if "farbe" in wert:
                 aenderung["farbe"] = lies_farbe(wert["farbe"])
-            for feld in ("gobo", "strobo_hz", "nebel", "gobo_drehung", "pan", "tilt"):
+            for feld in ("gobo", "strobo_hz", "nebel", "gobo_drehung", "pan", "tilt",
+                         "zoom", "fokus", "iris", "frost", "prisma", "farbrad"):
                 if feld in wert:
                     aenderung[feld] = wert[feld]
             if "position" in wert or "punkt" in wert:

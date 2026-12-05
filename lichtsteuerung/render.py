@@ -30,9 +30,20 @@ class Eigenschaften:
     gobo_drehung: Optional[float] = None   # -1 bis 1, Vorzeichen ist die Richtung
     strobo_hz: float = 0.0
     nebel: float = 0.0
+    # Strahl (Beam/Focus wie am Profi-Pult). 0 bis 1, None = nicht festgelegt (Kanal bleibt auf Standard).
+    zoom: Optional[float] = None        # 0 eng, 1 weit
+    fokus: Optional[float] = None       # 0 bis 1 (scharf je nach Abstand)
+    iris: Optional[float] = None        # 1 offen, 0 ganz klein
+    frost: Optional[float] = None       # 0 klar, 1 ganz weich
+    prisma: Optional[bool] = None       # Prisma rein (True) oder raus (False)
+    farbrad: Optional[str] = None       # Farbrad direkt auf diesen Platz (Name), sonst die nächste Farbe
 
     def kopie(self, **aenderungen) -> "Eigenschaften":
         return replace(self, **aenderungen)
+
+
+# Zahlen blenden weich, Räder und Schalter springen (wie am Pult: „Snap“ bei der Hälfte).
+WEICHE_STRAHL = ("zoom", "fokus", "iris", "frost")
 
 
 def mischen(a: Eigenschaften, b: Eigenschaften, anteil: float) -> Eigenschaften:
@@ -48,7 +59,9 @@ def mischen(a: Eigenschaften, b: Eigenschaften, anteil: float) -> Eigenschaften:
     else:
         farbe = b.farbe or a.farbe
     return b.kopie(helligkeit=zahl(a.helligkeit, b.helligkeit), farbe=farbe,
-                   pan=zahl(a.pan, b.pan), tilt=zahl(a.tilt, b.tilt))
+                   pan=zahl(a.pan, b.pan), tilt=zahl(a.tilt, b.tilt),
+                   **{f: zahl(getattr(a, f), getattr(b, f)) for f in WEICHE_STRAHL})
+
 
 
 
@@ -78,6 +91,8 @@ def ueberlagern(unten: Eigenschaften, oben: Eigenschaften, stufe: float, ltp: fl
         farbe=farbe, pan=zahl(unten.pan, oben.pan), tilt=zahl(unten.tilt, oben.tilt),
         tempo=schalten(unten.tempo, oben.tempo), gobo=schalten(unten.gobo, oben.gobo),
         gobo_drehung=schalten(unten.gobo_drehung, oben.gobo_drehung),
+        prisma=schalten(unten.prisma, oben.prisma), farbrad=schalten(unten.farbrad, oben.farbrad),
+        **{f: zahl(getattr(unten, f), getattr(oben, f)) for f in WEICHE_STRAHL},
         strobo_hz=oben.strobo_hz if oben.strobo_hz > 0 and halb and stufe >= 0.99 else unten.strobo_hz)
 
 def _kanal_wert(bereich: dict, hz: float) -> int:
@@ -125,6 +140,26 @@ def naechster_platz(kanal: dict, ziel: Farbe) -> int:
         if d < abstand:
             beste, abstand = bereich["von"], d
     return beste
+
+
+def platz_wert(kanal: dict, name: str) -> Optional[int]:
+    """Ein Platz auf einem Rad nach Namen (Farbrad „Rot“, Gobo „Gobo 3“). None: gibt es dort nicht."""
+    for bereich in kanal.get("bereiche", []):
+        if bereich["typ"] == "platz" and str(bereich.get("name", "")).lower() == name.lower():
+            return bereich["von"]
+    return None
+
+
+def prisma_wert(kanal: dict, an: bool) -> int:
+    """Prisma raus: der Aus-Bereich. Rein: der erste Bereich danach (ohne Drehung)."""
+    bereiche = kanal.get("bereiche", [])
+    aus = next((b for b in bereiche if b["typ"] in ("aus", "offen")), None)
+    if not an:
+        return aus["von"] if aus else kanal.get("standard", 0)
+    rein = next((b for b in bereiche if b is not aus and b["typ"] not in ("aus", "offen", "zu")), None)
+    if rein is not None:
+        return rein["von"]
+    return 128 if aus is None or aus["bis"] < 128 else min(255, aus["bis"] + 1)
 
 
 def gobo_wert(kanal: dict, name: Optional[str]) -> int:
@@ -202,7 +237,8 @@ class Renderer:
             elif typ in FARB_TYPEN:
                 bild[index] = round(anteile.get(typ, 0.0) * farb_faktor * 255)
             elif typ == "farbrad":
-                bild[index] = naechster_platz(kanal, ziel)
+                direkt = platz_wert(kanal, e.farbrad) if e.farbrad else None
+                bild[index] = direkt if direkt is not None else naechster_platz(kanal, ziel)
             elif typ == "gobo":
                 bild[index] = gobo_wert(kanal, e.gobo)
             elif typ == "gobo_rotation":
@@ -218,6 +254,10 @@ class Renderer:
                 bild[index] = round(max(0.0, min(1.0, anteil)) * 255)
             elif typ == "nebel":
                 bild[index] = round(max(0.0, min(1.0, e.nebel)) * 255)
+            elif typ in WEICHE_STRAHL and getattr(e, typ) is not None:
+                bild[index] = round(max(0.0, min(1.0, getattr(e, typ))) * 255)
+            elif typ == "prisma" and e.prisma is not None:
+                bild[index] = prisma_wert(kanal, e.prisma)
 
     @staticmethod
     def _shutter(kanal: dict, hell: float, hz: float, hat_dimmer: bool) -> int:

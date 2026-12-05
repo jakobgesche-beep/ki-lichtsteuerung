@@ -38,7 +38,7 @@ FARB_TYPEN = {
 }
 KANAL_TYPEN = {
     "dimmer", "pan", "tilt", "pan_fein", "tilt_fein", "fein", "strobo",
-    "farbrad", "gobo", "gobo_rotation", "prisma", "fokus", "zoom", "iris",
+    "farbrad", "gobo", "gobo_rotation", "prisma", "fokus", "zoom", "iris", "frost",
     "tempo", "nebel", "luefter", "makro", "sonstiges",
 } | set(FARB_TYPEN)
 

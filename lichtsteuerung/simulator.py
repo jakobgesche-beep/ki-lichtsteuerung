@@ -66,7 +66,22 @@ class Simulator:
             "farbe": [round(rot, 3), round(gruen, 3), round(blau, 3)],
             "richtung": [round(w, 4) for w in self._richtung(eintrag, bild)], "strobo_hz": round(hz, 2),
             "gobo": self._gobo(typen, bild), "gobo_drehung": drehung,
+            **self._strahl(typen, bild),
         }
+
+    @staticmethod
+    def _strahl(typen, bild) -> dict:
+        """Zoom, Fokus, Iris, Frost (0 bis 1) und Prisma – nur, was das Gerät hat. Für die 3D-Vorschau."""
+        strahl = {}
+        for name in ("zoom", "fokus", "iris", "frost"):
+            if name in typen:
+                strahl[name] = round(bild[typen[name][0]] / 255, 3)
+        if "prisma" in typen:
+            index, kanal = typen["prisma"]
+            bereich = bereich_von(kanal, bild[index])
+            strahl["prisma"] = bool(bereich and bereich["typ"] not in ("aus", "offen", "zu")) if kanal.get("bereiche") \
+                else bild[index] >= 128
+        return strahl
 
     @staticmethod
     def _farbe(typen, kanaele, bild):

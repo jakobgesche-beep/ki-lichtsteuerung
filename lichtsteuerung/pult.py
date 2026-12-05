@@ -491,9 +491,9 @@ STORE_ARTEN = {"ueberschreiben": "Überschreiben", "zusammenfuehren": "Zusammenf
 STANDARD_EINSTELLUNGEN = {"store_leeren": True, "hilfe_gesehen": False, "go_auf_eins": False}   # hilfe: Karte im Pult einmal von selbst    # Programmer nach Store leeren (wie „Clear after Store“)
 EINS_MAX_S = 4.0                # „Go auf die Eins“: länger als einen langsamen Takt wartet Go nie
 # Eigene Presets (wie bei grandMA): gespeicherte Werte einer Feature-Art, zum Beispiel "Lieblingsblau"
-PRESET_ARTEN = {"dimmer": ("helligkeit",), "position": ("position", "punkt", "pan", "tilt"), "farbe": ("farbe",),
-                "gobo": ("gobo", "gobo_drehung"), "strahl": ("strobo_hz",)}
-PRESET_NAMEN = {"dimmer": "Helligkeit", "position": "Position", "farbe": "Farbe", "gobo": "Gobo", "strahl": "Strobo-Einstellung"}
+PRESET_ARTEN = {"dimmer": ("helligkeit",), "position": ("position", "punkt", "pan", "tilt"), "farbe": ("farbe", "farbrad"),
+                "gobo": ("gobo", "gobo_drehung"), "strahl": ("strobo_hz", "zoom", "fokus", "iris", "frost", "prisma")}
+PRESET_NAMEN = {"dimmer": "Helligkeit", "position": "Position", "farbe": "Farbe", "gobo": "Gobo", "strahl": "Strahl (Strobo, Zoom, Prisma …)"}
 
 
 def tempo_faktor(fader: float) -> float:
@@ -1753,7 +1753,9 @@ class Pult:
         for geraet_id in self.auswahl:
             alt = ergebnis.get(geraet_id, Eigenschaften())
             ergebnis[geraet_id] = alt.kopie(helligkeit=1.0, farbe=(1.0, 1.0, 1.0), gobo="Offen",
-                                            gobo_drehung=0.0, strobo_hz=0.0)
+                                            gobo_drehung=0.0, strobo_hz=0.0, prisma=False, farbrad=None,
+                                            iris=1.0 if alt.iris is not None else None,
+                                            frost=0.0 if alt.frost is not None else None)
         return ergebnis
 
     def _gruppen_master(self, zustand: dict) -> dict:
@@ -1869,6 +1871,8 @@ class Pult:
             gemischt = mischen(unten, e, fader)
             ergebnis[geraet_id] = gemischt.kopie(gobo=e.gobo if fader > 0.5 else unten.gobo,
                                                  gobo_drehung=e.gobo_drehung if fader > 0.5 else unten.gobo_drehung,
+                                                 prisma=e.prisma if fader > 0.5 else unten.prisma,
+                                                 farbrad=e.farbrad if fader > 0.5 else unten.farbrad,
                                                  strobo_hz=e.strobo_hz if fader >= 1 else 0.0)
         return ergebnis
 
