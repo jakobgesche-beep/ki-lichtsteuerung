@@ -117,7 +117,7 @@ class KiKonto:
 
     def status(self) -> dict:
         return {"bereit": self.bereit(), "quelle": self.schluessel.quelle(), "maskiert": self.schluessel.maskiert(),
-                "modell": self.modell(), "modell_schnell": self.modell_schnell(),
+                "modell": self.modell(),
                 "kosten_cent": {b: round(c, 1) for b, c in self.kosten.items()},
                 "kosten_gesamt_cent": round(sum(self.kosten.values()), 1)}
 
