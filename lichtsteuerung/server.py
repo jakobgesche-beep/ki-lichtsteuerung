@@ -584,6 +584,17 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
             return {"pools": show.pult.pools.zustand(), "formen": FORM_GRUPPEN, "form_namen": EFFEKT_ARTEN,
                     "richtungen": RICHTUNGEN, "uebergaenge": UEBERGAENGE, "speed": show.pult.speed_info()}
 
+    @app.get("/api/ansicht")
+    def ansicht_lesen():
+        """Das Fenster-Feld am Mac, wie es zuletzt war (None: noch nie eingerichtet)."""
+        with show.sperre:
+            return {"ansicht": show.pult.ansicht}
+
+    @app.post("/api/ansicht")
+    def ansicht_speichern(auftrag: dict = Body(...)):
+        with show.sperre:
+            return {"ansicht": show.pult.ansicht_setzen(auftrag)}
+
     @app.post("/api/programmer/encoder")
     def programmer_encoder(auftrag: dict = Body(...)):
         """Drehregler am Mac (wie am iPad): {"attribut": "helligkeit|pan|tilt|strobo_hz|farbton|saettigung",

@@ -25,7 +25,7 @@ from collections import deque
 from pathlib import Path
 from typing import Optional
 
-from . import daten, matricks as mx, showtasten
+from . import ansicht as ansicht_mod, daten, matricks as mx, showtasten
 from .cues import Sequenzen, index_von_nr, ist_nr, naechste_nr, nr_dazwischen, nr_text, nr_wert, nummern_ordnen
 from .herkunft import Herkunft
 from .phaser import (BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, Effekte, ebene_von, effekt_sorte,  # noqa: F401 (für andere Module)
@@ -213,6 +213,8 @@ def _ziel_loser_pruefer(art: str):
     def pruefen(eintrag: dict) -> list:
         if art == "matricks":
             return mx.pruefe(eintrag)
+        if art == "view":
+            return ansicht_mod.pruefe(eintrag)
         return []
     return pruefen
 
@@ -402,8 +404,13 @@ class Pult:
         roh = daten.lese_json(Path(belegung_pfad), {"executoren": []})
         self.speed = SpeedMasters(roh.get("speed"))      # Speed-Master 1–5 (1 = früher der Tempo-Fader)
         self.musik_bpm = 120.0
-        self.pools = Pools(Path(belegung_pfad).parent / "pools.json",
+        pools_pfad = Path(belegung_pfad).parent / "pools.json"
+        pools_neu = not pools_pfad.exists()
+        self.pools = Pools(pools_pfad,
                            {"phaser": _phaser_pruefen, **{a: _ziel_loser_pruefer(a) for a in POOL_ARTEN if a != "phaser"}})
+        if pools_neu:                                   # erster Start mit Pools: Views ab Werk in den View-Pool
+            for nr, name, fenster in ansicht_mod.STANDARD_VIEWS:
+                self.pools.speichern("view", nr, {"fenster": fenster}, name)
         self.programmer.pool = self.pools.nach_nr("phaser")
         self.matricks: dict = {}       # MAtricks im Programmer (wie die MAtricks-Leiste am Pult)
         self.auswahl = []              # gewählte Geräte, wie die gelbe Auswahl bei grandMA
@@ -435,6 +442,8 @@ class Pult:
         self.tempo_getippt: Optional[float] = None
         self.tempo_quelle = "ton"         # "ton": vom Mikrofon, "tap": getippt
         self.grand = max(0.0, min(1.0, float(roh.get("grand", 1.0))))
+        ansicht = roh.get("ansicht")
+        self.ansicht = ansicht_mod.bereinigt(ansicht) if ansicht and not ansicht_mod.pruefe(ansicht) else None
         einstellungen = roh.get("einstellungen") if isinstance(roh.get("einstellungen"), dict) else {}
         self.einstellungen = {k: einstellungen[k] if isinstance(einstellungen.get(k), type(v)) else v
                               for k, v in STANDARD_EINSTELLUNGEN.items()}
@@ -504,7 +513,17 @@ class Pult:
         self._speichern_ab = None
         daten.schreibe_json(self.belegung_pfad, {"executoren": [e.eintrag() for e in self.executoren],
                                                  "grand": round(self.grand, 3), "einstellungen": self.einstellungen,
-                                                 "seiten_namen": self.seiten_namen, "speed": self.speed.eintraege()})
+                                                 "seiten_namen": self.seiten_namen, "speed": self.speed.eintraege(),
+                                                 **({"ansicht": self.ansicht} if self.ansicht else {})})
+
+    def ansicht_setzen(self, ansicht: dict) -> dict:
+        """Das Fenster-Feld der Oberfläche, wie es gerade ist (nicht der View-Pool)."""
+        fehler = ansicht_mod.pruefe(ansicht)
+        if fehler:
+            raise ValueError(" ".join(fehler))
+        self.ansicht = ansicht_mod.bereinigt(ansicht)
+        self.belegung_speichern()
+        return self.ansicht
 
     def einstellung_setzen(self, **werte) -> None:
         """Pult-Einstellungen, zum Beispiel store_leeren (Programmer nach Store leeren)."""
