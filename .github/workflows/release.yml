@@ -1,7 +1,7 @@
 # Tag vX.Y.Z pushen: testet, baut Mac- und Windows-App und legt das Release an.
 # Die App findet das neue Release dann selbst über latest.json.
 # Zweig win-probe pushen: nur Windows bauen und testen, ohne Release.
-# Zweig mac-probe pushen: Mac (mit Gesang) und Windows bauen und testen, ohne Release.
+# Zweig mac-probe pushen: Mac und Windows bauen und testen, ohne Release.
 name: Release
 on:
   push:
@@ -40,9 +40,9 @@ jobs:
           path: |
             dist/*.zip
             dist/*.dmg
-  gesang-geraet:
-    # Nur Probe-Zweig: Gesang mit einem echten Core-Audio-Gerät statt X32. „BlackHole 16ch“ ist ein virtuelles
-    # 16-Kanal-Gerät: Was auf Ausgang k geht, kommt auf Eingang k wieder an (wie ein Kabel). Siehe werkzeuge/gesang_echtgeraet.py
+  ton-geraet:
+    # Nur Probe-Zweig: Lichtsteuerung mit einem echten Core-Audio-Gerät. „BlackHole 16ch“ ist ein virtuelles
+    # 16-Kanal-Gerät (wie das X32 über USB). Prüft echtes PortAudio unter Last (Abstürze beim Beenden vom 29.11.).
     if: github.ref == 'refs/heads/mac-probe'
     runs-on: macos-15
     steps:
@@ -50,20 +50,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install numpy sounddevice
-      - run: gesang/bauen.sh
       - name: BlackHole 16ch installieren
         run: |
           brew install --cask blackhole-16ch
           sudo killall coreaudiod || true
           sleep 5
-          gesang/build/Gesang --geraete
-      - run: python werkzeuge/gesang_echtgeraet.py --mit-sudo
-      - name: Lichtsteuerung – echtes PortAudio unter Last (Abstürze beim Beenden vom 29.11.)
-        if: ${{ !cancelled() }}            # läuft auch, wenn die Gesang-Messung davor rot war
-        run: |
-          pip install -r requirements.txt
-          python werkzeuge/portaudio_stress.py --geraet "BlackHole 16ch" --runden 40
+      - run: pip install -r requirements.txt
+      - run: python werkzeuge/portaudio_stress.py --geraet "BlackHole 16ch" --runden 40
   windows:
     runs-on: windows-latest
     steps:

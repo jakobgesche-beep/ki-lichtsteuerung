@@ -3,7 +3,6 @@
 import { showSeite } from "./show.js";
 import { liveSeite } from "./live.js";
 import { ablaufSeite } from "./ablauf.js";
-import { gesangSeite } from "./gesang.js";
 import { pultSeite } from "./pult.js";
 import { probeSeite } from "./probe.js";
 import { profileSeite } from "./profile.js";
@@ -27,7 +26,6 @@ const views = [
   ["Live", liveSeite],
   ["Ablauf", ablaufSeite],
   ["Probe", probeSeite],
-  ["Gesang", gesangSeite],
   ["Setup", null, [["Patch", patchSeite], ["Positionen", positionenSeite], ["Profile", profileSeite], ["Katalog", katalogSeite], ["DMX-Test", dmxTestSeite], ["MIDI", midiSeite], ["iPad", ipadSeite], ["X32", x32Seite], ["Sicherung", sicherungSeite]]],
 ];
 
@@ -89,31 +87,14 @@ abonnieren((live) => {
     <span class="chip">${bpm}</span>
     ${live.takt?.hinweis ? `<span class="chip ${live.takt.hinweis.farbe}" title="Das hört die Musik-Erkennung gerade">${t(live.takt.hinweis.text)}</span>` : ""}
     <span class="chip">${live.automatik ? "Automatik" : "Automatik aus"}</span>
-    <span class="chip ${live.pult.blind ? "warn" : ""}">${live.pult.blind ? "Blind" : "Programmer live"}</span>
-    ${gesangChip(live.gesang)}`;
+    <span class="chip ${live.pult.blind ? "warn" : ""}">${live.pult.blind ? "Blind" : "Programmer live"}</span>`;
   if (status.dataset.inhalt !== inhalt_) { status.innerHTML = inhalt_; status.dataset.inhalt = inhalt_; }
-  // Großes Banner, wenn das Gesang-Programm Hilfe am Pult braucht
-  const g = live.gesang, banner = document.getElementById("gesang-banner");
-  const text = g && ["rot", "gelb"].includes(g.banner_art) ? g.banner : "";
-  if (banner.textContent !== text) { banner.textContent = text; banner.hidden = !text; }
-  banner.classList.toggle("gelb", g?.banner_art === "gelb");
   // Kurznachricht von einem anderen Platz: blinkt groß, bis jemand OK drückt
   nachrichtenBand(document.getElementById("nachricht-band"), live.nachrichten);
   // Akku / Deckel zu während DMX an ist (3.12.: Hub ohne Strom → Akku → Deckel zu → Mac schlief)
   const rechner = document.getElementById("rechner-banner"), warnung = live.rechner_warnung || "";
   if (rechner.textContent !== warnung) { rechner.textContent = warnung; rechner.hidden = !warnung; }
 });
-
-function gesangChip(g) {
-  if (!g || (!g.laeuft && !g.weg)) return "";
-  if (!g.laeuft) return `<span class="chip warn rot-blink">Gesang weg!</span>`;
-  const linien = (g.linien || []).filter((l) => l.an);
-  // Stiller Kanal (vom X32 kommt nichts) ist so schlimm wie CLEAN wegen Fehler: Auf dem Rückweg ist nichts zu hören
-  const schlecht = linien.some((l) => ["clean_fehler", "kanal_fehlt"].includes(l.zustand) || l.eingang_still)
-    || ["geraet_fehlt", "fehler"].includes(g.zustand);
-  const halb = linien.some((l) => ["ausgelassen", "clean", "bypass", "stumm"].includes(l.zustand));
-  return `<span class="chip ${schlecht ? "warn" : halb ? "" : "an"}" title="Gesang-Programm">Gesang ${schlecht ? "!" : halb ? "~" : "✓"}</span>`;
-}
 
 zeige(Math.max(0, views.findIndex(([n]) => n === erinnern("view"))));
 

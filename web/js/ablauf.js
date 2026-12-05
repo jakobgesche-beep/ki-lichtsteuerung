@@ -5,7 +5,7 @@ import { api, senden, t, meldung } from "./api.js";
 import { abonnieren } from "./verbindung.js";
 import { nachrichtenKasten } from "./nachrichten.js";
 
-const ZEIGEN = [["licht", "Licht"], ["ton", "Ton FOH"], ["monitor", "Monitor"], ["gesang", "Gesang"], ["funk", "Funk"]];
+const ZEIGEN = [["licht", "Licht"], ["ton", "Ton FOH"], ["monitor", "Monitor"], ["funk", "Funk"]];
 
 // „Funk 1 = Max, Funk 2: Lea“ ↔ {"Funk 1": "Max", "Funk 2": "Lea"}
 function mikrosLesen(text) {

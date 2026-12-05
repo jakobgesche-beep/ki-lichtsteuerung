@@ -46,10 +46,10 @@ STILL_S = 4.0             # so lange keine Nachricht: Tasten des iPads loslassen
 SENDEN_S = 0.5            # so lange darf eine Sendung hängen (plus Zeit für große Nachrichten), sonst: Verbindung tot
 INTERNET_S = 30.0
 MAX_CHAT = 30             # so viele Chat-Zeilen gehen ans iPad
-# Was die anderen Plätze (Ton, Monitor, Gesang, Funk) bekommen: kein Licht, sondern den ganzen Ablauf, die
-# Nachrichten und den Musik-Hinweis („Ansage“, „Applaus“). Der Gesang-Platz sieht dazu das Gesang-Programm.
+# Was die anderen Plätze (Ton, Monitor, Funk) bekommen: kein Licht, sondern den ganzen Ablauf, die
+# Nachrichten und den Musik-Hinweis („Ansage“, „Applaus“). Der Funk-Platz sieht dazu die Funkmikros am X32.
 PLATZ_TEILE = ("ablauf_voll", "nachrichten", "hinweis", "netz")
-PLATZ_EXTRA = {"gesang": ("gesang", "gesang_effekte"), "funk": ("x32_funk",)}
+PLATZ_EXTRA = {"funk": ("x32_funk",)}
 
 
 def _r(wert, stellen=3):
@@ -129,7 +129,6 @@ def stand(show, mit_buehne: bool) -> dict:
                  "entwurf": _entwurf(show.chat.entwurf), "bereit": show.ki.status().get("bereit", False)},
         "dmx": {"an": show.ausgabe.eingeschaltet, "verbunden": bool(show.ausgabe.status().get("verbunden"))},
         "meld": sorted(set(show.meldungen))[:8] + pult.aktuelle_hinweise(),
-        "gesang": _gesang(show),
     }
     if mit_buehne:
         geraete = show.simulator.lies(show.letztes_bild)
@@ -141,23 +140,6 @@ def stand(show, mit_buehne: bool) -> dict:
                                   "richtung": [_r(r, 2) for r in g["richtung"]] if g.get("richtung") else None}
                                  for g in vorschau] if vorschau else None)
     return ergebnis
-
-
-def _gesang(show) -> Optional[dict]:
-    """Gesang-Programm fürs iPad: nur Anzeige (Ampel, Banner, Pegel pro Kanal)."""
-    g = show.gesang.zustand()
-    if not g["laeuft"] and not g.get("weg"):
-        return None
-    def db(wert, sonst):
-        return round(float(wert)) if isinstance(wert, (int, float)) else sonst
-    return {"laeuft": g["laeuft"], "weg": g.get("weg", False), "banner": g["banner"], "banner_art": g["banner_art"],
-            "zustand": g.get("zustand"), "geraet": g.get("geraet"), "handy_an": g.get("handy_an", False),
-            "linien": [{"name": l.get("name"), "an": bool(l.get("an")), "zustand": l.get("zustand"), "preset": l.get("preset"),
-                        "clean_kanal": l.get("clean_kanal") or "", "ausgelassen": list(l.get("ausgelassen") or []),
-                        "gruende": dict(l.get("gruende") or {}), "still": bool(l.get("eingang_still")),
-                        "eingang": l.get("eingang"),
-                        "ein": db(l.get("ein_db"), -120), "aus": db(l.get("aus_db"), -120), "komp": db(l.get("komp_db"), 0)}
-                       for l in g["linien"]]}
 
 
 def _entwurf(entwurf: Optional[dict]) -> Optional[dict]:
@@ -196,7 +178,7 @@ def x32_funk(show) -> dict:
 def platz_teil(teil: dict, platz: str) -> dict:
     """Der Teil des Stands, den ein Gerät an diesem Platz bekommt (das Lichtpult bekommt alles)."""
     if platz == "licht":
-        return {k: v for k, v in teil.items() if k not in ("ablauf_voll", "hinweis", "gesang_effekte", "x32_funk")}
+        return {k: v for k, v in teil.items() if k not in ("ablauf_voll", "hinweis", "x32_funk")}
     return {k: teil[k] for k in PLATZ_TEILE + PLATZ_EXTRA.get(platz, ()) if k in teil}
 
 
@@ -473,9 +455,6 @@ class Hub:
                 teil["ablauf_voll"] = self.show.ablauf.zustand()
             if "funk" in plaetze:
                 teil["x32_funk"] = x32_funk(self.show)
-            if "gesang" in plaetze:
-                self.show.gesang.effekte_gewuenscht = time.monotonic()      # Gesang-Schalter holen lassen
-                teil["gesang_effekte"] = self.show.gesang.effekte_stand()
         finally:
             self.show.sperre.release()
         teil["hinweis"] = teil["musik"]["hinweis"]

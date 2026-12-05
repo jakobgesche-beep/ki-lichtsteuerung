@@ -13,7 +13,7 @@ function reglerText(regler) {
 
 const FARBE = { rot: "#ff3b30", orange: "#ff8000", gelb: "#ffd60a", gruen: "#34c759", cyan: "#32d2f5", blau: "#2f6bff",
                 lila: "#8e5cf7", pink: "#ff2d92", weiss: "#ffffff", warmweiss: "#ffd9a0" };
-const GRUPPE_KLASSE = { "Looks": "k-look", "Halten und Not": "k-halten", "Show": "k-show", "Gesang": "k-gesang",
+const GRUPPE_KLASSE = { "Looks": "k-look", "Halten und Not": "k-halten", "Show": "k-show",
                         "Moving Heads": "k-spot", "Farben": "k-farbe", "Fader": "k-fader", "Fader fest": "k-fader",
                         "Cue-Tasten": "k-cue", "Programmieren": "k-pult" };
 const MODUS_KURZ = { halten: "halten", umschalten: "an/aus" };
@@ -25,9 +25,6 @@ const MODUS_HILFE = { druecken: "Einmal auslösen, wenn du drückst.",
 function kurzName(aufgabe, name) {
   if (!aufgabe) return "";
   if (aufgabe.startsWith("look:") && aufgabe !== "look:aus") return name.replace(/^Look (\d): /, "$1\n");
-  if (aufgabe.startsWith("gesang:szene:")) return "Szene\n" + aufgabe.slice(13);
-  if (aufgabe === "gesang:alle_stumm") return "Gesang\nalle stumm";
-  if (aufgabe.startsWith("gesang:")) return name.replace(/^Gesang /, "").replace(": ", "\n");
   if (aufgabe.startsWith("spot:") && aufgabe !== "spot:aus") return "Spot\n" + aufgabe.slice(5);
   if (/^farbe[12]:/.test(aufgabe)) return name.replace(": ", "\n");
   if (/^cue:\d+$/.test(aufgabe)) return "Cue\n" + aufgabe.slice(4);
@@ -229,7 +226,7 @@ export function midiSeite(wurzel) {
       if (a.gruppe !== gruppe) { optionen += `${gruppe ? "</optgroup>" : ""}<optgroup label="${t(a.gruppe)}">`; gruppe = a.gruppe; }
       optionen += `<option value="${t(a.schluessel)}" ${b && b.aufgabe === a.schluessel ? "selected" : ""}>${t(a.name)}</option>`;
     }
-    if (b && !z.aufgaben.some((a) => a.schluessel === b.aufgabe)) {      // z. B. Gesang-Szene, wenn Gesang gerade nicht läuft
+    if (b && !z.aufgaben.some((a) => a.schluessel === b.aufgabe)) {      // z. B. Spot auf eine Position, die es gerade nicht gibt
       optionen += `</optgroup><option value="${t(b.aufgabe)}" selected>${t(b.name)}</option>`;
     }
     feld("ed-aufgabe").innerHTML = optionen + (gruppe ? "</optgroup>" : "");
@@ -242,7 +239,6 @@ export function midiSeite(wurzel) {
                                                                          : "Ein Druck 100 %, der nächste zurück auf den Wert von vorher.");
     else if (b) hinweise.push(MODUS_HILFE[b.modus]);
     if (b && b.aufgabe.startsWith("halten:")) hinweise.push("Weiß, Strobo und Dunkel gehen aus Sicherheit nach 20 s von selbst aus.");
-    if (b && b.aufgabe.startsWith("gesang:")) hinweise.push("Schaltet im Gesang-Programm (es muss laufen). Was passiert ist, steht links unter „Zuletzt am Gerät“.");
     if (b && b.aufgabe.startsWith("spot:")) hinweise.push("Alle Moving Heads zeigen weiß auf diese Position (wie der Finger in der Draufsicht).");
     if (b && b.aufgabe.startsWith("look:") && b.modus !== "druecken") hinweise.push("Beim Ausschalten kommt der Look von vorher zurück.");
     // Fader-Aufgaben: wahlweise fest (immer derselbe Fader, egal welche Seite)

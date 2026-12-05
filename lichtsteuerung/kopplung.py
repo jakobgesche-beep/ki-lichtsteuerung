@@ -35,13 +35,18 @@ ZULETZT_SPEICHERN_S = 60.0     # „zuletzt gesehen“ höchstens einmal pro Min
 ARTEN = {"symbol": "Symbol", "safari": "Safari", "browser": "Browser"}
 # Welcher Platz ein Gerät ist – das legt das MacBook beim Öffnen des Fensters fest, nicht das Gerät selbst.
 # „ipad“ = Lichtpult (darf alles), die anderen sehen den Ablauf und Nachrichten (Funk schaltet den Ablauf weiter).
-ROLLEN = {"ipad": "Lichtpult", "ton": "Ton FOH", "monitor": "Monitor", "gesang": "Gesang", "funk": "Funk + Ablauf"}
-PLATZ_VON_ROLLE = {"ipad": "licht", "handy": "licht", "ton": "ton", "monitor": "monitor", "gesang": "gesang", "funk": "funk"}
+ROLLEN = {"ipad": "Lichtpult", "ton": "Ton FOH", "monitor": "Monitor", "funk": "Funk + Ablauf"}
+PLATZ_VON_ROLLE = {"ipad": "licht", "handy": "licht", "ton": "ton", "monitor": "monitor", "funk": "funk"}
+# Bis 3.4 gab es den Platz „Gesang“ (Gesang-Programm). Seit 4.0 ist er weg: Solche Geräte sehen nur noch zu (wie Ton FOH)
+# und werden nie zum Lichtpult.
+ALTE_ROLLEN = {"gesang": "ton"}
 
 
 def platz_von(rolle: str) -> str:
-    """Der Arbeitsplatz zu einer Rolle (alte Einträge ohne Rolle sind iPad-Pulte)."""
-    return PLATZ_VON_ROLLE.get(str(rolle or "ipad"), "licht")
+    """Der Arbeitsplatz zu einer Rolle (alte Einträge ohne Rolle sind iPad-Pulte). Eine unbekannte Rolle darf nur
+    zusehen – sie wird nie zum Lichtpult."""
+    rolle = str(rolle or "ipad")
+    return PLATZ_VON_ROLLE.get(ALTE_ROLLEN.get(rolle, rolle), "ton")
 
 
 def fingerabdruck(token: str) -> str:
@@ -55,6 +60,9 @@ class Kopplung:
         self.sperre = threading.Lock()
         roh = daten.lese_json_sicher(self.pfad, {}) or {}
         self.geraete = [g for g in roh.get("geraete", []) if isinstance(g, dict) and len(str(g.get("hash", ""))) == 64]
+        for g in self.geraete:
+            if g.get("rolle") in ALTE_ROLLEN:
+                g["rolle"] = ALTE_ROLLEN[g["rolle"]]
         self.pin: Optional[str] = None
         self.fenster_bis = 0.0
         self.fenster_rolle = "ipad"

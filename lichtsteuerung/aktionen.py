@@ -29,7 +29,7 @@ class Sitzung:
     def __init__(self, show, name: str = "iPad", platz: str = "licht"):
         self.show = show
         self.name = name
-        self.platz = platz                # licht (iPad-Pult), ton, monitor, gesang, funk
+        self.platz = platz                # licht (iPad-Pult), ton, monitor, funk
         self.flashes: set = set()
         self.temps: set = set()           # gehaltene Temp-Tasten (Fader-Nummern)
         self.halten: set = set()
@@ -391,27 +391,6 @@ def nachricht_gesehen(show, d, sitzung):
     show.nachrichten.gesehen(int(_zahl(d, "nr", 0, 1e9)), sitzung.platz)
 
 
-def gesang_schalten(show, d, sitzung):
-    """Gesang-Platz: Hall, Echo, Tonhöhe, Effekte aus, Clean oder Stumm einer Linie an/aus (wartet auf Gesang, max. 1,5 s)."""
-    linie = int(_zahl(d, "linie", 1, 4))
-    schalter = str(d.get("schalter", ""))
-    an = d.get("an")
-    return {"text": show.gesang.schalten("linie", f"{schalter}:{linie}", None if an is None else bool(an))}
-
-
-def gesang_mix(show, d, sitzung):
-    """Gesang-Platz: wie viel Hall, Echo oder Tonhöhe (0 bis 1)."""
-    return {"text": show.gesang.mischen(int(_zahl(d, "linie", 1, 4)), str(d.get("feld", "")), _zahl(d, "wert", 0, 1))}
-
-
-def gesang_szene(show, d, sitzung):
-    """Gesang-Platz: eine Gesang-Szene laden (weich, schaltet nichts laut)."""
-    name = str(d.get("name", ""))
-    if name not in show.gesang.szenen_namen:
-        raise ValueError("Diese Gesang-Szene gibt es nicht.")
-    return {"text": show.gesang.schalten("szene", name)}
-
-
 def go_auf_eins_alle(show, d, sitzung):
     """Schalter für alle Fader: Jedes Go wartet auf die nächste Eins im Takt (zweites Go = sofort)."""
     with show.sperre:
@@ -565,7 +544,6 @@ AKTIONEN: dict = {
     "exec_farbe": exec_farbe, "exec_einstellungen": exec_einstellungen, "go_auf_eins_alle": go_auf_eins_alle,
     "ablauf_weiter": ablauf_weiter, "ablauf_zurueck": ablauf_zurueck, "akku": akku,
     "nachricht": nachricht, "nachricht_gesehen": nachricht_gesehen,
-    "gesang_schalten": gesang_schalten, "gesang_mix": gesang_mix, "gesang_szene": gesang_szene,
     # Show
     "look": look, "farben": farben, "halten": halten, "tap": tap, "song": song, "automatik": automatik,
     "profil": profil, "followspot": followspot, "dmx": dmx, "aufblitzen": aufblitzen,
@@ -577,7 +555,6 @@ LANGSAM = {"chat", "chat_uebernehmen", "profil", "dmx", "song"}   # laufen in ei
 # Die anderen Plätze fassen das Licht nicht an: Nachrichten für alle, Funk + Ablauf schaltet dazu den Ablauf weiter
 NACHRICHTEN = {"nachricht", "nachricht_gesehen"}
 PLATZ_DARF: dict = {"ton": NACHRICHTEN, "monitor": NACHRICHTEN,
-                    "gesang": NACHRICHTEN | {"gesang_schalten", "gesang_mix", "gesang_szene"},
                     "funk": NACHRICHTEN | {"ablauf_weiter", "ablauf_zurueck", "akku"}}
 
 

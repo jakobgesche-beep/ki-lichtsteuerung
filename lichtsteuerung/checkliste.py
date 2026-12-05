@@ -39,22 +39,6 @@ def _ton_stand(show) -> list:
     return teile
 
 
-def _gesang_stand(show) -> str:
-    """Welche Linien das Gesang-Programm gerade bearbeitet (zum Abhaken am X32), sonst ein Hinweis."""
-    z = show.gesang.zustand()
-    if not z["laeuft"]:
-        return ("<p class='hinweis'>Das Gesang-Programm ist gerade nicht offen. Diesen Teil nur machen, wenn Gesang am "
-                "Abend benutzt wird.</p>")
-    aktive = [l for l in z["linien"] if l.get("an")]
-    if not aktive:
-        return "<p class='hinweis'>Gesang ist offen, aber keine Linie ist an (Gesang-Programm: Setup → Kanäle).</p>"
-    zeilen = "".join(f"<tr><td><span class='kasten'></span></td><td>{escape(str(l.get('name') or ''))}</td><td>USB {l.get('eingang')}</td>"
-                     f"<td>USB {l.get('ausgang')}</td><td>{escape(str(l.get('clean_kanal') or '–'))}</td>"
-                     f"<td>{escape(str(l.get('preset') or ''))}</td></tr>" for l in aktive)
-    return ("<table><tr><th></th><th>Linie</th><th>vom X32</th><th>zurück zum X32</th><th>Clean am Pult</th><th>Preset</th></tr>"
-            f"{zeilen}</table>")
-
-
 def seite(show) -> str:
     geraete = patchplan.eintraege(show)
     zeilen = "".join(f"""
@@ -132,16 +116,7 @@ ohne Internet; das MacBook kann immer alles.</p>
 {_schritt("Konzert-Check: Alle Kanal-Rollen haben etwas gehört.")}
 </ol>
 
-<h2>5. Gesang (nur wenn benutzt)</h2>
-{_gesang_stand(show)}
-<ol>
-{_schritt("Am X32: Routing → Inputs 25–32 = „Card 9–16“. Dann kommt der Rückweg USB 9 auf Kanal 25 an, USB 10 auf 26 …", "Ist der Block 25–32 belegt: einen anderen freien 8er-Block nehmen.")}
-{_schritt("Pro Linie: Rückweg-Kanal auf den Fader (EQ und Kompressor am X32 dort neutral lassen). Den Original-Kanal stumm direkt daneben legen: Das ist der Clean-Kanal für den Notfall.")}
-{_schritt("Lichtsteuerung → Reiter Gesang → „Gesang-Programm öffnen“. Beim ersten Mal den Mikrofon-Zugriff erlauben. Oben steht „Gesang ✓“.")}
-{_schritt("Hörprobe: Jede Linie kurz mit „Effekte aus“ vergleichen. Klingt etwas falsch: Linie aus und am Pult den Clean-Kanal nehmen.")}
-</ol>
-
-<h2>6. iPad-Pult</h2>
+<h2>5. iPad-Pult</h2>
 <p class="hinweis">Gekoppelte iPads: {ipads}. Fällt das iPad aus, läuft das Licht weiter; dann alles am MacBook.</p>
 <ol>
 {_schritt("MacBook und iPad im selben WLAN (Router der Technik-AG, ohne Gast-Netz).")}
@@ -151,7 +126,7 @@ ohne Internet; das MacBook kann immer alles.</p>
 {_schritt("Am Abend: Geführter Zugriff an, dann kann niemand aus Versehen die App verlassen.", "Einmalig: Einstellungen → Bedienungshilfen → Geführter Zugriff einschalten. Starten: im Lichtpult dreimal die Seitentaste (oder Home-Taste) drücken.")}
 </ol>
 
-<h2>7. Durchspielen</h2>
+<h2>6. Durchspielen</h2>
 <ol>
 {_schritt("Profil „Weihnachtszauber“ wählen, Musik-Automatik an.")}
 {_schritt("Zwei Songs mit Automatik: Wird der Refrain stärker, bleiben ruhige Stellen ruhig?")}
@@ -167,7 +142,6 @@ ohne Internet; das MacBook kann immer alles.</p>
 <li>iPad geht nicht: am MacBook weiter bedienen (gleiche Tasten, Seite Show oder Pult).</li>
 <li>Licht soll sofort dunkel: Taste <b>B</b> (Blackout). Nur helles Licht: Taste <b>W</b> (Warmweiß). Automatik anhalten: <b>P</b>.</li>
 <li>Kein Ton (Kabel raus): Das Licht hält kurz die Musik und geht dann aufs Grundlicht. Kabel wieder einstecken, der Ton kommt von selbst zurück.</li>
-<li>Rotes Gesang-Banner (Mac oder iPad): am Pult die Rückweg-Kanäle stumm und die Clean-Kanäle an. Danach in Ruhe Gesang neu öffnen.</li>
 <li>Programm hängt: Programm beenden und neu starten. Patch, Profil, Ton-Eingang und iPad sind danach wieder da; DMX neu einschalten.</li>
 </ol></div>
 <p class="nicht-drucken"><button onclick="print()">Drucken</button></p>

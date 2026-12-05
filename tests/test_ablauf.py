@@ -10,7 +10,7 @@ from lichtsteuerung.show import Show
 PUNKTE = [
     {"art": "ansage", "titel": "Begrüßung", "notizen": {"licht": "Seite 2, Rednerpult", "funk": "Funk 1 an Frau K."},
      "seite": 2, "mikros": {"Funk 1": "Frau K."}},
-    {"art": "song", "titel": "Boböd", "song": "Boböd", "notizen": {"gesang": "Szene Hall groß"}, "seite": 1,
+    {"art": "song", "titel": "Boböd", "song": "Boböd", "notizen": {"monitor": "Keys lauter"}, "seite": 1,
      "mikros": {"Funk 1": "Max", "Funk 2": "Lea"}},
     {"art": "pause", "titel": "Pause", "mikros": {"Funk 2": "Lea"}},
 ]
@@ -27,7 +27,7 @@ def test_punkte_werden_sauber_und_bleiben_nach_dem_neustart(tmp_path):
     a.punkte_setzen(PUNKTE + [{"art": "quatsch", "titel": "  viel   Platz  ", "seite": 9, "notizen": {"licht": "x" * 400}}])
     letzter = a.punkte[-1]
     assert letzter["art"] == "sonst" and letzter["titel"] == "viel Platz" and letzter["seite"] is None
-    assert len(letzter["notizen"]["licht"]) == 300 and set(letzter["notizen"]) == {"licht", "ton", "monitor", "gesang", "funk"}
+    assert len(letzter["notizen"]["licht"]) == 300 and set(letzter["notizen"]) == {"licht", "ton", "monitor", "funk"}
     assert a.aktuell == -1 and a.jetzt() is None and a.naechster()["titel"] == "Begrüßung"
     a.weiter()
     assert a.jetzt()["titel"] == "Begrüßung" and a.seit == 1000.0

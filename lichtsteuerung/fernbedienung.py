@@ -417,7 +417,7 @@ class Fernbedienung:
             html = (TABLET / "index.html").read_text("utf-8").replace("{{VERSION}}", VERSION)
             return HTMLResponse(html)
 
-        # Handy-Seite für die anderen Plätze (Ton, Monitor, Gesang, Funk): Ablauf, eigene Notiz, Nachrichten
+        # Handy-Seite für die anderen Plätze (Ton, Monitor, Funk): Ablauf, eigene Notiz, Nachrichten
         @app.get("/platz")
         @app.get("/platz/")
         def platz_seite():

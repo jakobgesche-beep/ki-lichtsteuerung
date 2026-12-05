@@ -1,11 +1,10 @@
-// Die Seite für die anderen Plätze: Ton FOH, Monitor, Gesang, Funk + Ablauf – meist auf einem Handy.
+// Die Seite für die anderen Plätze: Ton FOH, Monitor, Funk + Ablauf – meist auf einem Handy.
 // Jeder sieht, was jetzt dran ist, was als Nächstes kommt, und groß die Notiz für genau seinen Platz.
 // Funk + Ablauf drückt „Weiter“, sieht den Mikro-Tausch und hakt Akkus ab. Alle können Kurznachrichten schicken.
 // Das Licht fasst hier niemand an: Das prüft auch das MacBook (aktionen.PLATZ_DARF).
 import { verbinden, koppeln, token, stand, abonnieren, befehl } from "./verbindung.js";
 import { el, t, erinnern, merken, meldung } from "./hilfe.js";
 import { nachrichtBand, nachrichtSenden, meinPlatz } from "./nachrichten.js";
-import { gesangPlatz } from "./platz_gesang.js";
 
 const ZEICHEN = { song: "♪", rede: "🎤", ansage: "📣", pause: "☕", umbau: "🔧", sonst: "•" };
 
@@ -30,7 +29,7 @@ function koppelBildschirm(neu = false) {
   });
   document.body.replaceChildren(el("main.koppeln", {},
     el("h1", {}, neu ? "Neu koppeln" : "Show-Platz koppeln"),
-    el("p", {}, "Am MacBook in der Lichtsteuerung: Setup → iPad → Platz wählen (Ton, Monitor, Gesang, Funk) → „Koppeln“. Dort steht die 6-stellige PIN (5 Minuten gültig)."),
+    el("p", {}, "Am MacBook in der Lichtsteuerung: Setup → iPad → Platz wählen (Ton, Monitor, Funk) → „Koppeln“. Dort steht die 6-stellige PIN (5 Minuten gültig)."),
     el("div.koppel-formular", {}, el("label", {}, "PIN vom MacBook", pinFeld), el("label", {}, "Dein Name", name), los, text),
     el("p.leise", {}, "Tipp: Danach in Safari Teilen → „Zum Home-Bildschirm“. Das Symbol muss dann aber noch einmal gekoppelt werden.")));
   if (pin) setTimeout(() => pinFeld.focus(), 100);
@@ -71,7 +70,6 @@ function start() {
   const funk = el("section.platz-funk", { hidden: true });
   const akkus = el("section.platz-karte.platz-akkus", { hidden: true });
   const funkLive = el("section.platz-karte.platz-x32", { hidden: true });               // Funkmikros am X32 (nur Funk)
-  const gesang = el("section.platz-karte.platz-gesang", { hidden: true });             // nur am Gesang-Platz
   const liste = el("section.platz-karte.platz-liste");
   const wach = el("label.platz-wach", {}, el("input", { type: "checkbox" }), " Bildschirm bleibt an");
   const abgelehnt = el("div.abgelehnt", { hidden: true }, el("div.abgelehnt-kasten", {},
@@ -94,7 +92,7 @@ function start() {
 
   document.body.replaceChildren(el("div.platz-seite", {},
     el("header.platz-kopf", {}, punkt, titel, ruf),
-    band.element, hinweis, banner, jetzt, funk, funkLive, gesang, naechster, akkus, liste, el("footer.platz-fuss", {}, wach)),
+    band.element, hinweis, banner, jetzt, funk, funkLive, naechster, akkus, liste, el("footer.platz-fuss", {}, wach)),
     el("div.toasts", { id: "toasts" }), abgelehnt);
 
   // Bildschirm an lassen (Wake Lock; geht in Safari ab iOS 16.4) – Standard: an
@@ -190,12 +188,6 @@ function start() {
     }));
   }
 
-  const gesangTeil = gesangPlatz(gesang);
-  function gesangZeigen() {
-    gesang.hidden = meinPlatz() !== "gesang";
-    if (!gesang.hidden) gesangTeil.zeigen();
-  }
-
   abonnieren((s, teile) => {
     if (teile.includes("fest") && s.fest) {
       if (s.fest.platz === "licht") { location.replace("/pult/"); return; }      // ein Lichtpult-Schlüssel: dorthin
@@ -211,7 +203,6 @@ function start() {
     if (teile.includes("ablauf_voll") || teile.includes("fest")) ablaufZeigen();
     if (teile.includes("nachrichten") || teile.includes("fest")) band.zeigen();
     if (teile.includes("hinweis")) hinweisZeigen();
-    if (["gesang", "gesang_effekte", "ablauf_voll", "fest"].some((x) => teile.includes(x))) gesangZeigen();
     if (teile.includes("x32_funk") || teile.includes("fest")) funkLiveZeigen();
   });
   setInterval(ablaufZeigen, 30000);                     // „seit … min“ weiterzählen

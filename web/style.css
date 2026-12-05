@@ -472,14 +472,12 @@ label.datei-knopf:hover { background: var(--kachel-hover); }
 .tastenbild small { display: block; font-size: 8.5px; opacity: .75; }
 .tastenbild .w.k-frei { background: #c9c9c9; color: #666; }
 .tastenbild .w.k-halten { background: #f6dfa6; }
-.tastenbild .w.k-gesang { background: #c7ebd2; }
 .tastenbild .w.k-spot { background: #ddd0f7; }
 .tastenbild .w.k-show, .tastenbild .w.k-fader, .tastenbild .w.k-farbe { background: #ececec; }
 .tastenbild .w.k-cue { background: #cfe3f7; }
 .tastenbild .w.k-pult, .tastenbild .s.k-pult { background: #f3c4c0; color: #111; }
 .tastenbild .s.k-fader { background: #1d2f22; color: #9be7b4; }
 .tastenbild .s.k-cue { background: #102a45; color: #a9cfff; }
-.tastenbild .s.k-gesang { background: #123a22; color: #9be7b4; }
 .tastenbild .s.k-spot { background: #2a1f45; color: #cdb8ff; }
 .tastenbild .s.k-look { background: #102a45; color: #a9cfff; }
 .tastenbild .s.k-frei { background: #2a2a2a; color: #777; }
@@ -551,7 +549,6 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .kanal-pegel { height: 10px; background: #1b1c1f; border-radius: 3px; overflow: hidden; }
 .kanal-pegel i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2fbf55, #e0a800 75%, #ff453a); transition: width 0.12s; }
 .check-fuss { display: flex; gap: 8px; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--linie); flex-wrap: wrap; }
-/* Gesang-Programm (nur Anzeige) */
 /* Kurznachrichten zwischen den Plätzen */
 .nachricht-band { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 10px 0; padding: 10px 14px;
                   border-radius: 6px; background: var(--auswahl); color: #000; font-size: 17px; animation: g-pochen 0.9s ease-in-out infinite; }
@@ -562,15 +559,11 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .nachricht-text input { flex: 1; min-width: 0; }
 .nachricht-liste { margin-top: 6px; display: grid; gap: 3px; font-size: 12px; }
 .nachricht-ok { color: #7fd69a; }
-.gesang-banner { margin: 6px 10px 0; padding: 12px 14px; border-radius: 6px; background: var(--rot); color: #fff;
+.warn-banner { margin: 6px 10px 0; padding: 12px 14px; border-radius: 6px; background: var(--rot); color: #fff;
                  font-size: 17px; font-weight: 800; letter-spacing: .3px; animation: g-pochen 1.2s ease-in-out infinite; }
 @keyframes g-pochen { 50% { filter: brightness(1.35); } }
-.gesang-banner.gelb { background: #4a3d12; color: #f0d98a; font-size: 14px; font-weight: 700; animation: none; }
 .rot-blink { animation: g-pochen 1s ease-in-out infinite; background: var(--rot) !important; color: #fff !important; }
-.g-linien { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-@media (max-width: 1100px) { .g-linien { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.g-linien .g-aus { opacity: .5; }
-.g-pegel { display: grid; grid-template-columns: 80px 1fr 50px; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; }
+@media (max-width: 1100px) { .g-pegel { display: grid; grid-template-columns: 80px 1fr 50px; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; }
 .g-balken { height: 9px; background: #111; border: 1px solid var(--linie); border-radius: 3px; overflow: hidden; display: block; }
 .g-balken i { display: block; height: 100%; background: linear-gradient(90deg, #2fbf55, #e0a800 78%, #ff453a); }
 .g-balken.g-reduktion i { background: var(--auswahl); margin-left: auto; }

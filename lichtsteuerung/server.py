@@ -1132,16 +1132,6 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     # --- Show: Song-Start und Show-Tasten ------------------------------------
 
-    @app.get("/api/gesang")
-    def gesang_stand():
-        """Gesang-Programm: nur Anzeige (eingestellt wird im Gesang-Programm selbst)."""
-        return show.gesang.zustand()
-
-    @app.post("/api/gesang/oeffnen")
-    def gesang_oeffnen():
-        show.gesang.oeffnen()
-        return {"ok": True}
-
     @app.get("/api/check")
     def konzert_check():
         """Konzert-Check: was bereit ist und was noch fehlt."""
@@ -1232,7 +1222,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     @app.post("/api/midi/belegen")
     def midi_belegen(auftrag: dict = Body(...)):
-        """Eine Taste frei belegen: {"regler": "note:*:52", "aufgabe": "gesang:stumm:1" oder null, "modus": "halten"}."""
+        """Eine Taste frei belegen: {"regler": "note:*:52", "aufgabe": "look:party" oder null, "modus": "halten"}."""
         show.midi.belegen(str(auftrag.get("regler", "")), auftrag.get("aufgabe") or None, auftrag.get("modus") or None)
         return show.midi.zustand()
 

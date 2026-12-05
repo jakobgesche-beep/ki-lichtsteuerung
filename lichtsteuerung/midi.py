@@ -14,8 +14,6 @@
 
     Art          Jede Taste hat eine Art: Drücken (einmal auslösen), Halten (nur solange gedrückt) oder Umschalten
                  (ein Druck an, der nächste aus). Welche Arten gehen, hängt an der Aufgabe (Tap geht nur „Drücken“).
-    Gesang       Tasten können das Gesang-Programm schalten (stumm, Clean, Effekte aus, Hall, Echo, Szene laden).
-                 Das geht über einen eigenen Faden (gesang.py) – die Taste wartet nie auf Gesang.
     Tastatur     Bei einem Keyboard (Akai LPK25) zeigt die MIDI-Seite die Tasten als Bild; jede Taste anklicken und
                  frei belegen. „Tiefste Taste festlegen“ verschiebt die ganze Belegung mit.
     Pult         Wie am grandMA: Fader wählen, dann springen die Cue-Tasten (Taste 1 = 1. Cue …) in seiner Cue-Liste;
@@ -39,7 +37,7 @@ import time
 from collections import deque
 from typing import Optional
 
-from . import daten, gesang, showtasten
+from . import daten, showtasten
 from .cues import nr_text
 from .pult import ANZAHL_EXECUTOREN, PRO_SEITE
 
@@ -71,9 +69,9 @@ FEST = re.compile(r"(go|zurueck|flash|aus|toggle|waehlen|fader):#(\d{1,2})")   #
 FEST_NAMEN = {"go": "Go+", "zurueck": "Go−", "flash": "Flash", "aus": "Aus", "toggle": "An/Aus", "waehlen": "Wählen"}
 
 
-def aufgaben(gesang_linien: Optional[list] = None, szenen=(), positionen=()) -> list:
+def aufgaben(positionen=()) -> list:
     """Alle Aufgaben, die ein Regler oder eine Taste bekommen kann: Schlüssel, Name, Art (regler/taste), Gruppe und
-    die möglichen Arten zu drücken (die erste ist die übliche). Gesang-Linien, -Szenen und Positionen kommen von außen."""
+    die möglichen Arten zu drücken (die erste ist die übliche). Die Positionen kommen von außen."""
     liste = []
 
     def dazu(schluessel, name, gruppe, modi=DRUECKEN, art="taste"):
@@ -106,14 +104,6 @@ def aufgaben(gesang_linien: Optional[list] = None, szenen=(), positionen=()) -> 
     dazu("pult:update", "Update: laufenden Cue des gewählten Faders ändern", "Programmieren")
     dazu("pult:clear", "Clear: Programmer leeren", "Programmieren")
     dazu("pult:oops", "Oops: rückgängig", "Programmieren")
-    namen = list(gesang_linien or [])
-    for n in range(1, gesang.LINIEN + 1):
-        linie = namen[n - 1] if n <= len(namen) and namen[n - 1] else f"Linie {n}"
-        for schalter, (_feld, name) in gesang.SCHALTER.items():
-            dazu(f"gesang:{schalter}:{n}", f"Gesang {linie}: {name}", "Gesang", UMSCHALTEN_ZUERST)
-    dazu("gesang:alle_stumm", "Gesang: alle stumm", "Gesang", UMSCHALTEN_ZUERST)
-    for name in szenen:
-        dazu(f"gesang:szene:{name}", f"Gesang-Szene: {name}", "Gesang")
     for name in positionen:
         dazu(f"spot:{name}", f"Spot auf {name}", "Moving Heads", ("umschalten", "halten", "druecken"))
     dazu("spot:aus", "Spot aus", "Moving Heads")
@@ -136,11 +126,8 @@ def aufgaben(gesang_linien: Optional[list] = None, szenen=(), positionen=()) -> 
 
 
 def dynamisch(aufgabe: str) -> Optional[dict]:
-    """Aufgaben mit einem Namen darin (Gesang-Szene, Spot auf Position): gelten auch, wenn Gesang gerade nicht läuft
-    oder die Liste noch nicht da ist. Gibt den Katalog-Eintrag oder None."""
-    if aufgabe.startswith("gesang:szene:") and 0 < len(aufgabe) - 13 <= 40:
-        return {"schluessel": aufgabe, "name": f"Gesang-Szene: {aufgabe[13:]}", "art": "taste", "gruppe": "Gesang",
-                "modi": list(DRUECKEN)}
+    """Aufgaben mit einem Namen darin (Spot auf Position): gelten auch, wenn die Liste noch nicht da ist.
+    Gibt den Katalog-Eintrag oder None."""
     if aufgabe.startswith("spot:") and aufgabe != "spot:aus" and 0 < len(aufgabe) - 5 <= 60:
         return {"schluessel": aufgabe, "name": f"Spot auf {aufgabe[5:]}", "art": "taste", "gruppe": "Moving Heads",
                 "modi": ["umschalten", "halten", "druecken"]}
@@ -299,7 +286,9 @@ class Midi:
         self.show = show
         self.pfad = show.pfade.sequenzen.parent / "midi.json"
         roh = daten.lese_json_sicher(self.pfad, {}) or {}
-        self.belegung: dict = {str(k): str(v) for k, v in (roh.get("belegung") or {}).items()}
+        # Gesang-Tasten (bis 3.4) gibt es nicht mehr: Diese Tasten werden frei.
+        self.belegung: dict = {str(k): str(v) for k, v in (roh.get("belegung") or {}).items()
+                               if not str(v).startswith("gesang:")}
         self.geraet: Optional[str] = roh.get("geraet") or None       # gewünschtes Gerät (Name)
         self.clock_an = bool(roh.get("clock", True))
         self.modus: dict = {str(k): str(v) for k, v in (roh.get("modus") or {}).items() if v in MODI}   # nur wenn nicht üblich
@@ -313,7 +302,7 @@ class Midi:
         self._bewegt: dict = {}               # Regler -> wann das Gerät ihn zuletzt bewegt hat
         vorher = roh.get("vorher")
         self.vorher: Optional[dict] = vorher if isinstance(vorher, dict) and isinstance(vorher.get("belegung"), dict) else None
-        self.meldung: Optional[dict] = None   # Rückmeldung einer Taste (Gesang geschaltet, Fehler …)
+        self.meldung: Optional[dict] = None   # Rückmeldung einer Taste (Fehler …)
         self.gedrueckt: set = set()           # Tasten, die gerade unten sind (fürs Tastenbild)
         self._vorher: dict = {}               # Look-Taste „Halten“: welcher Look vorher lief
         self._spot: Optional[tuple] = None    # (Position, Punkt), den eine Taste zuletzt gesetzt hat
@@ -464,10 +453,8 @@ class Midi:
     # --- Freie Belegung ----------------------------------------------------------
 
     def katalog(self) -> list:
-        """Alle Aufgaben mit den Namen von jetzt (Gesang-Linien und -Szenen, Positionen)."""
-        g = getattr(self.show, "gesang", None)
-        return aufgaben(g.linien_namen() if g else None, list(g.szenen_namen) if g else [],
-                        list((getattr(self.show, "positionen", None) or {}).keys()))
+        """Alle Aufgaben mit den Namen von jetzt (Positionen)."""
+        return aufgaben(list((getattr(self.show, "positionen", None) or {}).keys()))
 
     def eintrag(self, aufgabe: str, katalog: Optional[list] = None) -> Optional[dict]:
         for a in katalog or self.katalog():
@@ -651,13 +638,6 @@ class Midi:
             if an:
                 self._ausloesen(art, ziel, jetzt)
             return
-        if art == "gesang":                              # Gesang kennt seinen Stand selbst: dort umschalten
-            if modus == "umschalten":
-                if an:
-                    self._gesang(ziel, None)
-            else:
-                self._gesang(ziel, an)
-            return
         if modus == "umschalten":
             if not an:
                 return                                   # Loslassen tut nichts
@@ -693,15 +673,6 @@ class Midi:
             elif schluessel in self._fader_vorher:
                 setzen(self._fader_vorher.pop(schluessel)[1])
 
-    def _gesang(self, ziel: str, an: Optional[bool]) -> None:
-        g = self.show.gesang
-        if ziel.startswith("szene:"):
-            g.befehl("szene", ziel[6:], fertig=self._melden)
-        elif ziel == "alle_stumm":
-            g.befehl("alle_stumm", an=an, fertig=self._melden)
-        else:
-            g.befehl("linie", ziel, an=an, fertig=self._melden)
-
     def _ausloesen(self, art: str, ziel: str, jetzt: float) -> None:
         """Drücken: einmal auslösen (Go, Look, Tap, Farbe, Szene …)."""
         show, pult = self.show, self.show.pult
@@ -710,9 +681,6 @@ class Midi:
             return
         if art == "song":                                # wie die Knöpfe in der Zeitleiste (sperren selbst)
             {"los": show.song.jetzt_los, "vorschlag": show.song.vorschlag_starten, "stopp": show.song.stoppen}[ziel]()
-            return
-        if art == "gesang":
-            self._gesang(ziel, True)
             return
         with show.sperre:
             if art == "go":

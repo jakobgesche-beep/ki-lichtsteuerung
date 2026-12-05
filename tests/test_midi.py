@@ -173,7 +173,7 @@ def showtasten_looks():
     return [look["id"] for look in showtasten.LOOKS]
 
 
-# --- Freie Belegung: Art pro Taste, Gesang, Spot, Farben, Tastenbild (2.5.14) ------------------------------------
+# --- Freie Belegung: Art pro Taste, Spot, Farben, Tastenbild (2.5.14) ------------------------------------
 
 def test_art_pro_taste_drucken_halten_umschalten(show):
     m, pult = show.midi, show.pult
@@ -269,24 +269,24 @@ def test_tastenbild_und_tiefste_taste_verschiebt_eigene_belegung(show):
     m = show.midi
     assert m.zustand()["tastatur"] is None
     m.vorlage_laden("lpk25")
-    m.belegen("note:*:50", "gesang:stumm:1")               # eigene Belegung (D, statt Look 2)
+    m.belegen("note:*:50", "farbe1:rot")                   # eigene Belegung (D, statt Look 2)
     m.belegen("note:*:49", "halten:strobo", "umschalten")
     m.lernen_starten(midi.TIEFSTE_LERNEN)
     m.verarbeiten(note(60), 1.0)                           # Keyboard eine Oktave höher
     assert m.tastatur_tiefste == 60
-    assert m.belegung["note:*:62"] == "gesang:stumm:1" and m.modus == {"note:*:61": "umschalten"}
+    assert m.belegung["note:*:62"] == "farbe1:rot" and m.modus == {"note:*:61": "umschalten"}
     assert "note:*:50" not in m.belegung
     m.verarbeiten(note(62), 2.0)
     z = m.zustand()
     tasten = z["tastatur"]["tasten"]
     assert len(tasten) == 25 and tasten[0]["nummer"] == 60
-    assert tasten[2]["aufgabe"] == "gesang:stumm:1" and tasten[2]["unten"] and tasten[2]["gruppe"] == "Gesang"
+    assert tasten[2]["aufgabe"] == "farbe1:rot" and tasten[2]["unten"] and tasten[2]["gruppe"] == "Farben"
     assert tasten[1]["modus"] == "umschalten" and tasten[1]["modi"] == ["halten", "umschalten"]
     m.verarbeiten(note(62, an=False), 2.5)
     assert not m.zustand()["tastatur"]["tasten"][2]["unten"]
     assert midi.Midi(show).tastatur_tiefste == 60          # gespeichert
     m.tastatur_setzen(None)
-    assert m.zustand()["tastatur"] is None and m.belegung["note:*:62"] == "gesang:stumm:1"
+    assert m.zustand()["tastatur"] is None and m.belegung["note:*:62"] == "farbe1:rot"
     with pytest.raises(ValueError):
         m.tastatur_setzen(120)                             # 25 Tasten passen nicht mehr
 
@@ -302,10 +302,10 @@ def test_katalog_hat_gruppen_und_arten(show):
     assert len(schluessel) == len(katalog)                 # nichts doppelt
     assert schluessel["look:ruhig"]["modi"] == ["druecken", "halten", "umschalten"]
     assert schluessel["tap"]["modi"] == ["druecken"]
-    assert schluessel["gesang:hall:2"]["gruppe"] == "Gesang" and schluessel["gesang:hall:2"]["name"] == "Gesang Linie 2: Hall"
-    assert schluessel["gesang:tonhoehe:4"]["modi"] == ["umschalten", "halten"]
+    assert schluessel["override:warmweiss"]["modi"] == ["umschalten", "halten"]
+    assert not any(k.startswith("gesang:") for k in schluessel)          # Gesang gibt es seit 4.0 nicht mehr
     assert "spot:Rednerpult" in schluessel and schluessel["grand"]["art"] == "regler"
-    assert {a["gruppe"] for a in katalog} == {"Looks", "Halten und Not", "Show", "Cue-Tasten", "Programmieren", "Gesang",
+    assert {a["gruppe"] for a in katalog} == {"Looks", "Halten und Not", "Show", "Cue-Tasten", "Programmieren",
                                               "Moving Heads", "Farben", "Fader"}
 
 
@@ -313,121 +313,19 @@ def test_belegen_ueber_den_server(show):
     with TestClient(erstelle_app(show)) as client:
         z = client.post("/api/midi/tastatur", json={"tiefste": 48}).json()
         assert z["tastatur"]["tiefste"] == 48 and z["modi"]["umschalten"] == "Umschalten"
-        z = client.post("/api/midi/belegen", json={"regler": "note:*:48", "aufgabe": "gesang:alle_stumm", "modus": "halten"}).json()
-        assert z["tastatur"]["tasten"][0]["name"] == "Gesang: alle stumm" and z["tastatur"]["tasten"][0]["modus"] == "halten"
+        z = client.post("/api/midi/belegen", json={"regler": "note:*:48", "aufgabe": "override:warmweiss", "modus": "halten"}).json()
+        assert z["tastatur"]["tasten"][0]["name"] == "Warmweiß (Notlicht)" and z["tastatur"]["tasten"][0]["modus"] == "halten"
         assert client.post("/api/midi/belegen", json={"regler": "note:*:48", "aufgabe": "tap", "modus": "halten"}).status_code == 400
         z = client.post("/api/midi/belegen", json={"regler": "note:*:48", "aufgabe": None}).json()
         assert "aufgabe" not in z["tastatur"]["tasten"][0]
         assert client.post("/api/midi/tastatur", json={"tiefste": None}).json()["tastatur"] is None
 
 
-# --- Gesang über MIDI-Tasten (gegen ein nachgebautes Gesang-Programm) -------------------------------------------
-
-@pytest.fixture
-def gesang_attrappe():
-    import json
-    import threading
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-    zustand = {"linien": [{"name": n, "an": i < 2, "stumm": False, "clean": False, "bypass": False, "hall_an": False,
-                           "echo_an": False} for i, n in enumerate(["Lead", "Chor", "Kanal", "Kanal"])],
-               "posts": []}
-
-    class Antwort(BaseHTTPRequestHandler):
-        def _json(self, inhalt, code=200):
-            roh = json.dumps(inhalt).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(roh)))
-            self.end_headers()
-            self.wfile.write(roh)
-
-        def do_GET(self):
-            if self.path == "/api/stand":
-                self._json({"zustand": "laeuft", "linien": [{"nummer": i + 1, "name": l["name"], "an": l["an"]}
-                                                           for i, l in enumerate(zustand["linien"])]})
-            elif self.path == "/api/einstellungen":
-                self._json({"linien": zustand["linien"]})
-            elif self.path == "/api/szenen":
-                self._json({"namen": ["Ballade", "Rock"]})
-            else:
-                self._json({"fehler": "Gibt es nicht."}, 404)
-
-        def do_POST(self):
-            inhalt = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            zustand["posts"].append((self.path, inhalt))
-            if self.path == "/api/setzen":
-                zustand["linien"][inhalt["linie"]].update(inhalt["werte"])
-                self._json({"einstellungen": {}})
-            elif self.path == "/api/szene/laden":
-                if inhalt["name"] not in ("Ballade", "Rock"):
-                    self._json({"fehler": "Szene gibt es nicht."}, 400)
-                else:
-                    self._json({"einstellungen": {}})
-            else:
-                self._json({"fehler": "Gibt es nicht."}, 404)
-
-        def log_message(self, *_):
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Antwort)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    zustand["adresse"] = f"http://127.0.0.1:{server.server_address[1]}"
-    yield zustand
-    server.shutdown()
-
-
-def warten_bis(bedingung, sekunden=3.0):
-    ende = time.monotonic() + sekunden
-    while time.monotonic() < ende:
-        if bedingung():
-            return True
-        time.sleep(0.02)
-    return False
-
-
-def test_gesang_tasten(show, gesang_attrappe):
-    from lichtsteuerung.gesang import Gesang
-    show.gesang = Gesang(gesang_attrappe["adresse"])
-    show.gesang.holen()
-    m, linien = show.midi, gesang_attrappe["linien"]
-    assert {a["name"] for a in m.katalog()} >= {"Gesang Lead: Stumm", "Gesang Chor: Hall"}
-    m.belegen("note:*:50", "gesang:stumm:2")               # übliche Art: Umschalten
-    m.verarbeiten(note(50), 1.0)
-    m.verarbeiten(note(50, an=False), 1.1)
-    assert warten_bis(lambda: linien[1]["stumm"])
-    assert warten_bis(lambda: m.meldung and m.meldung["text"] == "Gesang Chor: Stumm an")
-    m.verarbeiten(note(50), 2.0)
-    assert warten_bis(lambda: not linien[1]["stumm"])
-    # Halten: alle stumm, solange gedrückt („Husten-Taste“)
-    m.belegen("note:*:51", "gesang:alle_stumm", "halten")
-    m.verarbeiten(note(51), 3.0)
-    assert warten_bis(lambda: all(l["stumm"] for l in linien))
-    m.verarbeiten(note(51, an=False), 3.5)
-    assert warten_bis(lambda: not any(l["stumm"] for l in linien))
-    # Hall, Effekte aus, Clean
-    for n, aufgabe, feld in [(52, "gesang:hall:1", "hall_an"), (53, "gesang:bypass:1", "bypass"), (54, "gesang:clean:1", "clean")]:
-        m.belegen(f"note:*:{n}", aufgabe)
-        m.verarbeiten(note(n), 4.0)
-        assert warten_bis(lambda: linien[0][feld]), aufgabe
-    # Szene laden; unbekannte Szene gibt eine Meldung
-    m.belegen("note:*:55", "gesang:szene:Rock")
-    m.verarbeiten(note(55), 5.0)
-    assert warten_bis(lambda: ("/api/szene/laden", {"name": "Rock"}) in gesang_attrappe["posts"])
-    m.belegen("note:*:56", "gesang:szene:Weg")
-    m.verarbeiten(note(56), 6.0)
-    assert warten_bis(lambda: m.meldung and not m.meldung["ok"] and "Szene gibt es nicht" in m.meldung["text"])
-
-
-def test_gesang_taste_ohne_gesang_wartet_nicht(show):
-    from lichtsteuerung.gesang import Gesang
-    show.gesang = Gesang("http://127.0.0.1:9")             # dort antwortet niemand
-    m = show.midi
-    m.belegen("note:*:50", "gesang:stumm:1")
-    vorher = time.monotonic()
-    m.verarbeiten(note(50), 1.0)
-    assert time.monotonic() - vorher < 0.05                # die MIDI-Taste wartet nie auf Gesang
-    assert warten_bis(lambda: m.meldung and not m.meldung["ok"] and "antwortet nicht" in m.meldung["text"])
+def test_gesang_tasten_von_frueher_werden_frei(show):
+    """Bis 3.4 konnten Tasten das Gesang-Programm schalten. Seit 4.0 ist Gesang weg: Diese Tasten sind danach frei."""
+    daten.schreibe_json(show.midi.pfad, {"belegung": {"note:*:50": "gesang:stumm:1", "note:*:51": "tap"}})
+    m = midi.Midi(show)
+    assert m.belegung == {"note:*:51": "tap"}
 
 
 def test_fader_und_grand_master_auf_einer_taste(show):

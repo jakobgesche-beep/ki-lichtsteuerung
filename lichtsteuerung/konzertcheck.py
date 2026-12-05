@@ -85,11 +85,6 @@ def pruefen(show) -> list:
             handys = fern.handys_aktiv()
             punkt("Handy", "ok", f"Fernbedienung ist an ({handys} Handy{'s' if handys != 1 else ''} verbunden).")
 
-    # Gesang-Programm (nur wenn es benutzt wird)
-    gp_gesang = show.gesang.check_punkt()
-    if gp_gesang:
-        punkt("Gesang", *gp_gesang)
-
     # iPad-Pult (nur wenn eins gekoppelt ist; ohne iPad geht alles am MacBook)
     if fern.kopplung.hat_ipad():
         if not fern.an:
@@ -116,7 +111,7 @@ def pruefen(show) -> list:
             punkt("X32", "hinweis", f"X32 ({x32.ip}) antwortet nicht übers Netzwerk: Netzwerkkabel am X32, gleiches Netz, "
                                     "IP-Adresse prüfen. Der Ton über USB geht trotzdem; nur Funk-Anzeige und Rednerpult-Hinweis fehlen.")
 
-    # Die anderen Plätze (Handys für Ton, Monitor, Gesang, Funk) – nur, wenn welche gekoppelt sind
+    # Die anderen Plätze (Handys für Ton, Monitor, Funk) – nur, wenn welche gekoppelt sind
     gekoppelt = {g["platz"]: g["rolle_name"] for g in fern.kopplung.liste() if g["platz"] != "licht"}
     if gekoppelt:
         da = fern.hub.plaetze() if fern.an else {}

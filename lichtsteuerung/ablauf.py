@@ -1,7 +1,7 @@
 """Show-Ablauf: die Reihenfolge des Abends für alle fünf Plätze.
 
 Punkte: Song, Rede, Ansage, Pause, Umbau, Sonstiges. Jeder Punkt hat pro Platz eine kurze Notiz:
-Licht (Seite / Cue), Ton FOH, Monitor, Gesang (Szene) und Funk. Dazu ein Mikro-Plan (welches Funkmikro hat wer).
+Licht (Seite / Cue), Ton FOH, Monitor und Funk. Dazu ein Mikro-Plan (welches Funkmikro hat wer).
 
 Platz 5 (Funk + Ablauf) drückt „Weiter“. Jeder Platz sieht „Jetzt“ und „Als nächstes“ und seine eigene Notiz.
 Auf Wunsch schaltet das Licht beim Weiter auf die Fader-Seite, die beim Punkt steht.
@@ -17,7 +17,7 @@ from typing import Callable, Optional
 from . import daten
 
 ARTEN = {"song": "Song", "rede": "Rede", "ansage": "Ansage", "pause": "Pause", "umbau": "Umbau", "sonst": "Sonstiges"}
-PLAETZE = {"licht": "Licht", "ton": "Ton FOH", "monitor": "Monitor", "gesang": "Gesang", "funk": "Funk + Ablauf"}
+PLAETZE = {"licht": "Licht", "ton": "Ton FOH", "monitor": "Monitor", "funk": "Funk + Ablauf"}
 MAX_PUNKTE = 80
 MAX_MIKROS = 16
 TITEL_MAX = 60

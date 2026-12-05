@@ -209,15 +209,16 @@ Sicherung gehen nur am MacBook. Die Verbindung ist nicht verschlüsselt: nur im 
 Die **Handy-Fernbedienung** (Show-Seite, nur Show-Tasten) gibt es weiterhin. `./start.command --netz` macht dagegen die
 ganze Mac-Oberfläche ohne Passwort im Netz erreichbar: nur zum Entwickeln.
 
-## Fünf Plätze (ab 3.2.0)
+## Plätze (ab 3.2.0)
 
-Damit beim Konzert jeder eine Aufgabe hat: **Licht** (MacBook + iPad, macht auch die Spots), **Ton FOH**, **Monitor**,
-**Gesang** (Effekte pro Song) und **Funk + Ablauf** (Funkmikros, sagt an, was als Nächstes kommt).
+Damit beim Konzert jeder eine Aufgabe hat: **Licht** (MacBook + iPad, macht auch die Spots), **Ton FOH**, **Monitor**
+und **Funk + Ablauf** (Funkmikros, sagt an, was als Nächstes kommt). Den Gesang-Platz gibt es seit 4.0 nicht mehr;
+so gekoppelte Handys sehen nur noch zu.
 
 1. **Reiter Ablauf** am MacBook: die Punkte des Abends anlegen („Songs aus der Setlist“ holt die geprobten Songs). Pro Punkt eine
-   Notiz für jeden Platz (zum Beispiel Ton: „Rednerpult auf“, Gesang: „Szene Hall groß“), fürs Licht die Fader-Seite,
+   Notiz für jeden Platz (zum Beispiel Ton: „Rednerpult auf“, Monitor: „Keys lauter“), fürs Licht die Fader-Seite,
    und welches Funkmikro wer hat („Funk 1 = Max, Funk 2 = Lea“).
-2. **Setup → iPad → „Ton FOH koppeln“** (oder Monitor, Gesang, Funk + Ablauf): Das Handy scannt den QR-Code, gibt
+2. **Setup → iPad → „Ton FOH koppeln“** (oder Monitor, Funk + Ablauf): Das Handy scannt den QR-Code, gibt
    einen Namen ein, fertig. Der Platz wird am MacBook festgelegt, nicht am Handy.
 3. Auf dem Handy erscheint die Seite **„Show-Platz“**: groß, was jetzt dran ist, die **eigene Notiz**, was als
    Nächstes kommt und der ganze Ablauf. Oben „📣 Nachricht“: fertige Knöpfe (Achtung, Los, Mikro tauschen, Problem Ton …)
@@ -225,10 +226,6 @@ Damit beim Konzert jeder eine Aufgabe hat: **Licht** (MacBook + iPad, macht auch
 
 - **Funk + Ablauf** drückt **„Weiter“** (Doppeltipp zählt nur einmal), sieht „Vorbereiten: Funk 1: Frau K. → Max“ und
   hakt Akkus ab („gewechselt 19:20“). Ist am MacBook „Licht folgt der Seite“ an, blättert das Licht mit.
-- **Gesang** schaltet pro Linie **Hall, Echo und Tonhöhe** und stellt ihren Anteil ein, darunter Effekte aus, Clean
-  und Stumm (Stumm fragt nach). Steht der Name einer Gesang-Szene in der Gesang-Notiz des Punkts (oder heißt sie wie der
-  Song), steht oben **„Jetzt (Boböd): Hall groß [Laden]“**. Das geht auch im Show-Modus des Gesang-Programms;
-  Eingang, Gerät und Puffer bleiben am Mac. Dafür muss „Handy-Zugriff“ im Gesang-Programm nicht an sein.
 - **Ton FOH und Monitor** lesen Ablauf und Notizen und bekommen den Musik-Hinweis („Ansage“, „Applaus“).
 - Das Licht kann von den Handys niemand anfassen; das prüft das MacBook bei jedem Befehl.
 - Am MacBook bei den Nachrichten: **grüner Punkt** = an diesem Platz ist ein Gerät verbunden, grau = niemand sieht es.
@@ -294,64 +291,12 @@ Fehlt eine Rolle, arbeitet die Erkennung wie vorher nur mit der Summe. Die Wahl 
 den lauten Stellen ist. Dann weiß es schon beim ersten Song des Abends, was leise und was laut ist. Also beim
 Soundcheck die Band über den gewählten Ton-Eingang mindestens eine Minute laut spielen lassen.
 
-## Gesang: eigener Kanal-Prozessor fürs X32 (ab 2.5.5, nur Mac)
-
-**Gesang** ist ein eigenes kleines Programm. Es holt bis zu 4 Kanäle vom X32 über USB, bearbeitet sie und schickt sie
-über USB zurück ins Pult. Pro Kanal gibt es Low-Cut, 6 EQ-Bänder, High-Cut, Kompressor, De-Esser, Tonhöhen-Korrektur
-und einen Limiter. Dazu kommen fertige Einstellungen für Gesang und Instrumente. Gesang kommt mit der Lichtsteuerung
-(Download und Updates), läuft aber getrennt: Stürzt die Lichtsteuerung ab, läuft Gesang weiter, und umgekehrt.
-
-**Öffnen:** Lichtsteuerung → Reiter **Gesang** → „Gesang-Programm öffnen“. Gesang hat ein eigenes Fenster.
-Beim ersten Start fragt macOS nach dem Mikrofon, das ist der Zugriff auf die USB-Kanäle: erlauben. Sagt macOS,
-Gesang lasse sich nicht öffnen: Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
-
-**Am X32 einrichten** (Beispiel: Kanal 1 ist der Lead-Gesang):
-1. Routing → Card Out 1–8 = „Local 1–8“. Die Mikros 1–8 gehen dann auf USB 1–8 zum Mac.
-2. Routing → Inputs 25–32 = „Card 9–16“. Was Gesang auf USB 9 zurückschickt, kommt auf Kanal 25 an (USB 10 auf 26 …).
-3. Kanal 25 ist jetzt der bearbeitete Gesang: Fader hoch, EQ und Kompressor am X32 dort neutral lassen.
-   Den Original-Kanal 1 stumm direkt daneben legen (gleiche Fader-Ebene). Das ist der **Clean-Kanal** für den Notfall.
-4. Im Gesang-Fenster → Setup → Kanäle: Linie 1 an, Eingang USB 1, Rückweg USB 9, „Clean am Pult“ = „Kanal 1“.
-   In der Übersicht ein Preset wählen, zum Beispiel „Lead-Gesang Frau“.
-
-**Wenn etwas schiefgeht:**
-- Rechnet ein Teil Unsinn (zum Beispiel der Kompressor), lässt Gesang nur diesen Teil weg (gelbe Meldung mit Grund).
-  „Erneut versuchen“ schaltet ihn wieder ein.
-- Kommt auf einem Kanal vom X32 gar nichts an (ganz still), steht dort „Am X32 Routing → Card Out prüfen“.
-  Übersteuert ein Eingang schon am X32, steht dort „Gain zurückdrehen“.
-- Fehlt die Mikrofon-Erlaubnis, zeigt Gesang ein rotes Banner mit dem Weg in die Systemeinstellungen.
-- Geht eine ganze Linie kaputt, läuft sie **CLEAN** weiter: unbearbeitet, nur mit Schutz-Limiter (rote Meldung).
-- Antwortet Gesang nicht mehr oder fehlt das X32, zeigen das Gesang-Fenster und die Lichtsteuerung (Mac und iPad)
-  ein großes rotes Banner. Dann am Pult die Rückweg-Kanäle stumm und die Clean-Kanäle an.
-- Stürzt der Ton-Teil von Gesang ab, startet er von selbst neu (etwa eine halbe Sekunde ohne Ton).
-
-**Am Handy oder iPad einstellen:** Im Gesang-Fenster → Setup → „Handy koppeln“, den QR-Code mit der Kamera scannen
-(gleiches WLAN). Dann geht zum Beispiel der EQ mit dem Finger. Die Lichtsteuerung zeigt Gesang nur an: oben die
-Ampel „Gesang ✓“, am Mac der Reiter Gesang, am iPad die Ampel antippen. Einstellen geht nur im Gesang-Programm.
-
-**Zuhause ausprobieren:** Eine Aufnahme (zum Beispiel ein Sprachmemo) ins Gesang-Fenster ziehen und vorher/nachher
-anhören.
-
-**Vor dem Konzert:** Gesang-Fenster → Setup → „Check vor dem Konzert“. Dort steht mit Häkchen, ob das Gerät läuft,
-die Erlaubnis da ist, auf jeder Linie Ton ankommt und der Clean-Kanal eingetragen ist. Der Konzert-Check der
-Lichtsteuerung zeigt dieselben Probleme.
-
-**Gut zu wissen:**
-- **Verzögerung:** Gesang selbst 4,2 ms bei Puffer 64 (gemessen mit einem virtuellen 16-Kanal-Gerät), dazu der Weg
-  über USB zum X32 und zurück – zusammen etwa wie 2 m weiter weg von der Box. Mit Tonhöhen-Korrektur kommen bis zu
-  20 ms dazu.
-- **Was den Ton kurz unterbricht:** Eingang, Rückweg, Gerät oder Puffer ändern (alle Gesang-Kanäle einen Moment
-  still). Kanal an/aus, Stumm, Clean, Effekte aus, EQ und Presets unterbrechen nichts und knacken nicht.
-- **Updates:** Solange Gesang läuft, installiert die Lichtsteuerung kein Update. Gesang wird mit aktualisiert.
-  Nach einem Update fragt macOS vielleicht noch einmal nach dem Mikrofon.
-- **Windows:** Gesang gibt es nur auf dem Mac.
-- **Aus dem Quellcode:** `gesang/bauen.sh` baut `gesang/build/Gesang.app` (braucht nur die Command Line Tools).
-
 ## Neue Version veröffentlichen
 
 1. In `lichtsteuerung/version.py` die Nummer erhöhen, zum Beispiel auf `1.1.0`, und committen.
 2. `git tag v1.1.0` und `git push origin main v1.1.0`.
 
-GitHub testet und baut dann alles selbst (Mac auf macOS, Windows auf einem Windows-Rechner samt stiller Installation und Selbsttest) und legt das Release an. Jede installierte App findet es beim nächsten Start. Nur ausprobieren, ohne Release: den Stand auf den Zweig `win-probe` (nur Windows) oder `mac-probe` (Mac mit Gesang und Windows) pushen. Die Website im Ordner `site/` geht bei jedem Push auf `main` von selbst online.
+GitHub testet und baut dann alles selbst (Mac auf macOS, Windows auf einem Windows-Rechner samt stiller Installation und Selbsttest) und legt das Release an. Jede installierte App findet es beim nächsten Start. Nur ausprobieren, ohne Release: den Stand auf den Zweig `win-probe` (nur Windows) oder `mac-probe` (Mac und Windows) pushen. Die Website im Ordner `site/` geht bei jedem Push auf `main` von selbst online.
 
 ## Website auf Cloudflare
 

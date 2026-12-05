@@ -1,6 +1,6 @@
 // Setup → iPad: das iPad-Pult und die Handys der anderen Plätze koppeln (QR-Code und PIN), Geräte verwalten.
 // Das iPad bedient dann übers WLAN alles wie ein Pult. Patch, Profile bearbeiten, Ton, Schlüssel und
-// Sicherung bleiben beim MacBook. Ton, Monitor, Gesang und Funk sehen auf dem Handy nur Ablauf und Nachrichten.
+// Sicherung bleiben beim MacBook. Ton, Monitor und Funk sehen auf dem Handy nur Ablauf und Nachrichten.
 import { api, senden, t, meldung } from "./api.js";
 
 export function ipadSeite(wurzel) {
