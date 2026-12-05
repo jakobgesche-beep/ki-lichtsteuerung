@@ -888,14 +888,16 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     @app.post("/api/executor/{nummer}/belegen")
     def executor_belegen(nummer: int, auftrag: dict = Body(...)):
-        """Assign: {"sequenz": Name}, {"gruppe": Name}, {"art": "tempo"} oder {} für frei."""
+        """Assign: {"sequenz": Name}, {"gruppe": Name}, {"art": "tempo", "speed": 1–5}, {"art": "automatik"} oder {} für frei."""
         with show.sperre:
             if auftrag.get("sequenz"):
                 show.pult.zuweisen(nummer, "sequenz", auftrag["sequenz"])
             elif auftrag.get("gruppe"):
                 show.pult.zuweisen(nummer, "gruppe", auftrag["gruppe"])
-            elif auftrag.get("art") in ("tempo", "automatik"):
-                show.pult.zuweisen(nummer, auftrag["art"])
+            elif auftrag.get("art") == "tempo":
+                show.pult.zuweisen(nummer, "tempo", auftrag.get("speed") or 1)
+            elif auftrag.get("art") == "automatik":
+                show.pult.zuweisen(nummer, "automatik")
             else:
                 show.pult.zuweisen(nummer, None)
         return show.pult.status()

@@ -164,3 +164,9 @@ def test_zoom_encoder_nur_fuer_geraete_mit_zoom(client, show):
     antwort = client.post("/api/aktion/encoder", json={"attribut": "iris", "delta": 0.1})
     assert antwort.status_code == 400 and "Iris" in antwort.json()["fehler"]
 
+
+def test_assign_legt_den_speed_master_auf_den_fader(client, show):
+    status = client.post("/api/executor/4/belegen", json={"art": "tempo", "speed": 3}).json()
+    assert status["executoren"][3]["art"] == "tempo" and status["executoren"][3]["speed"] == 3
+    status = client.post("/api/executor/5/belegen", json={"art": "tempo"}).json()
+    assert status["executoren"][4]["speed"] == 1
