@@ -261,8 +261,10 @@ td input[type=number] { width: 66px; }
 .ex-wert { align-self: flex-end; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 26px; text-align: right; color: var(--text); }
 .ex-tasten { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
 .ex-tasten button { padding: 6px 0; font-size: 11px; font-weight: 700; touch-action: none; user-select: none; }
-.ex-tasten button[data-taste="go"] { background: #22344a; border-color: #2f4f73; }
+.ex-tasten button[data-art="go"] { background: #22344a; border-color: #2f4f73; }
 .ex-tasten button.flash.an { background: #fff; color: #111; border-color: #fff; }
+.ex-tasten button.an:not(.flash) { border-color: var(--gruen); color: #b8f0c8; }
+.ex.fader-rate .regler, .ex.fader-xfade .regler { filter: hue-rotate(160deg) saturate(.7); }   /* Fader regelt nicht die Helligkeit */
 .regler { position: relative; flex: 1; min-height: 64px; cursor: ns-resize; touch-action: none; outline: none; border-radius: 3px; }
 .regler:focus-visible { box-shadow: 0 0 0 2px var(--blau); }
 .regler-spur { position: absolute; left: 50%; top: 7px; bottom: 7px; width: 6px; margin-left: -3px; background: #050506; border: 1px solid #2c2f33; border-radius: 3px; }

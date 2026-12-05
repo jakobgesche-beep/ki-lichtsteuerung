@@ -1,5 +1,6 @@
 // Die Fader-Leiste wie an einem großen Pult: 10 Fader pro Seite, rechts Seiten und Grand Master.
 //   Sequenz          Go+, Go−, Flash (solange gedrückt), Aus. Fader hoch startet, ganz runter schaltet aus.
+//                    Die Tasten oben, Mitte, unten sind frei belegbar (Rechtsklick): auch Swop, Select, Learn, Rate 1.
 //   Gruppen-Master   Fader = Helligkeit der Gruppe. Flash: voll. Aus: dunkel (nochmal: wieder an).
 //   Tempo            Fader = Tempo aller Effekte (Mitte normal). Learn: im Takt tippen. 1×: zurück.
 //   Automatik        Fader = wie viel vom Musik-Licht zu sehen ist (startet bei 0). Auch rechts neben Grand als „Auto“.
@@ -7,6 +8,31 @@
 import { api, senden, t, meldung } from "./api.js";
 
 const ART_KURZ = { sequenz: "SEQ", gruppe: "GRP", tempo: "SPEED", automatik: "AUTO" };
+const GEHALTEN = ["flash", "temp", "swop"];      // wirken nur, solange gedrückt
+const NUR_SEQUENZ = ["zurueck", "pause", "anfang"];
+
+// Was auf einer Taste steht (je nach Art des Faders)
+function tastenText(taste, e) {
+  if (e.art === "tempo" && ["go", "toggle", "learn"].includes(taste)) return "Learn";
+  if (e.art === "tempo" && ["aus", "rate1"].includes(taste)) return "1×";
+  if (taste === "go") return e.art === "gruppe" || e.art === "automatik" ? "An" : "Go+";
+  if (taste === "aus") return e.art === "gruppe" && e.stumm ? "An" : "Aus";
+  return { zurueck: "Go−", toggle: "An/Aus", flash: "Flash", temp: "Temp", pause: "Pause", anfang: "Top", swop: "Swop",
+    select: "Select", learn: "Learn", rate1: "Rate 1" }[taste] ?? "";
+}
+
+function tasteVersteckt(taste, e) {
+  if (NUR_SEQUENZ.includes(taste)) return e.art !== "sequenz";
+  if (e.art === "tempo") return taste === "flash" || taste === "select";
+  if (["learn", "rate1"].includes(taste)) return e.art !== "sequenz";
+  return e.art === "gruppe" && taste === "toggle" && e.tasten?.unten === "aus";     // „Aus“ unten schaltet schon
+}
+
+function tasteAn(taste, e) {
+  return (taste === "flash" && e.flash && !e.swop) || (taste === "swop" && e.swop) || (taste === "temp" && e.temp)
+    || (taste === "pause" && e.pausiert) || (taste === "toggle" && e.laeuft && e.art !== "tempo")
+    || (taste === "rate1" && e.art === "sequenz" && Math.abs((e.rate ?? 1) - 1) > 0.01);
+}
 
 function prozent(wert) {
   return Math.round(wert * 100);
@@ -128,10 +154,10 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
         <div class="ex-next"></div>
         <div class="ex-mitte">${reglerHtml(e.nummer)}<div class="ex-wert"></div></div>
         <div class="ex-tasten">
-          <button data-taste="go" data-nr="${e.nummer}">Go+</button>
+          <button data-platz="oben" data-nr="${e.nummer}">Go+</button>
           <button data-taste="zurueck" data-nr="${e.nummer}">Go−</button>
-          <button data-taste="flash" data-nr="${e.nummer}" class="flash">Flash</button>
-          <button data-taste="aus" data-nr="${e.nummer}">Aus</button>
+          <button data-platz="mitte" data-nr="${e.nummer}" class="flash">Flash</button>
+          <button data-platz="unten" data-nr="${e.nummer}">Aus</button>
         </div>
       </div>`).join("");
     regler.clear();
@@ -188,13 +214,16 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     const element = reihe.querySelector(`[data-ex="${e.nummer}"]`);
     if (!element) return;
     const sig = JSON.stringify([e.art, e.name, e.index, e.anzahl, e.cue, e.cue_nr, e.naechster, e.naechster_nr, e.wartet, e.wartet_nr, e.flash, e.stumm, e.song,
-      e.faktor, e.laeuft, pult.haupt === e.nummer, e.pausiert, e.speed, e.bpm]);
+      e.faktor, e.laeuft, pult.haupt === e.nummer, e.pausiert, e.speed, e.bpm, e.tasten, e.swop, e.temp, e.rate, e.mischung]);
     if (element.dataset.sig !== sig) {
       element.dataset.sig = sig;
       const laeuft = e.art === "automatik" ? e.laeuft : e.index >= 0;
       element.className = `ex ${e.art ? "art-" + e.art : "frei"} ${laeuft ? "laeuft" : ""} ${pult.haupt === e.nummer ? "haupt" : ""} ${e.stumm ? "stumm" : ""} ${e.wartet ? "wartet" : ""} ${e.pausiert ? "pausiert" : ""}`;
       element.querySelector(".ex-name").textContent = e.name || "frei";
-      element.querySelector(".ex-art").textContent = ART_KURZ[e.art] ?? "";
+      // Fader-Funktion und Rate kurz neben der Art: „XF“ (X-Fade), „RATE“, „SEQ 2×“ (Learn hat die Rate geändert)
+      const rate = e.art === "sequenz" && Math.abs((e.rate ?? 1) - 1) > 0.01 && e.mischung !== "rate" ? ` ${faktorText(e.rate)}` : "";
+      element.querySelector(".ex-art").textContent = (e.art === "sequenz" && e.mischung === "xfade" ? "XF"
+        : e.art === "sequenz" && e.mischung === "rate" ? "RATE" : ART_KURZ[e.art] ?? "") + rate;
       let cue = "";
       let next = "";
       if (e.art === "sequenz") {
@@ -211,16 +240,20 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       }
       element.querySelector(".ex-cue").textContent = cue;
       element.querySelector(".ex-next").textContent = next;
-      const [go, zurueck, flash, aus] = element.querySelectorAll(".ex-tasten button");
       const leer = !e.art;
-      go.textContent = e.art === "tempo" ? "Learn" : e.art === "gruppe" || e.art === "automatik" ? "An" : "Go+";
-      zurueck.textContent = e.art === "tempo" ? "" : "Go−";
-      aus.textContent = e.art === "tempo" ? "1×" : e.art === "gruppe" ? (e.stumm ? "An" : "Aus") : "Aus";
-      zurueck.hidden = e.art === "tempo" || e.art === "gruppe" || e.art === "automatik";
-      go.hidden = e.art === "gruppe";
-      flash.hidden = e.art === "tempo";
-      [go, zurueck, flash, aus].forEach((knopf) => (knopf.disabled = leer));
-      flash.classList.toggle("an", e.flash);
+      for (const knopf of element.querySelectorAll(".ex-tasten button")) {
+        const taste = knopf.dataset.platz ? (e.tasten?.[knopf.dataset.platz] ?? "") : knopf.dataset.taste;
+        knopf.dataset.art = taste;
+        knopf.textContent = leer ? (knopf.dataset.platz === "oben" ? "Go+" : knopf.dataset.platz === "mitte" ? "Flash"
+          : knopf.dataset.platz === "unten" ? "Aus" : "Go−") : tastenText(taste, e);
+        knopf.hidden = !leer && tasteVersteckt(taste, e);
+        knopf.disabled = leer;
+        knopf.classList.toggle("flash", GEHALTEN.includes(taste));
+        knopf.classList.toggle("an", !leer && tasteAn(taste, e));
+      }
+      // Rate und X-Fade: Der Fader regelt nicht die Helligkeit – das steht klein dabei
+      element.classList.toggle("fader-rate", e.mischung === "rate");
+      element.classList.toggle("fader-xfade", e.mischung === "xfade");
     }
     // Überblendung läuft: dünner Balken unter dem Cue (wie weit sie ist)
     const blende = element.querySelector(".ex-blende");
@@ -228,7 +261,8 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     if (blende.hidden === zeigt) blende.hidden = !zeigt;
     if (zeigt) blende.firstChild.style.width = `${Math.round(e.blende * 100)}%`;
     const wert = element.querySelector(".ex-wert");
-    const text = e.art === "tempo" ? faktorText(e.faktor) : e.art ? String(prozent(e.fader)) : "";
+    const text = e.art === "tempo" || (e.art === "sequenz" && e.mischung === "rate") ? faktorText(e.faktor ?? e.rate)
+      : e.art ? String(prozent(e.fader)) : "";
     if (wert.textContent !== text) wert.textContent = text;
     regler.get(e.nummer)?.setzen(e.fader);
   }
@@ -259,25 +293,26 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     }
   }
 
-  // Tasten: Flash nur solange gedrückt. Loslassen auch, wenn der Finger abrutscht oder das Fenster wechselt.
-  let flashNummer = null;
+  // Tasten: Flash, Temp, Swop nur solange gedrückt. Loslassen auch, wenn der Finger abrutscht oder das Fenster wechselt.
+  let gehalten = null;               // {nummer, taste}
   const flashLos = () => {
-    if (flashNummer === null) return;
-    senden(`/executor/${flashNummer}/flash`, { an: false }).catch(() => {});
-    flashNummer = null;
+    if (gehalten === null) return;
+    senden(`/executor/${gehalten.nummer}/taste`, { taste: gehalten.taste, an: false }).catch(() => {});
+    gehalten = null;
   };
   huelle.addEventListener("pointerdown", (ereignis) => {
-    const knopf = ereignis.target.closest("[data-taste]");
+    const knopf = ereignis.target.closest(".ex-tasten button");
     if (!knopf || knopf.disabled) return;
     const nummer = Number(knopf.dataset.nr);
     if (zielWahl?.(nummer)) return;
-    const taste = knopf.dataset.taste;
-    if (taste === "flash") {
+    const taste = knopf.dataset.art || knopf.dataset.taste;
+    if (!taste) return;
+    if (GEHALTEN.includes(taste)) {
       knopf.setPointerCapture?.(ereignis.pointerId);
-      flashNummer = nummer;
-      senden(`/executor/${nummer}/flash`, { an: true }).catch(() => (flashNummer = null));
+      gehalten = { nummer, taste };
+      senden(`/executor/${nummer}/taste`, { taste, an: true }).then(zeigen).catch(() => (gehalten = null));
     } else {
-      senden(`/executor/${nummer}/${taste}`).catch(() => {});
+      senden(`/executor/${nummer}/taste`, { taste }).then(zeigen).catch(() => {});
     }
   });
   huelle.addEventListener("pointerup", flashLos);
@@ -291,7 +326,7 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     }
     const ziel = ereignis.target.closest("[data-ziel], .ex-cue, .ex-next");
     const streifenElement = ereignis.target.closest("[data-ex]");
-    if (ziel && streifenElement && !ereignis.target.closest("[data-taste]")) {
+    if (ziel && streifenElement && !ereignis.target.closest(".ex-tasten button")) {
       const nummer = Number(streifenElement.dataset.ex);
       if (zielWahl?.(nummer)) return;
       if (pultStand?.executoren[nummer - 1]?.art === "sequenz") senden("/befehl", { text: `Fader ${nummer}` }).catch(() => {});
@@ -320,11 +355,14 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
       ${e.art === "sequenz" ? `
         <div class="em-gruppe"><span>Fader-Funktion</span>${Object.entries(mischungen).map(([k, v]) =>
           `<label class="schalter"><input type="radio" name="mischung-${e.nummer}" data-menue-mischung="${k}" ${e.mischung === k ? "checked" : ""}> ${v}</label>`).join("")}
-          <p class="leise">${e.mischung === "master" ? "Fader regelt nur die Helligkeit, die hellste gewinnt. Farbe und Position kommen vom zuletzt gestarteten Fader."
-            : "Fader blendet alles gegen das darunter über (gut für Songs aus der Probe)."}</p></div>
+          <p class="leise">${{ master: "Fader regelt nur die Helligkeit, die hellste gewinnt. Farbe und Position kommen vom zuletzt gestarteten Fader.",
+            ueberblenden: "Fader blendet alles gegen das darunter über (gut für Songs aus der Probe).",
+            xfade: "Der Fader ist die Überblendung: hochschieben fährt in den nächsten Cue, so schnell wie die Hand. Wieder runter: der nächste.",
+            rate: "Der Fader macht alle Cue-Zeiten schneller oder langsamer. Mitte: normal, oben 4-mal so schnell, unten ¼." }[e.mischung] ?? ""}</p>
+          <p class="leise">Rate: ${faktorText(e.rate ?? 1)} ${Math.abs((e.rate ?? 1) - 1) > 0.01 ? '<button class="klein" data-menue-rate1>Rate 1</button>' : "(Learn-Taste: im Takt tippen)"}</p></div>
         <label>Aus-Zeit <input type="number" min="0" max="60" step="0.5" data-menue-aus="1" value="${e.aus_zeit_s ?? 1}"> s</label>
         <label class="schalter"><input type="checkbox" data-menue-eins ${e.go_auf_eins ? "checked" : ""}> Go auf die Eins (wartet auf den Taktanfang)</label>` : ""}
-      <div class="em-gruppe"><span>Tasten (iPad, MIDI)</span>${["oben", "mitte", "unten"].map(tastenWahl).join("")}
+      <div class="em-gruppe"><span>Tasten (Mac, iPad)</span>${["oben", "mitte", "unten"].map(tastenWahl).join("")}
         <button class="klein" data-menue-tasten-standard>Standard</button></div>`;
   }
 
@@ -362,6 +400,7 @@ export function executorLeiste(huelle, { zielWahl = null, seiteFest = null } = {
     if (k.dataset.menueZu !== undefined) return menueZu();
     if (k.dataset.menueFarbe !== undefined) return menueSenden("farbe", { farbe: k.dataset.menueFarbe || null }).catch(() => {});
     if (k.dataset.menueTastenStandard !== undefined) return menueSenden("tasten", {}).catch(() => {});
+    if (k.dataset.menueRate1 !== undefined) return menueSenden("taste", { taste: "rate1" }).catch(() => {});
   }
 
   function menueAenderung(ereignis) {

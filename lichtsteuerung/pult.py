@@ -98,6 +98,20 @@ def naechster_ausloeser(sequenz: dict, index: int) -> tuple:
     return "go", 0.0
 
 
+def schrittzeit(sequenz: dict) -> Optional[float]:
+    """Wie lange ein Schritt der Sequenz im Mittel dauert (von Go bis zum nächsten Cue von selbst). Für Learn.
+    None: Die Sequenz läuft nur mit Go weiter."""
+    zeiten = []
+    for index, cue in enumerate(sequenz.get("cues", []) if sequenz else []):
+        art, warten = naechster_ausloeser(sequenz, index)
+        if art == "folgen":
+            zeiten.append((cue.get("verzoegerung_s") or 0.0) + (cue.get("zeit_s") or 0.0) + warten)
+        elif art == "zeit":
+            zeiten.append(warten)
+    zeiten = [z for z in zeiten if z > 0]
+    return sum(zeiten) / len(zeiten) if zeiten else None
+
+
 MIB_FELDER = ("farbe", "pan", "tilt", "gobo", "gobo_drehung", "zoom", "fokus", "iris", "frost", "prisma", "farbrad")
 
 
@@ -213,10 +227,15 @@ FLASH_MAX_S = 20.0              # eine hängende Flash-Taste geht von selbst aus
 FADER_NULL = 0.02               # so tief = „Fader steht unten“: Go zieht ihn dann auf 100 %
 # Tasten eines Executors (wie die drei Tasten pro Fader am grandMA): was jede Taste macht
 TASTEN_ARTEN = {"go": "Go+", "zurueck": "Go−", "toggle": "An/Aus", "flash": "Flash", "aus": "Aus",
-                "temp": "Temp", "pause": "Pause", "anfang": "Anfang"}
+                "temp": "Temp", "pause": "Pause", "anfang": "Anfang", "swop": "Swop", "select": "Select",
+                "learn": "Learn", "rate1": "Rate 1"}
 # temp     an, solange gedrückt – mit seinem Fader (Flash geht dagegen auf 100 %). Loslassen: aus, wenn Temp
 #          ihn eingeschaltet hat. pause: hält die Überblendung an (Effekte laufen weiter), nochmal: weiter.
 # anfang   zurück zu Cue 1 (wie „Top“ am Pult)
+# swop     solange gedrückt: dieser voll, alle anderen Fader (und die Automatik) ohne Helligkeit
+# select   wählt die Geräte des Executors (laufender Cue, sonst Cue 1; Gruppen-Master: seine Gruppe)
+# learn    im Takt tippen: Sequenz läuft so schnell (jeder Tipp ein Schritt), Speed-Master: BPM
+# rate1    Rate zurück auf normal (1×)
 TASTEN_PLAETZE = ("oben", "mitte", "unten")
 EXECUTOR_FARBEN = ("#3f7fc0", "#c9a227", "#9b6bd6", "#3aa55c", "#d9534f", "#e07b39", "#2bb3b3", "#d36fb4",
                    "#8d9196", "#5b6cff", "#9acd32", "#f2c200")
@@ -227,13 +246,21 @@ AUTOMATIK_NUMMER = 98           # der Automatik-Fader, wenn er auf keiner Seite 
 #   master        Fader regelt nur die Helligkeit, die höchste gewinnt (HTP). Farbe, Position, Gobo kommen
 #                 vom zuletzt gestarteten Executor (LTP), mit der Cue-Zeit.
 #   ueberblenden  Fader blendet alles gegen das darunter über (bis 2.6: die einzige Art).
-MISCHUNGEN = {"master": "Master (Helligkeit)", "ueberblenden": "Überblenden (alles)"}
+#   xfade         X-Fade: Der Fader IST die Überblendung. Hochschieben fährt in den nächsten Cue, so schnell
+#                 wie die Hand; wieder runter: der nächste. Helligkeit immer voll (wie Master auf 100 %).
+#   rate          Rate: Der Fader macht alle Cue-Zeiten schneller oder langsamer (Mitte normal, unten ¼,
+#                 oben 4-mal). Helligkeit immer voll.
+MISCHUNGEN = {"master": "Master (Helligkeit)", "ueberblenden": "Überblenden (alles)",
+              "xfade": "X-Fade (von Hand überblenden)", "rate": "Rate (Zeiten schneller/langsamer)"}
+FADER_STARTET = ("master", "ueberblenden")     # nur bei diesen startet Fader hoch / schaltet ganz runter aus
 STANDARD_MISCHUNG = "master"
+RATE_MIN, RATE_MAX = 1 / 16, 16.0
 AUS_ZEIT_S = 1.0                # so lange blendet ein Executor beim Aus weg
 AUS_ZEIT_MAX_S = 60.0
 STORE_ARTEN = {"ueberschreiben": "Überschreiben", "zusammenfuehren": "Zusammenführen", "einfuegen": "Davor einfügen"}
 STANDARD_EINSTELLUNGEN = {"store_leeren": True, "hilfe_gesehen": False, "go_auf_eins": False}   # hilfe: Karte im Pult einmal von selbst    # Programmer nach Store leeren (wie „Clear after Store“)
 EINS_MAX_S = 4.0                # „Go auf die Eins“: länger als einen langsamen Takt wartet Go nie
+LEARN_PAUSE_S = 8.0             # Learn: so lange Pause zwischen zwei Tipps, dann fängt das Tippen neu an
 # Eigene Presets (wie bei grandMA): gespeicherte Werte einer Feature-Art, zum Beispiel "Lieblingsblau"
 
 
@@ -314,6 +341,11 @@ class Executor:
         self.vorgemerkt: Optional[dict] = None   # Go wartet gerade: {"index", "takt", "seit"}
         self.temp_seit: Optional[float] = None     # Temp-Taste hält ihn gerade an (und hat ihn eingeschaltet)
         self.pause_seit: Optional[float] = None    # Pause: Überblendung steht seit …
+        self.swop = False             # Swop-Taste gedrückt (läuft wie Flash, dazu sind alle anderen dunkel)
+        self.rate = 1.0               # Rate: 2 = alle Zeiten halb so lang (Learn, Rate 1)
+        self.xfade_von: Optional[tuple] = None     # X-Fade von Hand: (Fader beim Anfang, nach oben?)
+        self.learn_tipps: list = []
+        self.letzte_rate = 1.0        # Rate beim letzten Bild: ändert sie sich, läuft die Überblendung weich weiter
 
     @property
     def aktiv(self) -> bool:
@@ -324,10 +356,11 @@ class Executor:
         self.art = "sequenz" if sequenz else None
         self.gruppe, self.label, self.zeitcode, self.stumm = None, None, False, False
         self.flash_seit, self.flash_startete, self.sofort, self.vorgemerkt = None, False, False, None
-        self.temp_seit = self.pause_seit = None
+        self.temp_seit = self.pause_seit = self.xfade_von = None
+        self.swop, self.learn_tipps = False, []
         if sequenz is None:
             self.tasten, self.farbe, self.go_auf_eins = None, None, False
-            self.mischung, self.aus_zeit_s = self.standard_mischung, AUS_ZEIT_S
+            self.mischung, self.aus_zeit_s, self.rate = self.standard_mischung, AUS_ZEIT_S, 1.0
 
     def belegen_gruppe(self, gruppe: str) -> None:
         self.belegen(None)
@@ -364,11 +397,30 @@ class Executor:
                 eintrag["aus_zeit_s"] = self.aus_zeit_s
             if self.go_auf_eins:
                 eintrag["go_auf_eins"] = True
+            if self.rate != 1.0:
+                eintrag["rate"] = round(self.rate, 4)
         return eintrag
 
     def wirksam(self) -> float:
-        """Der Fader, wie er gerade wirkt: Flash zählt als ganz oben."""
-        return 1.0 if self.flash_seit is not None else self.fader
+        """Der Fader, wie er gerade auf die Helligkeit wirkt: Flash zählt als ganz oben. Bei X-Fade und Rate
+        macht der Fader etwas anderes – die Helligkeit ist dann voll."""
+        if self.flash_seit is not None or (self.art == "sequenz" and self.mischung not in FADER_STARTET):
+            return 1.0
+        return self.fader
+
+    def rate_jetzt(self) -> float:
+        """Wie schnell die Cue-Zeiten gerade laufen: Rate (Learn) mal Rate-Fader. Nach Song-Zeit: immer normal."""
+        if self.zeitcode:
+            return 1.0
+        return self.rate * (fader_faktor(self.fader) if self.mischung == "rate" else 1.0)
+
+    def xfade_anteil(self) -> Optional[float]:
+        """X-Fade von Hand: wie weit die Hand die Überblendung geschoben hat (0 bis 1). None: läuft nach Zeit."""
+        if self.xfade_von is None:
+            return None
+        von, hoch = self.xfade_von
+        weg = (self.fader - von) / (1.0 - von) if hoch else (von - self.fader) / von
+        return max(0.0, min(1.0, weg))
 
     def go(self, jetzt: float, schritt: int = 1) -> bool:
         if not self.sequenz or not self.sequenz["cues"]:
@@ -385,11 +437,12 @@ class Executor:
         """Zu Cue `index`. Hat er eine Verzögerung, beginnt die Überblendung erst danach."""
         verzoegerung = (self.sequenz["cues"][index].get("verzoegerung_s") or 0.0) if self.sequenz else 0.0
         self.vorher = dict(self.zuletzt)
-        self.index, self.start, self.aus_seit, self.sofort = index, jetzt + verzoegerung, None, False
-        self.vorgemerkt = self.pause_seit = None
+        self.letzte_rate = self.rate_jetzt()
+        self.index, self.start, self.aus_seit, self.sofort = index, jetzt + verzoegerung / self.letzte_rate, None, False
+        self.vorgemerkt = self.pause_seit = self.xfade_von = None
 
     def aus(self, jetzt: float) -> None:
-        self.vorgemerkt = self.pause_seit = self.temp_seit = None
+        self.vorgemerkt = self.pause_seit = self.temp_seit = self.xfade_von = None
         if self.index >= 0:
             self.vorher = dict(self.zuletzt)
             self.index, self.start, self.aus_seit, self.sofort = -1, jetzt, jetzt, False
@@ -397,7 +450,7 @@ class Executor:
     def sofort_aus(self) -> None:
         """Ohne Ausblenden aus, zum Beispiel beim Loslassen von Flash."""
         self.index, self.aus_seit, self.vorher, self.zuletzt, self.sofort = -1, None, {}, {}, False
-        self.vorgemerkt = self.pause_seit = self.temp_seit = None
+        self.vorgemerkt = self.pause_seit = self.temp_seit = self.xfade_von = None
 
     def pause(self, jetzt: float) -> bool:
         """Pause wie am Pult: Die Überblendung (und Folgen-Zeiten) stehen. Nochmal: Es geht weiter, wo es stand.
@@ -537,6 +590,9 @@ class Pult:
                 executor.aus_zeit_s = (float(zeit) if isinstance(zeit, (int, float)) and 0 <= zeit <= AUS_ZEIT_MAX_S
                                        else AUS_ZEIT_S)
                 executor.go_auf_eins = eintrag.get("go_auf_eins") is True
+                rate = eintrag.get("rate")
+                executor.rate = (float(rate) if isinstance(rate, (int, float)) and not isinstance(rate, bool)
+                                 and RATE_MIN <= rate <= RATE_MAX else 1.0)
             if isinstance(eintrag.get("fader"), (int, float)):
                 executor.fader = max(0.0, min(1.0, float(eintrag["fader"])))
         self._tempo_anwenden()
@@ -688,7 +744,7 @@ class Pult:
 
     def _fader_hoch(self, executor: Executor, nummer: int, jetzt: float) -> None:
         """Fader stand unten: Go würde unsichtbar starten. Wie ein Motorfader: hochfahren und Bescheid sagen."""
-        if executor.fader <= FADER_NULL:
+        if executor.fader <= FADER_NULL and executor.mischung in FADER_STARTET:
             executor.fader = 1.0
             self._speichern_ab = jetzt + 1.5
             self.hinweis(f"Fader {nummer} stand auf 0 und ist jetzt auf 100 %.", jetzt)
@@ -715,7 +771,9 @@ class Pult:
         """Fader schieben. Bei Sequenzen wie am Pult: hoch startet, ganz runter schaltet aus."""
         executor = self.executor(nummer)
         alt, executor.fader = executor.fader, max(0.0, min(1.0, float(wert)))
-        if executor.art == "sequenz" and executor.zeitcode is False:
+        if executor.art == "sequenz" and executor.zeitcode is False and executor.mischung == "xfade":
+            self._xfade_bewegt(executor, nummer, alt, jetzt)
+        elif executor.art == "sequenz" and executor.zeitcode is False and executor.mischung in FADER_STARTET:
             if alt <= 0.0 < executor.fader and executor.index < 0:
                 if executor.go(jetzt):
                     self.haupt = nummer - 1
@@ -725,6 +783,20 @@ class Pult:
         if executor.art == "tempo":
             self._tempo_anwenden()
         self._speichern_ab = jetzt + 1.5      # nicht bei jeder Bewegung auf die Platte schreiben
+
+    def _xfade_bewegt(self, executor: Executor, nummer: int, alt: float, jetzt: float) -> None:
+        """X-Fade: Fängt der Fader an zu fahren, startet der nächste Cue – und die Hand ist die Überblendung.
+        Ist er am anderen Ende angekommen, steht der Cue. Die nächste Bewegung (zurück) holt den nächsten Cue."""
+        if executor.fader == alt:
+            return
+        if executor.xfade_von is None:
+            if not executor.go(jetzt):
+                return
+            executor.xfade_von = (alt, executor.fader > alt)
+            self.haupt = nummer - 1
+            self.nach_oben(executor, jetzt, umschalten=False)
+        if executor.xfade_anteil() >= 1.0:
+            executor.xfade_von, executor.sofort = None, True     # angekommen: dieser Cue steht ganz
 
     def flash(self, nummer: int, an: bool, jetzt: float) -> None:
         """Flash: solange gedrückt, steht der Fader ganz oben (bei Gruppen: Gruppe voll)."""
@@ -747,7 +819,7 @@ class Pult:
             self.nach_oben(executor, jetzt, umschalten=False)
 
     def _flash_loslassen(self, executor: Executor) -> None:
-        executor.flash_seit = None
+        executor.flash_seit, executor.swop = None, False
         if executor.flash_startete:
             executor.flash_startete = False
             executor.sofort_aus()
@@ -901,7 +973,7 @@ class Pult:
 
     def einstellungen_setzen(self, nummer: int, mischung: Optional[str] = None,
                              aus_zeit_s: Optional[float] = None, go_auf_eins: Optional[bool] = None) -> None:
-        """Fader-Funktion (Master/Überblenden), Aus-Zeit und „Go auf die Eins“ eines Sequenz-Executors."""
+        """Fader-Funktion (Master, Überblenden, X-Fade, Rate), Aus-Zeit und „Go auf die Eins“ einer Sequenz."""
         executor = self.executor(nummer)
         if executor.art != "sequenz":
             raise ValueError(f"Auf Fader {nummer} liegt keine Sequenz.")
@@ -911,8 +983,12 @@ class Pult:
             if not isinstance(aus_zeit_s, (int, float)) or not 0 <= aus_zeit_s <= AUS_ZEIT_MAX_S:
                 raise ValueError(f"Die Aus-Zeit muss zwischen 0 und {AUS_ZEIT_MAX_S:g} s liegen.")
         self.merke_belegung()
-        if mischung is not None:
-            executor.mischung = mischung
+        if mischung is not None and mischung != executor.mischung:
+            vorher, executor.mischung, executor.xfade_von = executor.mischung, mischung, None
+            if mischung == "rate":
+                executor.fader = 0.5                     # Rate-Fader: Mitte ist normal schnell
+            elif mischung in FADER_STARTET and vorher not in FADER_STARTET and executor.index >= 0:
+                executor.fader = 1.0                     # regelt wieder die Helligkeit: nicht plötzlich halb dunkel
         if aus_zeit_s is not None:
             executor.aus_zeit_s = round(float(aus_zeit_s), 2)
         if go_auf_eins is not None:
@@ -943,6 +1019,17 @@ class Pult:
         elif taste == "anfang":
             if an and executor.art == "sequenz" and executor.sequenz and executor.sequenz["cues"]:
                 self.goto(nummer, 0, jetzt)
+        elif taste == "swop":
+            self.swop(nummer, an, jetzt)
+        elif taste == "select":
+            if an:
+                self.executor_waehlen(nummer)
+        elif taste == "learn":
+            if an:
+                self.learn(nummer, jetzt)
+        elif taste == "rate1":
+            if an:
+                self.rate_setzen(nummer, 1.0, jetzt)
         elif taste == "toggle":
             if executor.art == "gruppe":
                 laeuft = not executor.stumm
@@ -962,6 +1049,86 @@ class Pult:
                 self.aus(nummer, jetzt)
             else:
                 self.go(nummer, jetzt, 1)
+
+    def swop(self, nummer: int, an: bool, jetzt: float) -> None:
+        """Swop: solange gedrückt, steht dieser Fader voll (wie Flash) – alle anderen Fader und die Automatik
+        geben keine Helligkeit. Farbe und Position der anderen bleiben, wie sie sind."""
+        executor = self.executor(nummer)
+        if executor.art == "tempo":
+            self.flash(nummer, an, jetzt)                # beim Speed-Master: Tippen
+            return
+        if not an:
+            if executor.swop:
+                self._flash_loslassen(executor)
+            return
+        self.flash(nummer, True, jetzt)
+        executor.swop = True
+
+    def executor_waehlen(self, nummer: int) -> list:
+        """Select-Taste: Dieser Executor wird der Haupt-Executor (Leertaste), und seine Geräte sind gewählt –
+        alles, was die Sequenz bis zum laufenden Cue (sonst Cue 1) benutzt. Beim Gruppen-Master: die Gruppe."""
+        executor = self.executor(nummer)
+        if executor.art == "gruppe":
+            geraete = [g["id"] for g in self.show.patch.in_gruppe(executor.gruppe)]
+        elif executor.art == "sequenz" and executor.sequenz and executor.sequenz["cues"]:
+            stand, effekte, _ = executor.tracking(*self._welt(), presets=self.preset_werte,
+                                                 bis=max(executor.index, 0))
+            benutzt = set(stand)
+            for effekt in effekte:
+                ziel = effekt.get("ziel") or {}
+                if ziel.get("gruppe"):
+                    benutzt |= {g["id"] for g in self.show.patch.in_gruppe(ziel["gruppe"])}
+                benutzt |= set(ziel.get("geraete") or [])
+            geraete = [g["id"] for g in self.show.patch.geraete if g["id"] in benutzt]
+        else:
+            raise ValueError("Select wählt die Geräte einer Sequenz oder eines Gruppen-Masters.")
+        if executor in self.executoren:
+            self.haupt = nummer - 1
+        if not geraete:
+            raise ValueError(f"Auf Fader {nummer} sind keine Geräte.")
+        self.waehlen(geraete)
+        return self.auswahl
+
+    def learn(self, nummer: int, jetzt: float) -> Optional[float]:
+        """Learn: im Takt tippen. Speed-Master: BPM. Sequenz, die von selbst weiterläuft: Rate so, dass jeder
+        Schritt einen Tipp lang dauert. Gibt die neue Rate (oder BPM) zurück, sobald zwei Tipps da sind."""
+        executor = self.executor(nummer)
+        if executor.art == "tempo":
+            return self.speed_tap(executor.speed_nr, jetzt)
+        if executor.art != "sequenz" or not executor.sequenz:
+            raise ValueError("Learn geht bei Sequenzen und Speed-Mastern.")
+        schritt = schrittzeit(executor.sequenz)
+        if not schritt:
+            raise ValueError("Learn braucht eine Sequenz, die von selbst weiterläuft (Cues mit Folgen oder Zeit). "
+                             "Für Phaser: Learn am Speed-Master.")
+        tipps = executor.learn_tipps
+        if tipps and jetzt - tipps[-1] > LEARN_PAUSE_S:
+            tipps = []
+        executor.learn_tipps = tipps = (tipps + [jetzt])[-8:]
+        if len(tipps) < 2:
+            return None
+        abstand = (tipps[-1] - tipps[0]) / (len(tipps) - 1)
+        if abstand <= 0:
+            return None
+        executor.rate = max(RATE_MIN, min(RATE_MAX, schritt / abstand))
+        self._speichern_ab = jetzt + 1.5
+        return executor.rate
+
+    def rate_setzen(self, nummer: int, rate: float, jetzt: float) -> None:
+        """Rate eines Sequenz-Executors (1 = normal, 2 = alle Zeiten halb so lang). Rate 1 stellt auch einen
+        Rate-Fader in die Mitte. Beim Speed-Master: Tempo wieder normal."""
+        executor = self.executor(nummer)
+        if executor.art == "tempo":
+            self.fader_setzen(nummer, 0.5, jetzt)
+            return
+        if executor.art != "sequenz":
+            raise ValueError(f"Auf Fader {nummer} liegt keine Sequenz.")
+        if not isinstance(rate, (int, float)) or isinstance(rate, bool) or not RATE_MIN <= rate <= RATE_MAX:
+            raise ValueError("Die Rate geht von 1/16 bis 16.")
+        executor.rate, executor.learn_tipps = float(rate), []
+        if rate == 1.0 and executor.mischung == "rate":
+            executor.fader = 0.5
+        self._speichern_ab = jetzt + 1.5
 
     def temp(self, nummer: int, an: bool, jetzt: float) -> None:
         """Temp: solange gedrückt an, mit seinem Fader (Flash geht auf 100 %). Loslassen schaltet nur aus, was
@@ -1856,9 +2023,16 @@ class Pult:
 
         aktive = sorted((e for e in self.executoren + [self.song_platz, self.tasten] + self.extra if e.aktiv),
                         key=lambda e: e.reihenfolge)
+        swop = sorted((e for e in self.executoren + [self.automatik_platz] if e.swop), key=lambda e: e.reihenfolge)
+        automatik = zustand
         for executor in aktive:
+            if executor in swop:
+                continue                                  # kommt nach Swop ganz oben drauf
             vorher = dict(zustand)
             zustand = ebene(self.quelle_name(executor), self._executor(executor, zustand, jetzt), vorher)
+        if swop:
+            vorher = dict(zustand)
+            zustand = ebene("Swop", self._swop(swop, automatik, zustand, jetzt), vorher)
         if not self.programmer.blind:
             if not self.programmer.ist_leer():
                 vorher = dict(zustand)
@@ -1882,6 +2056,25 @@ class Pult:
             except OSError:
                 self._speichern_ab = jetzt + 5.0
         return zustand
+
+    def _swop(self, swop: list, automatik: dict, zustand: dict, jetzt: float) -> dict:
+        """Swop: Alles andere ohne Helligkeit (Farbe, Position bleiben), dann die gedrückten Fader voll darüber.
+        Gruppen-Master: Seine Gruppe behält ihr Licht (Flash macht sie danach voll). Automatik: ihr Licht."""
+        ergebnis = {i: e.kopie(helligkeit=0.0) for i, e in zustand.items()}
+        for executor in swop:
+            if executor.art == "sequenz" and executor.aktiv:
+                ergebnis = self._executor(executor, ergebnis, jetzt)
+            elif executor.art == "gruppe" and executor.gruppe:
+                for geraet in self.show.patch.in_gruppe(executor.gruppe):
+                    if geraet["id"] in zustand:
+                        ergebnis[geraet["id"]] = zustand[geraet["id"]]
+            elif executor.art == "automatik":
+                for i, e in automatik.items():
+                    if i in ergebnis:
+                        ergebnis[i] = ergebnis[i].kopie(helligkeit=max(ergebnis[i].helligkeit, e.helligkeit))
+                    else:
+                        ergebnis[i] = e
+        return ergebnis
 
     def _hervorheben(self, zustand: dict) -> dict:
         """Highlight: Die gewählten Geräte leuchten hell und weiß."""
@@ -2002,6 +2195,14 @@ class Pult:
             self._zeitcode(executor, jetzt)
         cue = executor.cue()
         plan = None
+        verz = (cue.get("verzoegerung_s") or 0.0) if cue is not None else 0.0
+        rate = executor.rate_jetzt()
+        if rate != executor.letzte_rate and cue is not None:     # Rate geändert: von hier aus schneller/langsamer
+            schon = (jetzt - (executor.start - verz / executor.letzte_rate)) * executor.letzte_rate
+            executor.start = jetzt + (verz - schon) / rate
+        executor.letzte_rate = rate
+        # uhr: Sekunden Cue-Zeit seit Go. Rate macht sie schneller oder langsamer, bei X-Fade schiebt die Hand.
+        uhr = (jetzt - (executor.start - verz / rate)) * rate
         if cue is not None:
             ziel, effekte, meldungen = executor.tracking(*self._welt(), presets=self.preset_werte)
             self.meldungen += meldungen
@@ -2012,14 +2213,20 @@ class Pult:
             plan = self._zeit_plan(cue, ziel, mib)
             fertig = zeit                            # Folgen erst, wenn auch die längste eigene Zeit fertig ist
             if plan:
-                fertig = max(zeit, max(f + d for zeiten in plan.values() for f, d in zeiten.values())
-                             - (cue.get("verzoegerung_s") or 0.0))
+                fertig = max(zeit, max(f + d for zeiten in plan.values() for f, d in zeiten.values()) - verz)
+            hand = executor.xfade_anteil()
+            if hand is not None:
+                if verz + fertig <= 0:
+                    zeit = fertig = 1.0             # Cue ohne Zeit: Die Hand blendet trotzdem weich
+                uhr = hand * (verz + fertig)
             art, warten = naechster_ausloeser(executor.sequenz, executor.index)
             # folgen: wenn dieser Cue fertig ist (Verzögerung + Zeit) und noch warten_s. zeit: warten_s nach Go.
-            faellig = fertig + warten if art == "folgen" else warten - (cue.get("verzoegerung_s") or 0.0)
+            faellig = fertig + warten if art == "folgen" else warten - verz
             # Läuft die Sequenz nach der Zeit (Song-Start, Probe ansehen), bestimmt nur die Stelle im Song
             # den Cue. Ein Akzent darf dort nicht "Go" auslösen: Im Song-Modus hieße das "nächster Teil".
-            if art != "go" and not executor.zeitcode and executor.pause_seit is None and jetzt - executor.start >= faellig:
+            # Bei X-Fade von Hand geht es erst weiter, wenn die Hand angekommen ist.
+            if (art != "go" and not executor.zeitcode and executor.pause_seit is None and hand is None
+                    and uhr - verz >= faellig):
                 if executor is self.tasten:
                     executor.go(jetzt)          # Show-Tasten: zum Beispiel vom weißen Schlag in den Drop
                 else:
@@ -2031,19 +2238,18 @@ class Pult:
                 return zustand
         if executor.sofort:
             anteil = 1.0
-        elif jetzt < executor.start:
+        elif uhr < verz:
             anteil = 0.0                      # Verzögerung läuft noch
         else:
-            anteil = 1.0 if zeit <= 0 else min(1.0, (jetzt - executor.start) / zeit)
+            anteil = 1.0 if zeit <= 0 else min(1.0, (uhr - verz) / zeit)
         if cue is None:
             anteil = min(1.0, (jetzt - executor.aus_seit) / executor.aus_zeit_s)
-        go_zeit = executor.start - ((cue.get("verzoegerung_s") or 0.0) if cue is not None else 0.0)
         bild = {}
         ltp = {}       # Master: wie weit Farbe/Position schon von unten zum Executor gewechselt sind
         for geraet_id in set(ziel) | set(executor.vorher):
             alt = executor.vorher.get(geraet_id)
             neu = ziel.get(geraet_id)
-            je = self._anteile(plan.get(geraet_id), jetzt - go_zeit, executor.sofort) if plan else None
+            je = self._anteile(plan.get(geraet_id), uhr, executor.sofort) if plan else None
             if neu is None:
                 neu = alt.kopie(helligkeit=0.0)
                 ltp[geraet_id] = 1.0 - anteil         # geht aus: Farbe/Position gehen nach unten zurück
@@ -2069,7 +2275,7 @@ class Pult:
         executor.zuletzt = bild
         fader = executor.wirksam()
         ergebnis = dict(zustand)
-        if executor.mischung == "master":
+        if executor.mischung != "ueberblenden":           # Master, X-Fade, Rate: Helligkeit HTP, der Rest LTP
             an = fader > FADER_NULL
             for geraet_id, e in bild.items():
                 unten = ergebnis.get(geraet_id, Eigenschaften())
@@ -2132,7 +2338,10 @@ class Pult:
                 "tasten": self.tasten_fuer(executor), "farbe": executor.farbe,
                 "mischung": executor.mischung, "aus_zeit_s": executor.aus_zeit_s,
                 "go_auf_eins": executor.go_auf_eins, "wartet": executor.vorgemerkt is not None,
-                "pausiert": executor.pause_seit is not None, "temp": executor.temp_seit is not None}
+                "pausiert": executor.pause_seit is not None, "temp": executor.temp_seit is not None,
+                "swop": executor.swop}
+        if executor.art == "sequenz":
+            info["rate"] = round(executor.rate_jetzt(), 3)
         if executor.vorgemerkt is not None and executor.sequenz:
             stelle = executor.vorgemerkt["index"]
             info["wartet_nr"] = nr_text(executor.sequenz["cues"][stelle].get("nr", stelle + 1))
@@ -2140,9 +2349,11 @@ class Pult:
             info["cue"] = cues[executor.index]["name"]
             info["cue_nr"] = nr_text(cues[executor.index].get("nr", executor.index + 1))
             # Wie weit die Überblendung ist (Balken unter dem Cue). Verzögerung: 0, Pause: Balken steht.
-            dauer = float(cues[executor.index].get("zeit_s") or 0)
+            dauer = float(cues[executor.index].get("zeit_s") or 0) / executor.rate_jetzt()
             uhr = executor.pause_seit if executor.pause_seit is not None else time.monotonic()
-            info["blende"] = 1.0 if dauer <= 0 else round(max(0.0, min(1.0, (uhr - executor.start) / dauer)), 2)
+            hand = executor.xfade_anteil()
+            info["blende"] = (round(hand, 2) if hand is not None else 1.0 if dauer <= 0 or executor.sofort
+                              else round(max(0.0, min(1.0, (uhr - executor.start) / dauer)), 2))
         if cues:
             stelle = executor.index + 1 if executor.index + 1 < len(cues) else 0
             info["naechster"] = cues[stelle]["name"]

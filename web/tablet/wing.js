@@ -7,8 +7,8 @@ import { buehne2d } from "./buehne2d.js";
 import { ziel, zielAbonnieren, zielGetroffen, blatt, eingabe, frage } from "./kontext.js";
 
 const TASTE_TEXT = { go: "GO+", zurueck: "GO−", toggle: "AN / AUS", flash: "FLASH", aus: "AUS", temp: "TEMP",
-  pause: "PAUSE", anfang: "ANFANG" };
-const GEHALTEN = ["flash", "temp"];        // diese Tasten wirken nur, solange der Finger drauf ist
+  pause: "PAUSE", anfang: "TOP", swop: "SWOP", select: "SELECT", learn: "LEARN", rate1: "RATE 1" };
+const GEHALTEN = ["flash", "temp", "swop"];        // diese Tasten wirken nur, solange der Finger drauf ist
 const ART_FARBE = { sequenz: "#3f7fc0", gruppe: "#c9a227", tempo: "#9b6bd6", automatik: "#2bb3b3" };
 
 function executorSpalte(nr) {
@@ -69,8 +69,8 @@ function executorSpalte(nr) {
     for (const platz of ["oben", "mitte", "unten"]) {
       const art = neu?.tasten?.[platz];
       tasten[platz].textContent = leer ? "" : neu.art === "tempo" && art !== "aus" ? "TAP" : (TASTE_TEXT[art] || "");
-      tasten[platz].classList.toggle("an", !leer && ((art === "toggle" && neu.laeuft) || (art === "flash" && neu.flash)
-        || (art === "temp" && neu.temp) || (art === "pause" && neu.pausiert)));
+      tasten[platz].classList.toggle("an", !leer && ((art === "toggle" && neu.laeuft) || (art === "flash" && neu.flash && !neu.swop)
+        || (art === "temp" && neu.temp) || (art === "pause" && neu.pausiert) || (art === "swop" && neu.swop)));
       tasten[platz].disabled = leer;
     }
     f.sperren(leer);

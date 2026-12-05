@@ -72,7 +72,7 @@ def taste(show, d, sitzung):
         if art == "aus" and show.song.laeuft_auf(nummer):
             show.song.stoppen(jetzt)
         show.pult.taste(nummer, art, jetzt, an=an, erwartet=erwartet)
-    if art == "flash":
+    if art in ("flash", "swop"):                       # Swop endet beim Loslassen wie Flash
         (sitzung.flashes.add if an else sitzung.flashes.discard)(nummer)
     if art == "temp":
         (sitzung.temps.add if an else sitzung.temps.discard)(nummer)

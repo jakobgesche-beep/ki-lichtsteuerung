@@ -42,6 +42,8 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Löschen Preset 4.2       Delete Preset 4.2       Label Preset 4.2 Name
     Speichern Zeit 0 bis 3   Store Fade 0 Thru 3     jedes Gerät seine eigene Zeit (Fächer über die Auswahl)
     Speichern Verzögerung 0 bis 2   Store Delay 0 Thru 2
+    SelFix Fader 3           SelFix Exec 3           Geräte der Sequenz (oder Gruppe) auf Fader 3 wählen
+    Rate Fader 3 auf 2       Rate Exec 3 At 2        alle Cue-Zeiten auf Fader 3 doppelt so schnell (At 1: normal)
 """
 from __future__ import annotations
 
@@ -79,6 +81,7 @@ WOERTER = {
     "all": "alle", "alle": "alle", "preset": "preset", "voreinstellung": "preset",
     "dimmer": "attr_helligkeit", "helligkeit": "attr_helligkeit", "pan": "attr_pan", "tilt": "attr_tilt",
     "zoom": "attr_zoom", "focus": "attr_fokus", "fokus": "attr_fokus", "iris": "attr_iris", "frost": "attr_frost",
+    "selfix": "selfix", "rate": "rate",
 }
 # Werte der Attribute in der Befehlszeile: (kleinster, größter, Einheit). Prozent werden zu 0–1.
 ATTRIBUTE = {"helligkeit": (0, 100, "%"), "pan": (-270, 270, "°"), "tilt": (-135, 135, "°"),
@@ -90,7 +93,7 @@ DEUTSCHE_FARBEN = {"red": "rot", "green": "gruen", "grün": "gruen", "blue": "bl
                    "weiß": "weiss", "yellow": "gelb", "warm": "warmweiss", "warmweiß": "warmweiss"}
 # Wörter, die einen Namen beenden ("Zuweisen Sequenz Rote Show auf Fader 3")
 # („Pause“ nicht: eine Sequenz darf „Pause“ heißen)
-ENDE_DES_NAMENS = set(WOERTER.values()) - {"plus", "bis", "voll", "cue", "tempo", "pause", "alle"}
+ENDE_DES_NAMENS = set(WOERTER.values()) - {"plus", "bis", "voll", "cue", "tempo", "pause", "alle", "rate"}
 
 
 class BefehlsFehler(ValueError):
@@ -212,6 +215,27 @@ class Befehlszeile:
                                         + (f" Es gibt: {', '.join(nrs[:12])}{' …' if len(nrs) > 12 else ''}." if nrs else ""))
                 pult.goto(nummer, stelle, time.monotonic())
                 antworten.append(f"Fader {nummer}: Cue {nr_text(cue)} ({executor.sequenz['cues'][stelle].get('name', '')})")
+                continue
+            if wort == "selfix":
+                nummer, i = self._optionaler_fader(teile, i + 1)
+                try:
+                    geraete = pult.executor_waehlen(nummer)
+                except ValueError as fehler:
+                    raise BefehlsFehler(str(fehler)) from None
+                antworten.append(f"Fader {nummer}: {len(geraete)} Geräte gewählt")
+                continue
+            if wort == "rate":
+                nummer, i = self._optionaler_fader(teile, i + 1)
+                if i + 1 >= len(teile) or self._wort(teile[i]) != "auf":
+                    raise BefehlsFehler("So geht es: Rate Exec 3 At 2 (doppelt so schnell), At 0.5 (halb), At 1 (normal)")
+                try:
+                    rate = float(teile[i + 1].replace(",", "."))
+                    pult.rate_setzen(nummer, rate, time.monotonic())
+                except ValueError as fehler:
+                    raise BefehlsFehler(str(fehler) if "Rate" in str(fehler) or "Fader" in str(fehler)
+                                        else "Die Rate ist eine Zahl, zum Beispiel 2 oder 0,5.") from None
+                i += 2
+                antworten.append(f"Fader {nummer}: Rate {rate:g}×")
                 continue
             if wort == "pause":
                 nummer, i = self._optionaler_fader(teile, i + 1)
