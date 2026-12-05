@@ -383,8 +383,11 @@ def preset(show, d, sitzung):
 
 
 def preset_speichern(show, d, sitzung):
+    nr = d.get("nr")
+    if nr is not None and not (isinstance(nr, int) and not isinstance(nr, bool)):
+        raise ValueError("nr ist die Nummer im Preset-Pool.")
     with show.sperre:
-        show.pult.preset_speichern(str(d.get("name", "")), str(d.get("art", "")))
+        show.pult.preset_speichern(str(d.get("name", "")), str(d.get("art", "")), nr)
 
 
 def kommando(show, d, sitzung):

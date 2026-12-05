@@ -2,7 +2,7 @@
 // Fixture Sheet (jedes Gerät mit seinen Werten und woher sie kommen; Werte direkt in der Zelle ändern).
 import { api, senden, t, meldung } from "../api.js";
 import { zeichner, prozent } from "./kontext.js";
-import { farbName } from "./pools.js";
+import { farbName, FEATURE_NR } from "./pools.js";
 
 const AUSLOESER = { go: "Go", folgen: "Follow", zeit: "Wait" };
 
@@ -187,14 +187,16 @@ export const fixtureSheet = {
         const f = faehig.get(g.id) ?? {};
         const q = g.quelle;
         const prog = (attr) => (q[attr] === "Programmer" ? "prog" : "");
+        const verweise = ctx.pult?.programmer?.werte?.[g.id]?.presets ?? {};
+        const preset = (feature) => (verweise[feature] ? `<small class="quelle q-preset" title="Wert aus Preset ${FEATURE_NR[feature]}.${verweise[feature]}">P${FEATURE_NR[feature]}.${verweise[feature]}</small>` : "");
         const dimmer = f.dimmer === false ? `<td class="leise">–</td>`
           : `<td class="zelle ${prog("helligkeit")}" data-bearbeiten="helligkeit" data-geraet="${t(g.id)}"><span class="wert-balken"><i style="width:${Math.round(g.helligkeit * 100)}%"></i></span>${prozent(g.helligkeit)}
-              ${quelle(q.helligkeit)}${g.gedimmt.map((x) => `<small class="quelle q-dimm">↓ ${t(x)}</small>`).join("")}</td>`;
+              ${quelle(q.helligkeit)}${preset("dimmer")}${g.gedimmt.map((x) => `<small class="quelle q-dimm">↓ ${t(x)}</small>`).join("")}</td>`;
         const farbe = !f.farbe ? `<td class="leise">–</td>`
           : `<td class="zelle ${prog("farbe")}">${g.farbe ? `<span class="wert-farbe" style="background:${g.farbe}"></span>${t(g.farbname ? farbName(g.farbname) : g.farbe)}` : `<span class="leise">–</span>`}
-              ${quelle(q.farbe)}</td>`;
+              ${quelle(q.farbe)}${preset("farbe")}</td>`;
         const position = !f.beweglich ? `<td class="leise">–</td>`
-          : `<td class="zelle ${prog("position")}" data-bearbeiten="pan" data-geraet="${t(g.id)}">${g.pan === null ? `<span class="leise">–</span>` : `${g.pan}° / ${g.tilt}°`}${quelle(q.position)}</td>`;
+          : `<td class="zelle ${prog("position")}" data-bearbeiten="pan" data-geraet="${t(g.id)}">${g.pan === null ? `<span class="leise">–</span>` : `${g.pan}° / ${g.tilt}°`}${quelle(q.position)}${preset("position")}</td>`;
         const extra = [g.gobo && g.gobo !== "Offen" ? `Gobo ${t(g.gobo)}` : "", g.strobo_hz > 0 ? `Strobo ${g.strobo_hz} Hz` : ""].filter(Boolean);
         return `<tr data-werte-geraet="${t(g.id)}" class="${g.gewaehlt ? "gewaehlt" : ""} ${g.gewaehlt && !dran.has(g.id) ? "ruht" : ""}">
           <td class="zahl">${f.nummer ?? ""}</td><td class="${g.programmer ? "prog" : ""}">${t(g.name)}${reihe.has(g.id) ? ` <small class="leise">#${reihe.get(g.id)}</small>` : ""}</td>

@@ -11,7 +11,7 @@ const FARBEN = {
 const FARB_NAMEN = { gruen: "Grün", weiss: "Weiß", warmweiss: "Warmweiß", hellblau: "Hellblau" };
 export const farbName = (f) => FARB_NAMEN[f] ?? (f.charAt(0).toUpperCase() + f.slice(1));
 export const FEATURE_NAMEN = { dimmer: "Dimmer", position: "Position", gobo: "Gobo", farbe: "Color", strahl: "Beam", alle: "All" };
-const FEATURE_NR = { dimmer: 1, position: 2, gobo: 3, farbe: 4, strahl: 5, alle: 0 };
+export const FEATURE_NR = { dimmer: 1, position: 2, gobo: 3, farbe: 4, strahl: 5, alle: 0 };
 const FEATURE_FARBE = { dimmer: "var(--d-dimmer)", position: "var(--d-position)", gobo: "var(--d-gobo)", farbe: "var(--d-farbe)",
   strahl: "var(--d-strahl)", bewegung: "var(--d-position)", helligkeit: "var(--d-dimmer)" };
 const FORM_FEATURE = { Bewegung: "bewegung", Helligkeit: "helligkeit", Farbe: "farbe", Strahl: "strahl" };
@@ -214,11 +214,17 @@ export const presetPool = {
       if (!ctx.info || !ctx.pult) return;
       const eigene = (ctx.pult.presets ?? []).filter((p) => feature === "alle" || p.art === feature);
       const fertig = eingebaut();
+      // Eigene Presets mit Nummer (wie am Pult „4.2“) zuerst; Cues merken sich den Verweis. Dahinter die festen.
+      const geraete = ctx.gewaehlt().map((g) => g.id);
+      const nutzt = (p) => geraete.length > 0 && geraete.every((id) => ctx.pult.programmer.werte[id]?.presets?.[p.art] === p.nr);
       malen(`<div class="${kachelKlasse(einst)}">
-        ${fertig.map((p, i) => kachel({ nr: i + 1, text: p.text, daten: p.daten, stil: p.stil ?? "",
+        ${eigene.map((p) => kachel({ nr: p.kennung ?? "", text: p.name, daten: { preset: p.nummer },
+          klasse: `eigen ${nutzt(p) ? "gewaehlt" : ""} ${p.farbe ? "farbkachel" : ""}`,
+          stil: p.farbe ? `--kachel-hinten:${FARBEN[p.farbe] ?? (/^#[0-9a-f]{6}$/i.test(p.farbe) ? p.farbe : "#888")}` : "",
+          unten: feature === "alle" ? FEATURE_NAMEN[p.art] ?? "" : "Preset", farbe: FEATURE_FARBE[p.art],
+          titel: `Preset ${p.kennung}: antippen = abrufen · Update = ändern (alle Cues damit ändern sich) · Store = überschreiben` })).join("")}
+        ${fertig.map((p) => kachel({ text: p.text, daten: p.daten, stil: p.stil ?? "",
           klasse: `${p.klasse ?? ""} ${p.an ? "gewaehlt" : ""}`, farbe: feature === "alle" ? FEATURE_FARBE[p.feature] : "" })).join("")}
-        ${eigene.map((p) => kachel({ nr: "★", text: p.name, daten: { preset: p.nummer }, klasse: "eigen",
-          unten: FEATURE_NAMEN[p.art] ?? "", farbe: FEATURE_FARBE[p.art] })).join("")}
         ${feature !== "alle" ? kachel({ text: "+ Preset", daten: { neu: feature }, klasse: "leer", unten: "Store: Programmer speichern" }) : ""}
       </div>`);
     }
@@ -236,10 +242,21 @@ export const presetPool = {
         }
         if (d.preset !== undefined) {
           if (ctx.modus === "delete") { ctx.modusSetzen(null); return ctx.pultAnnehmen(await api(`/presets/${d.preset}`, { method: "DELETE" })); }
-          if (ctx.modus === "store" || ctx.modus === "update") {
+          const p = ctx.pult.presets.find((x) => String(x.nummer) === d.preset);
+          if (ctx.modus === "update") {
             ctx.modusSetzen(null);
-            const p = ctx.pult.presets.find((x) => String(x.nummer) === d.preset);
-            return ctx.pultAnnehmen(await senden("/presets", { name: p.name, art: p.art }));
+            ctx.pultAnnehmen(await senden(`/presets/${d.preset}/update`));
+            return meldung(`Preset ${p.kennung} geändert – alle Cues damit ändern sich mit.`, "ok");
+          }
+          if (ctx.modus === "store") {
+            ctx.modusSetzen(null);
+            return ctx.pultAnnehmen(await senden("/presets", { name: p.name, art: p.art, nr: p.nr }));
+          }
+          if (ctx.modus === "label") {
+            ctx.modusSetzen(null);
+            const neu = prompt(`Name für Preset ${p.kennung}:`, p.name);
+            if (neu && neu.trim()) await ctx.befehl(`Label Preset ${p.kennung} ${neu.trim()}`);
+            return;
           }
           if (ctx.modus) { ctx.modusSetzen(null); return meldung("Das geht bei Presets nicht."); }
           return ctx.pultAnnehmen(await senden(`/presets/${d.preset}/anwenden`));

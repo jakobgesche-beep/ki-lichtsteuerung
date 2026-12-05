@@ -119,6 +119,7 @@ body.mit-pult .quellen { display: none; }
 .fx .sheet small.q-not { color: #ff9f40; }
 .fx .sheet small.q-fader { color: #8fb8e8; }
 .fx .sheet small.q-dimm { color: #b9a35a; }
+.fx .sheet small.q-preset { color: #9fd0ff; margin-left: 4px; }
 .fx .sheet .zelle[data-bearbeiten] { cursor: text; }
 .zelle-eingabe { width: 100% !important; }
 .wert-balken { display: inline-block; width: 30px; height: 5px; margin-right: 5px; background: #2a2d31; border-radius: 2px; vertical-align: middle; overflow: hidden; }

@@ -25,13 +25,14 @@ from collections import deque
 from pathlib import Path
 from typing import Optional
 
-from . import ansicht as ansicht_mod, daten, matricks as mx, showtasten
+from . import ansicht as ansicht_mod, daten, matricks as mx, presets as pr, showtasten
 from .cues import Sequenzen, index_von_nr, ist_nr, naechste_nr, nr_dazwischen, nr_text, nr_wert, nummern_ordnen
 from .herkunft import Herkunft
 from .phaser import (BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, Effekte, ebene_von, effekt_sorte,  # noqa: F401 (für andere Module)
                      effekte_zusammenfuehren, faecher_von, pruefe_effekt)
 from .phaser import pruefe_effekt as _pruefe_phaser
 from .pools import POOL_ARTEN, Pools
+from .presets import PRESET_ARTEN, PRESET_NAMEN  # noqa: F401 (für andere Module)
 from .render import Eigenschaften, mischen, ueberlagern
 from .speed import ANZAHL as SPEED_ANZAHL, SpeedMasters, fader_faktor
 from .szenen import loese_auf, pruefe_werte
@@ -113,8 +114,19 @@ class Programmer:
         self.pool: Optional[dict] = None     # Phaser-Pool (für „gleiches Feature ersetzt“)
 
     def setzen(self, geraete: list, werte: dict) -> None:
+        """Werte in den Programmer. Mit "presets" (Verweis wie Preset 4.2) bleibt der Verweis stehen; ein Wert
+        ohne Verweis macht das Feature „hart“ (der alte Verweis für dieses Feature ist weg)."""
+        neue_verweise = werte.get("presets") if isinstance(werte.get("presets"), dict) else {}
+        werte = {k: v for k, v in werte.items() if k != "presets"}
+        hart = {pr.FEATURE_VON[k] for k in werte if k in pr.FEATURE_VON} - set(neue_verweise)
         for geraet_id in geraete:
             eintrag = self.werte.setdefault(geraet_id, {})
+            verweise = {a: n for a, n in (eintrag.get("presets") or {}).items() if a not in hart}
+            verweise.update(neue_verweise)
+            if verweise:
+                eintrag["presets"] = verweise
+            else:
+                eintrag.pop("presets", None)
             if "position" in werte or "punkt" in werte:
                 # Eine neue Position ersetzt die alte und auch direkte Winkel.
                 for alt in ("position", "punkt", "pan", "tilt"):
@@ -155,9 +167,10 @@ class Programmer:
             self.setzen(ids, werte)
         self.effekte = [dict(e) for e in cue.get("effekte", [])]
 
-    def ausgabe(self, zustand: dict, patch, buehne, positionen: dict, effekte: Effekte) -> tuple:
+    def ausgabe(self, zustand: dict, patch, buehne, positionen: dict, effekte: Effekte,
+                presets: Optional[pr.Quelle] = None) -> tuple:
         werte = [{"geraet": geraet_id, **eintrag} for geraet_id, eintrag in self.werte.items()]
-        ergebnis, meldungen = loese_auf(werte, patch, buehne, positionen, zustand)
+        ergebnis, meldungen = loese_auf(werte, patch, buehne, positionen, zustand, presets)
         for effekt in self.effekte:
             ergebnis = effekte.anwenden(effekt, ergebnis)
         return ergebnis, meldungen
@@ -196,9 +209,6 @@ STORE_ARTEN = {"ueberschreiben": "Überschreiben", "zusammenfuehren": "Zusammenf
 STANDARD_EINSTELLUNGEN = {"store_leeren": True, "hilfe_gesehen": False, "go_auf_eins": False}   # hilfe: Karte im Pult einmal von selbst    # Programmer nach Store leeren (wie „Clear after Store“)
 EINS_MAX_S = 4.0                # „Go auf die Eins“: länger als einen langsamen Takt wartet Go nie
 # Eigene Presets (wie bei grandMA): gespeicherte Werte einer Feature-Art, zum Beispiel "Lieblingsblau"
-PRESET_ARTEN = {"dimmer": ("helligkeit",), "position": ("position", "punkt", "pan", "tilt"), "farbe": ("farbe", "farbrad"),
-                "gobo": ("gobo", "gobo_drehung"), "strahl": ("strobo_hz", "zoom", "fokus", "iris", "frost", "prisma")}
-PRESET_NAMEN = {"dimmer": "Helligkeit", "position": "Position", "farbe": "Farbe", "gobo": "Gobo", "strahl": "Strahl (Strobo, Zoom, Prisma …)"}
 
 
 tempo_faktor = fader_faktor      # Speed-Master-Fader (früher Tempo-Fader): unten ¼, Mitte normal, oben 4-mal
@@ -386,12 +396,13 @@ class Executor:
     def cue(self) -> Optional[dict]:
         return self.sequenz["cues"][self.index] if self.sequenz and self.index >= 0 else None
 
-    def tracking(self, patch, buehne, positionen: dict) -> tuple:
-        """Alle Cues bis zum aktuellen übereinandergelegt: Was nicht neu ist, bleibt."""
+    def tracking(self, patch, buehne, positionen: dict, presets: Optional[pr.Quelle] = None) -> tuple:
+        """Alle Cues bis zum aktuellen übereinandergelegt: Was nicht neu ist, bleibt.
+        presets: Preset-Verweise im Cue bekommen die Werte, die jetzt im Preset stehen."""
         zustand, meldungen = {}, []
         cues = self.sequenz["cues"][: self.index + 1]
         for cue in cues:
-            zustand, meldungen = loese_auf(cue.get("werte", []), patch, buehne, positionen, zustand)
+            zustand, meldungen = loese_auf(cue.get("werte", []), patch, buehne, positionen, zustand, presets)
         return zustand, effekte_bis(cues), meldungen
 
 
@@ -453,9 +464,11 @@ class Pult:
         namen = roh.get("seiten_namen") if isinstance(roh.get("seiten_namen"), list) else []
         self.seiten_namen = [str(n)[:SEITENNAME_MAX] if isinstance(n, str) else "" for n in (namen + [""] * SEITEN)[:SEITEN]]
         self.presets_pfad = Path(self.belegung_pfad).parent / "presets.json"
-        self.presets = [p for p in (daten.lese_json_sicher(self.presets_pfad, {}) or {}).get("presets", [])
-                        if isinstance(p, dict) and p.get("name") and p.get("art") in PRESET_ARTEN
-                        and isinstance(p.get("werte"), dict) and p["werte"]]
+        self.presets = pr.nummerieren([
+            p for p in (daten.lese_json_sicher(self.presets_pfad, {}) or {}).get("presets", [])
+            if isinstance(p, dict) and p.get("name") and p.get("art") in PRESET_ARTEN
+            and isinstance(p.get("werte"), dict) and p["werte"]
+            and (p.get("nr") is None or (isinstance(p["nr"], int) and 1 <= p["nr"] <= pr.MAX_NR))])
 
     def _eintraege_anwenden(self, eintraege: list) -> None:
         """Belegung aus der Datei (oder aus dem Rückgängig-Stapel) auf die Fader legen."""
@@ -1235,44 +1248,114 @@ class Pult:
 
     # --- Eigene Presets ---------------------------------------------------------
 
-    def preset_speichern(self, name: str, art: str) -> dict:
-        """Speichert die Werte dieser Art aus dem Programmer (für jedes gewählte Gerät) unter einem Namen."""
-        name = str(name or "").strip()
-        if not name:
-            raise ValueError("Bitte einen Namen für das Preset eingeben.")
+    def preset_werte_aus_programmer(self, art: str) -> dict:
+        """Die Werte dieses Features im Programmer, für die Geräte, die dran sind."""
         if art not in PRESET_ARTEN:
             raise ValueError("Presets gibt es für Dimmer, Position, Farbe, Gobo und Strahl.")
         if not self.auswahl:
             raise ValueError("Zuerst Geräte wählen und ihnen im Programmer Werte geben.")
         werte = {}
-        for geraet_id in self.auswahl:
+        for geraet_id in self.ziel_geraete():
             eintrag = {k: v for k, v in self.programmer.werte.get(geraet_id, {}).items() if k in PRESET_ARTEN[art]}
             if eintrag:
                 werte[geraet_id] = eintrag
         if not werte:
             raise ValueError(f"Im Programmer steht für die gewählten Geräte noch keine {PRESET_NAMEN[art]}.")
-        preset = {"name": name, "art": art, "werte": werte}
-        self.presets = [p for p in self.presets if not (p["name"] == name and p["art"] == art)] + [preset]
+        return werte
+
+    def preset_finden(self, art: str, nr: int) -> Optional[dict]:
+        return next((p for p in self.presets if p["art"] == art and p["nr"] == nr), None)
+
+    def preset_werte(self, art: str, nr: int, geraet_id: str) -> Optional[dict]:
+        """Für Cues und Programmer: was Preset art.nr jetzt für dieses Gerät sagt (None: gibt es nicht mehr)."""
+        preset = self.preset_finden(art, nr)
+        return pr.werte_fuer(preset, geraet_id) if preset else None
+
+    def preset_speichern(self, name: str, art: str, nr: Optional[int] = None) -> dict:
+        """Store Preset: die Werte dieses Features aus dem Programmer (für jedes Gerät, das dran ist).
+        Ohne Nummer: gleicher Name ersetzt, sonst der nächste freie Platz. Mit Nummer: dieser Platz (überschreibt).
+        Danach zeigen die Werte im Programmer auf das Preset (wie am Pult)."""
+        name = str(name or "").strip()
+        if nr is not None and not (isinstance(nr, int) and 1 <= nr <= pr.MAX_NR):
+            raise ValueError(f"Preset-Nummern gehen von 1 bis {pr.MAX_NR}.")
+        werte = self.preset_werte_aus_programmer(art)
+        alt = self.preset_finden(art, nr) if nr is not None else next(
+            (p for p in self.presets if p["art"] == art and p["name"] == name), None) if name else None
+        if nr is None:
+            nr = alt["nr"] if alt else pr.naechste_nr(self.presets, art)
+        if not name:
+            name = alt["name"] if alt else f"{PRESET_NAMEN[art].split(' ')[0]} {nr}"
+        preset = {"name": name, "art": art, "nr": nr, "werte": werte}
+        self.merke_programmer()
+        self.presets = [p for p in self.presets if p is not alt] + [preset]
+        self.presets.sort(key=lambda p: (pr.FEATURE_NR[p["art"]], p["nr"]))
         self._presets_speichern()
+        for geraet_id in werte:
+            self.programmer.setzen([geraet_id], {"presets": {art: nr}})
+        return preset
+
+    def preset_update(self, art: str, nr: int) -> dict:
+        """Update Preset: die Werte aus dem Programmer kommen dazu (andere Geräte im Preset bleiben).
+        Alle Cues, die das Preset benutzen, sehen danach so aus."""
+        preset = self.preset_finden(art, nr)
+        if preset is None:
+            raise ValueError(f"Preset {pr.kennung(art, nr)} gibt es nicht.")
+        werte = self.preset_werte_aus_programmer(art)
+        self.merke_programmer()
+        preset["werte"] = {**preset["werte"], **werte}
+        self._presets_speichern()
+        for geraet_id in werte:
+            self.programmer.setzen([geraet_id], {"presets": {art: nr}})
         return preset
 
     def preset_anwenden(self, nummer: int) -> None:
-        """Preset auf die Auswahl: Geräte aus dem Preset bekommen ihren eigenen Wert, alle anderen den ersten."""
+        """Preset (Platz in der Liste) auf die Auswahl."""
         if not 0 <= nummer < len(self.presets):
             raise ValueError("Dieses Preset gibt es nicht.")
-        if not self.auswahl:
+        self.preset_abrufen(self.presets[nummer]["art"], self.presets[nummer]["nr"])
+
+    def preset_abrufen(self, art: str, nr: int) -> int:
+        """Preset art.nr auf die Geräte, die dran sind: jedes bekommt seine Werte (oder die des ersten Geräts im
+        Preset) und den Verweis. Gibt zurück, wie viele Geräte es bekamen."""
+        preset = self.preset_finden(art, nr)
+        if preset is None:
+            raise ValueError(f"Preset {pr.kennung(art, nr)} gibt es nicht.")
+        ziel = self.ziel_geraete()
+        if not ziel:
             raise ValueError("Zuerst Geräte oder eine Gruppe wählen.")
-        preset = self.presets[nummer]
-        erster = next(iter(preset["werte"].values()))
         self.merke_programmer()
-        for geraet_id in self.ziel_geraete():
-            self.programmer.setzen([geraet_id], copy.deepcopy(preset["werte"].get(geraet_id, erster)))
+        for geraet_id in ziel:
+            self.programmer.setzen([geraet_id], {**copy.deepcopy(pr.werte_fuer(preset, geraet_id)), "presets": {art: nr}})
+        return len(ziel)
+
+    def preset_benennen(self, art: str, nr: int, name: str) -> dict:
+        preset = self.preset_finden(art, nr)
+        if preset is None:
+            raise ValueError(f"Preset {pr.kennung(art, nr)} gibt es nicht.")
+        if not str(name or "").strip():
+            raise ValueError("Welcher Name?")
+        preset["name"] = str(name).strip()[:40]
+        self._presets_speichern()
+        return preset
 
     def preset_loeschen(self, nummer: int) -> None:
+        """Preset weg. Cues, die es benutzen, behalten ihre Werte; im Programmer wird der Verweis zum harten Wert."""
         if not 0 <= nummer < len(self.presets):
             raise ValueError("Dieses Preset gibt es nicht.")
-        del self.presets[nummer]
+        preset = self.presets.pop(nummer)
+        for eintrag in self.programmer.werte.values():
+            verweise = eintrag.get("presets") or {}
+            if verweise.get(preset["art"]) == preset["nr"]:
+                del verweise[preset["art"]]
+                if not verweise:
+                    eintrag.pop("presets", None)
         self._presets_speichern()
+
+    def preset_loeschen_nr(self, art: str, nr: int) -> None:
+        preset = self.preset_finden(art, nr)
+        if preset is None:
+            raise ValueError(f"Preset {pr.kennung(art, nr)} gibt es nicht.")
+        self.preset_loeschen(self.presets.index(preset))
 
     def _presets_speichern(self) -> None:
         daten.schreibe_json(self.presets_pfad, {"presets": self.presets})
@@ -1703,7 +1786,7 @@ class Pult:
         if not self.programmer.blind:
             if not self.programmer.ist_leer():
                 vorher = dict(zustand)
-                zustand, meldungen = self.programmer.ausgabe(zustand, *self._welt(), self.effekte)
+                zustand, meldungen = self.programmer.ausgabe(zustand, *self._welt(), self.effekte, self.preset_werte)
                 zustand = ebene("Programmer", zustand, vorher)
                 self.meldungen += meldungen
             vorher = dict(zustand)
@@ -1759,7 +1842,7 @@ class Pult:
 
     def vorschau(self, zustand: dict) -> dict:
         """Was der Programmer zeigen würde. Für Blind und später für die KI."""
-        ergebnis, _ = self.programmer.ausgabe(zustand, *self._welt(), self.effekte)
+        ergebnis, _ = self.programmer.ausgabe(zustand, *self._welt(), self.effekte, self.preset_werte)
         return self._hervorheben(ergebnis)
 
     def _welt(self) -> tuple:
@@ -1788,7 +1871,7 @@ class Pult:
             self._zeitcode(executor, jetzt)
         cue = executor.cue()
         if cue is not None:
-            ziel, effekte, meldungen = executor.tracking(*self._welt())
+            ziel, effekte, meldungen = executor.tracking(*self._welt(), presets=self.preset_werte)
             self.meldungen += meldungen
             for effekt in effekte:
                 ziel = self.effekte.anwenden(effekt, ziel)
@@ -1937,7 +2020,9 @@ class Pult:
             "seite": self.seite, "seiten": SEITEN, "pro_seite": PRO_SEITE, "seiten_namen": list(self.seiten_namen),
             "grand": round(self.grand, 3), "highlight": self.highlight, "oops": len(self.oops),
             "einstellungen": dict(self.einstellungen),
-            "presets": [{"nummer": i, "name": p["name"], "art": p["art"]} for i, p in enumerate(self.presets)],
+            "presets": [{"nummer": i, "name": p["name"], "art": p["art"], "nr": p["nr"], "kennung": pr.kennung(p["art"], p["nr"]),
+                         **({"farbe": next(iter(p["werte"].values())).get("farbe")} if p["art"] == "farbe" else {})}
+                        for i, p in enumerate(self.presets)],
             "effekt_tempo": round(self.effekte.faktor, 2) if self.effekte else 1.0,
             "speed": self.speed_info(), "matricks": dict(self.matricks), "matricks_kurz": mx.kurz(self.matricks),
             "ziel": self.ziel_geraete(), "align": self.align,

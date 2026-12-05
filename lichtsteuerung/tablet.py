@@ -66,7 +66,7 @@ def fest(show) -> dict:
                             "kanaele": show.patch.kanalzahl(g), "modus": g["modus"],
                             "typ": f"{typ.daten['hersteller']} {typ.daten['name']}",
                             "einstellen": adressierung.info_fuer(typ.daten)})
-        presets = [{"nummer": i, "name": p["name"], "art": p["art"]} for i, p in enumerate(show.pult.presets)]
+        presets = [{"nummer": i, "name": p["name"], "art": p["art"], "nr": p["nr"]} for i, p in enumerate(show.pult.presets)]
         aufbau = show.buehnen_aufbau()
     gruppen = show.patch.gruppen()
     return {"version": VERSION, "protokoll": PROTOKOLL, "geraete": geraete, "gruppen": gruppen,

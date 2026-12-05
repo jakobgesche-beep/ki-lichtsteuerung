@@ -36,6 +36,10 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Pan auf -90 bis 90       Pan At -90 Thru 90      auch Tilt, Zoom, Fokus, Iris, Frost, Dimmer
     Nächstes / Vorheriges    Next / Prev             ein Gerät nach dem anderen (nur dieses bekommt Werte)
     Alle                     All                     wieder die ganze Auswahl
+    Preset 4.2                                       Preset auf die Auswahl (1 Dimmer, 2 Position, 3 Gobo, 4 Color, 5 Beam)
+    Speichern Preset 4.3 Name  Store Preset 4.3 Name aus dem Programmer (Cues merken sich den Verweis)
+    Update Preset 4.2                                Preset ändern: alle Cues mit dem Preset ändern sich mit
+    Löschen Preset 4.2       Delete Preset 4.2       Label Preset 4.2 Name
 """
 from __future__ import annotations
 
@@ -43,6 +47,7 @@ import re
 import time
 from typing import Optional
 
+from . import presets as pr
 from .cues import index_von_nr, ist_nr, nr_text, nr_wert
 from .farben import FARBNAMEN
 
@@ -69,7 +74,7 @@ WOERTER = {
     "ueberschreiben": "ueberschreiben", "insert": "einfuegen", "einfügen": "einfuegen", "einfuegen": "einfuegen",
     "next": "naechstes", "nächstes": "naechstes", "naechstes": "naechstes", "nächster": "naechstes",
     "prev": "vorheriges", "previous": "vorheriges", "vorheriges": "vorheriges", "voriges": "vorheriges",
-    "all": "alle", "alle": "alle",
+    "all": "alle", "alle": "alle", "preset": "preset", "voreinstellung": "preset",
     "dimmer": "attr_helligkeit", "helligkeit": "attr_helligkeit", "pan": "attr_pan", "tilt": "attr_tilt",
     "zoom": "attr_zoom", "focus": "attr_fokus", "fokus": "attr_fokus", "iris": "attr_iris", "frost": "attr_frost",
 }
@@ -147,6 +152,14 @@ class Befehlszeile:
                 antworten.append(self._attribut_setzen(attribut, teile, i + 2))
                 i = self._weiter_bei
                 continue
+            if wort == "preset":
+                art, nr, i = self._kennung(teile, i + 1)
+                try:
+                    anzahl = pult.preset_abrufen(art, nr)
+                except ValueError as fehler:
+                    raise BefehlsFehler(str(fehler)) from None
+                antworten.append(f"Preset {pr.kennung(art, nr)} „{pult.preset_finden(art, nr)['name']}“ ({anzahl} Geräte)")
+                continue
             if wort in ("naechstes", "vorheriges"):
                 pult.matricks_weiter(1 if wort == "naechstes" else -1)
                 antworten.append(self._dran_text())
@@ -218,6 +231,15 @@ class Befehlszeile:
                     antworten.append(f"Fader {nummer}: Cue {nr_text(cue.get('nr', executor.index + 1))}" if cue
                                      else f"Fader {nummer}")
                 continue
+            if wort == "update" and i + 1 < len(teile) and self._wort(teile[i + 1]) == "preset":
+                art, nr, i = self._kennung(teile, i + 2)
+                try:
+                    anzahl = len(pult.preset_werte_aus_programmer(art))
+                    pult.preset_update(art, nr)
+                except ValueError as fehler:
+                    raise BefehlsFehler(str(fehler)) from None
+                antworten.append(f"Preset {pr.kennung(art, nr)} geändert ({anzahl} Geräte)")
+                continue
             if wort == "update":
                 nummer, i = self._optionaler_fader(teile, i + 1)
                 sequenz = pult.aktualisieren(nummer)
@@ -243,6 +265,16 @@ class Befehlszeile:
                 text = " ".join(teile[i + 3:])
                 pult.seite_benennen(seite, text)
                 antworten.append(f"Seite {seite} heißt jetzt {text}" if text else f"Seite {seite} hat keinen Namen mehr")
+                i = len(teile)
+                continue
+            if wort == "label" and i + 1 < len(teile) and self._wort(teile[i + 1]) == "preset":
+                art, nr, j = self._kennung(teile, i + 2)
+                text = " ".join(teile[j:])
+                try:
+                    pult.preset_benennen(art, nr, text)
+                except ValueError as fehler:
+                    raise BefehlsFehler(str(fehler)) from None
+                antworten.append(f"Preset {pr.kennung(art, nr)} heißt jetzt {text}")
                 i = len(teile)
                 continue
             if wort == "label":
@@ -469,6 +501,16 @@ class Befehlszeile:
                 eintrag[anderer] = round(float(getattr(live, anderer, 0.0) or 0.0), 4) if live is not None else 0.0
         return anzahl
 
+    def _kennung(self, teile: list, i: int) -> tuple:
+        """Preset 4.2 → ("farbe", 2, weiter-bei)."""
+        if i >= len(teile):
+            raise BefehlsFehler("Welches Preset? Zum Beispiel: Preset 4.2 (4 = Color, 2 = zweites)")
+        try:
+            art, nr = pr.lies_kennung(teile[i])
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+        return art, nr, i + 1
+
     def _dran_text(self) -> str:
         pult = self.show.pult
         dran = pult.ziel_geraete()
@@ -526,6 +568,15 @@ class Befehlszeile:
         Gibt es den Cue schon und steht keine Art dabei, wird er überschrieben."""
         pult = self.show.pult
         ziel = self._wort(teile[i]) if i < len(teile) else None
+        if ziel == "preset":
+            art, nr, i = self._kennung(teile, i + 1)
+            name = " ".join(teile[i:]).strip().strip('"„“')    # der Rest ist der Name (wie bei Label)
+            i = len(teile)
+            try:
+                preset = pult.preset_speichern(name, art, nr)
+            except ValueError as fehler:
+                raise BefehlsFehler(str(fehler)) from None
+            return i, f"Preset {pr.kennung(art, nr)} „{preset['name']}“ gespeichert ({len(preset['werte'])} Geräte)"
         fader = None
         if ziel == "fader":
             fader, i = self._fader_nummer(teile, i + 1)
@@ -683,4 +734,11 @@ class Befehlszeile:
             name = self._sequenz(name)
             pult.sequenz_loeschen(name)
             return i, f"Sequenz {name} gelöscht"
+        if ziel == "preset":
+            art, nr, i = self._kennung(teile, i + 1)
+            try:
+                pult.preset_loeschen_nr(art, nr)
+            except ValueError as fehler:
+                raise BefehlsFehler(str(fehler)) from None
+            return i, f"Preset {pr.kennung(art, nr)} gelöscht (Cues behalten ihre Werte)"
         raise BefehlsFehler("Was löschen? Löschen Fader 3, Löschen Cue 2 oder Löschen Sequenz Name")

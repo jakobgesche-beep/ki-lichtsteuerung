@@ -532,9 +532,23 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
 
     @app.post("/api/presets")
     def preset_speichern(auftrag: dict = Body(...)):
-        """Werte einer Art (Dimmer, Position, Farbe, Gobo, Strahl) aus dem Programmer als Preset speichern."""
+        """Store Preset: Werte einer Art (Dimmer, Position, Farbe, Gobo, Strahl) aus dem Programmer.
+        {"name", "art", "nr"?} – mit nr auf diesen Platz im Pool (überschreibt)."""
+        nr = auftrag.get("nr")
+        if nr is not None and not (isinstance(nr, int) and not isinstance(nr, bool)):
+            raise ValueError("nr ist die Nummer im Preset-Pool.")
         with show.sperre:
-            show.pult.preset_speichern(str(auftrag.get("name", "")), str(auftrag.get("art", "")))
+            show.pult.preset_speichern(str(auftrag.get("name", "")), str(auftrag.get("art", "")), nr)
+        return show.pult.status()
+
+    @app.post("/api/presets/{nummer}/update")
+    def preset_update(nummer: int):
+        """Update Preset: die Werte im Programmer kommen ins Preset; alle Cues mit dem Preset ändern sich mit."""
+        with show.sperre:
+            if not 0 <= nummer < len(show.pult.presets):
+                raise ValueError("Dieses Preset gibt es nicht.")
+            p = show.pult.presets[nummer]
+            show.pult.preset_update(p["art"], p["nr"])
         return show.pult.status()
 
     @app.post("/api/presets/{nummer}/anwenden")

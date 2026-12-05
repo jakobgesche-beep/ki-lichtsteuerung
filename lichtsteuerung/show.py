@@ -519,7 +519,7 @@ class Show:
         platz = self.chat_platz
         platz.sequenz = entwurf["sequenz"]
         platz.index = max(0, min(entwurf["cue"], len(entwurf["sequenz"]["cues"]) - 1))
-        zustand, effekte, _ = platz.tracking(self.patch, self.buehne, self.positionen)
+        zustand, effekte, _ = platz.tracking(self.patch, self.buehne, self.positionen, presets=self.pult.preset_werte)
         for effekt in effekte:
             zustand = self.pult.effekte.anwenden(effekt, zustand)
         zustand = self._profil_grenzen(zustand, jetzt, eigener_waechter=True)

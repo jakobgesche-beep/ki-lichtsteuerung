@@ -54,16 +54,17 @@ def test_eigene_presets(show):
     assert pult.programmer.werte[b]["farbe"] == "#2040ee"                  # eigener Wert
     assert pult.programmer.werte[c]["farbe"] == "#1030ff"                  # sonst der erste
     assert pult.oops                                                      # Oops geht
-    assert pult.status()["presets"] == [{"nummer": 0, "name": "Lieblingsblau", "art": "farbe"}]
+    assert pult.status()["presets"] == [{"nummer": 0, "name": "Lieblingsblau", "art": "farbe", "nr": 1, "kennung": "4.1",
+                                         "farbe": "#1030ff"}]
     pult.preset_speichern("Lieblingsblau", "farbe")                       # gleicher Name: ersetzt
-    assert len(pult.presets) == 1
-    with pytest.raises(ValueError):
-        pult.preset_speichern("", "farbe")
+    assert len(pult.presets) == 1 and pult.presets[0]["nr"] == 1
+    assert pult.preset_speichern("", "farbe")["name"] == "Farbe 2"        # ohne Namen: wie am Pult nach Nummer
     with pytest.raises(ValueError):
         pult.preset_speichern("X", "effekt")
     # Bleibt gespeichert (nächster Start)
     neu = Show(show.pfade)
-    assert neu.pult.presets[0]["name"] == "Lieblingsblau"
+    assert [p["name"] for p in neu.pult.presets] == ["Lieblingsblau", "Farbe 2"]
+    pult.preset_loeschen(1)
     pult.preset_loeschen(0)
     assert pult.presets == []
 

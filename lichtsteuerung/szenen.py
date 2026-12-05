@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from . import presets as pr
 from .farben import farbe as lies_farbe, ist_farbe
 from .pantilt import Montage, ZielAusserhalb, winkel_fuer_ziel
 from .render import Eigenschaften
@@ -46,6 +47,8 @@ def pruefe_werte(werte: list, gruppen: Optional[list] = None, geraete: Optional[
             punkt = wert["punkt"]
             if not isinstance(punkt, dict) or not all(isinstance(punkt.get(k), (int, float)) for k in "xyz"):
                 fehler.append("Ein Punkt braucht x, y und z in Metern.")
+        if "presets" in wert:
+            fehler += pr.pruefe_verweise(wert["presets"])
     return fehler
 
 
@@ -76,12 +79,15 @@ def zeige_auf(geraet: dict, ziel, patch, buehne, aktuell=None) -> tuple:
     return winkel_fuer_ziel(Montage.aus_buehne(ort), ziel, bereiche[0], bereiche[1], aktuell)
 
 
-def loese_auf(werte: list, patch, buehne, positionen: dict, basis: Optional[dict] = None) -> tuple:
-    """Macht aus Szenen-Werten {Geräte-id: Eigenschaften}. Gibt auch Meldungen zurück."""
+def loese_auf(werte: list, patch, buehne, positionen: dict, basis: Optional[dict] = None,
+              presets: Optional[pr.Quelle] = None) -> tuple:
+    """Macht aus Szenen-Werten {Geräte-id: Eigenschaften}. Gibt auch Meldungen zurück.
+    presets: Verweise wie „Preset 4.2“ bekommen die Werte, die jetzt im Preset stehen."""
     zustand = dict(basis or {})
     meldungen = []
-    for wert in werte:
-        for geraet in zielgeraete(wert, patch):
+    for roh in werte:
+        for geraet in zielgeraete(roh, patch):
+            wert = pr.einsetzen(roh, presets, geraet["id"])
             e = zustand.get(geraet["id"], Eigenschaften())
             aenderung = {}
             if "helligkeit" in wert:
