@@ -69,8 +69,10 @@ def test_strobo_und_pan_nur_fuer_passende_geraete(show):
     p.waehlen(["par-1"])
     with pytest.raises(ValueError, match="kein Moving Head"):
         drehen(show, "pan", 10)
-    with pytest.raises(ValueError, match="gibt es nicht"):
+    with pytest.raises(ValueError, match="kein Gerät Zoom"):          # Zoom-Encoder gibt es (4.0), der PAR hat keinen
         drehen(show, "zoom", 1)
+    with pytest.raises(ValueError, match="gibt es nicht"):
+        drehen(show, "nebel", 1)
 
 
 def test_ein_dreh_ist_ein_oops_schritt(show, monkeypatch):

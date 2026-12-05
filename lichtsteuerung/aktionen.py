@@ -150,9 +150,13 @@ def werte(show, d, sitzung):
 
 
 ENCODER_GRENZEN = {"helligkeit": (0.0, 1.0), "pan": (-270.0, 270.0), "tilt": (-135.0, 135.0),
-                   "strobo_hz": (0.0, 3.0), "farbton": (None, None), "saettigung": (0.0, 1.0)}
+                   "strobo_hz": (0.0, 3.0), "farbton": (None, None), "saettigung": (0.0, 1.0),
+                   "zoom": (0.0, 1.0), "fokus": (0.0, 1.0), "iris": (0.0, 1.0), "frost": (0.0, 1.0),
+                   "gobo_drehung": (-1.0, 1.0)}
 NUR_BEWEGLICH = ("pan", "tilt")
 NUR_FARBE = ("farbton", "saettigung")
+NUR_STRAHL = ("zoom", "fokus", "iris", "frost")      # nur Geräte, die den Kanal haben
+ENCODER_NAMEN = {"zoom": "Zoom", "fokus": "Fokus", "iris": "Iris", "frost": "Frost"}
 
 
 def _jetzige_farbe(show, geraet_id: str, eintrag: dict) -> tuple:
@@ -168,7 +172,7 @@ def _jetzige_farbe(show, geraet_id: str, eintrag: dict) -> tuple:
 def encoder(show, d, sitzung):
     """Drehregler wie am Pult: ändert einen Wert jedes gewählten Geräts um `delta`, jedes relativ zu seinem
     jetzigen Wert. Helligkeit (0–1), Pan/Tilt (Grad), Strobo (Blitze pro Sekunde), Farbton (Grad im Farbkreis),
-    Sättigung (0–1). Ein Dreh (Bewegungen kurz hintereinander) ist ein Oops-Schritt."""
+    Sättigung (0–1), Zoom/Fokus/Iris/Frost (0–1), Gobo-Drehung (−1 bis 1). Ein Dreh (Bewegungen kurz hintereinander) ist ein Oops-Schritt."""
     attribut = str(d.get("attribut", ""))
     delta = _zahl(d, "delta", -1000, 1000) * (FEINER if d.get("fein") else 1.0)
     if attribut not in ENCODER_GRENZEN:
@@ -186,6 +190,14 @@ def encoder(show, d, sitzung):
             geraete = [g for g in geraete if show.faehigkeiten(show.patch.geraet(g))["farbe"]]
             if not geraete:
                 raise ValueError("In der Auswahl ist kein Gerät mit Farbe.")
+        if attribut in NUR_STRAHL:
+            geraete = [g for g in geraete if attribut in show.faehigkeiten(show.patch.geraet(g)).get("strahl", [])]
+            if not geraete:
+                raise ValueError(f"In der Auswahl hat kein Gerät {ENCODER_NAMEN[attribut]}.")
+        if attribut == "gobo_drehung":
+            geraete = [g for g in geraete if show.faehigkeiten(show.patch.geraet(g)).get("drehung")]
+            if not geraete:
+                raise ValueError("In der Auswahl dreht kein Gobo.")
         show.pult.merke_programmer_gleitend(time.monotonic())
         for geraet_id in geraete:
             eintrag = show.pult.programmer.werte.get(geraet_id, {})

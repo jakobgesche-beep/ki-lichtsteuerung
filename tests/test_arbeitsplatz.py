@@ -149,3 +149,18 @@ def test_store_phaser_nimmt_den_gewaehlten_effekt(client):
     antwort = client.post("/api/aktion/pool", json={"art": "phaser", "aktion": "speichern", "nr": 8, "effekt": 5})
     assert antwort.status_code == 400
 
+
+# --- Encoder und Assign ----------------------------------------------------------------------------------
+
+def test_zoom_encoder_nur_fuer_geraete_mit_zoom(client, show):
+    spot = show.patch.geraete[-1]["id"]
+    aktion(client, "auswahl", geraete=["par-1", spot])
+    aktion(client, "encoder", attribut="zoom", delta=0.3)
+    werte = show.pult.programmer.werte
+    assert werte[spot]["zoom"] == pytest.approx(0.3) and "zoom" not in werte.get("par-1", {})
+    aktion(client, "encoder", attribut="zoom", delta=5)
+    assert werte[spot]["zoom"] == 1.0
+    aktion(client, "auswahl", geraete=["par-1"])
+    antwort = client.post("/api/aktion/encoder", json={"attribut": "iris", "delta": 0.1})
+    assert antwort.status_code == 400 and "Iris" in antwort.json()["fehler"]
+
