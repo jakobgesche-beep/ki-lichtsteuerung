@@ -279,7 +279,10 @@ def pool(show, d, sitzung):
     with show.sperre:
         pult = show.pult
         if aktion == "speichern":
-            return {"eintrag": pult.pool_speichern(art, d.get("nr"), d.get("name"), inhalt)}
+            effekt = d.get("effekt")
+            if effekt is not None and not (isinstance(effekt, int) and not isinstance(effekt, bool)):
+                raise ValueError("effekt ist die Nummer des Effekts im Programmer.")
+            return {"eintrag": pult.pool_speichern(art, d.get("nr"), d.get("name"), inhalt, effekt)}
         if aktion == "abrufen":
             return {"eintrag": pult.pool_abrufen(art, d.get("nr"))}
         if aktion == "loeschen":

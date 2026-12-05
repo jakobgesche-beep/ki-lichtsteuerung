@@ -595,6 +595,12 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         with show.sperre:
             return {"ansicht": show.pult.ansicht_setzen(auftrag)}
 
+    @app.get("/api/phaser/vorschau/{nummer}")
+    def phaser_vorschau(nummer: int):
+        """Phaser-Editor: eine Runde des Effekts nummer im Programmer, je Gerät Pan, Tilt, Helligkeit, Farbe."""
+        with show.sperre:
+            return show.pult.effekt_vorschau(nummer)
+
     @app.post("/api/programmer/encoder")
     def programmer_encoder(auftrag: dict = Body(...)):
         """Drehregler am Mac (wie am iPad): {"attribut": "helligkeit|pan|tilt|strobo_hz|farbton|saettigung",

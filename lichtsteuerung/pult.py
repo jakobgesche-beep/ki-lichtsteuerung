@@ -1284,14 +1284,19 @@ class Pult:
 
     # --- Pools (Phaser, MAtricks, Macros, Worlds, Filter, Views) ------------------------------------
 
-    def pool_speichern(self, art: str, nr=None, name: Optional[str] = None, inhalt: Optional[dict] = None) -> dict:
+    def pool_speichern(self, art: str, nr=None, name: Optional[str] = None, inhalt: Optional[dict] = None,
+                       effekt: Optional[int] = None) -> dict:
         """Store Phaser 3 / Store MAtricks 2 … Ohne Inhalt nimmt der Phaser-Pool den Effekt aus dem Programmer
-        (den zuletzt dazugekommenen), der MAtricks-Pool die MAtricks des Programmers."""
+        (den zuletzt dazugekommenen oder den mit der Nummer `effekt`), der MAtricks-Pool die MAtricks des
+        Programmers."""
         if inhalt is None:
             if art == "phaser":
                 if not self.programmer.effekte:
                     raise ValueError("Im Programmer läuft kein Effekt. Erst eine Form oder Schritte setzen, dann Store Phaser.")
-                inhalt = {k: v for k, v in self.programmer.effekte[-1].items() if k != "ziel"}
+                if effekt is not None and not 0 <= int(effekt) < len(self.programmer.effekte):
+                    raise ValueError("Diesen Effekt gibt es im Programmer nicht.")
+                quelle = self.programmer.effekte[-1 if effekt is None else int(effekt)]
+                inhalt = {k: v for k, v in quelle.items() if k != "ziel"}
                 if "phaser" in inhalt:                          # Verweis: den Phaser selbst mit den Änderungen
                     vorlage = self.pools.lesen("phaser", inhalt["phaser"]) or {}
                     inhalt = {**{k: v for k, v in vorlage.items() if k not in ("nr", "name")},
@@ -1365,11 +1370,18 @@ class Pult:
         if not 0 <= nummer < len(self.programmer.effekte):
             raise ValueError("Diesen Effekt gibt es im Programmer nicht.")
         erlaubt = {"groesse", "beats", "tempo", "speed", "phase", "breite", "richtung", "matricks", "verteilung",
-                   "ebene", "faecher", "uebergang", "tiefe", "farben", "schritte", "relativ", "gobos", "mitte"}
+                   "ebene", "faecher", "uebergang", "tiefe", "farben", "schritte", "relativ", "gobos", "mitte",
+                   "art", "phaser"}       # art/phaser: None, wenn eine Form oder ein Verweis zu eigenen Schritten wird
         fremd = set(felder) - erlaubt
         if fremd:
             raise ValueError(f"Am Effekt lässt sich {', '.join(sorted(fremd))} nicht ändern.")
         neu = dict(self.programmer.effekte[nummer])
+        if felder.get("schritte") is not None and "phaser" in neu and "phaser" not in felder:
+            vorlage = self.pools.lesen("phaser", neu["phaser"]) or {}      # Verweis auspacken: eigene Schritte
+            neu = {**{k: v for k, v in vorlage.items() if k not in ("nr", "name")},
+                   **{k: v for k, v in neu.items() if k != "phaser"}}
+        if felder.get("schritte") is not None and "art" in neu and "art" not in felder:
+            neu.pop("art")                                                  # Form wird zu eigenen Schritten
         for feld, wert in felder.items():
             if wert is None:
                 neu.pop(feld, None)
@@ -1384,6 +1396,21 @@ class Pult:
             self.merke_programmer_gleitend(jetzt)
         self.programmer.effekte[nummer] = neu
         return neu
+
+    def effekt_vorschau(self, nummer: int) -> dict:
+        """Phaser-Editor: eine Runde des Effekts im Programmer für jedes Gerät (ohne das Licht zu ändern)."""
+        if not 0 <= nummer < len(self.programmer.effekte):
+            raise ValueError("Diesen Effekt gibt es im Programmer nicht.")
+        if self.effekte is None:
+            raise ValueError("Das Pult startet noch.")
+        grund = {}
+        for geraet_id, e in (self.show.letzter_zustand or {}).items():
+            grund[geraet_id] = e.kopie(helligkeit=1.0) if isinstance(e, Eigenschaften) else Eigenschaften(helligkeit=1.0)
+        for geraet_id, werte in self.programmer.werte.items():           # Grundwerte aus dem Programmer
+            e = grund.get(geraet_id, Eigenschaften(helligkeit=1.0))
+            felder = {k: werte[k] for k in ("pan", "tilt") if isinstance(werte.get(k), (int, float))}
+            grund[geraet_id] = e.kopie(**felder)
+        return self.effekte.vorschau(self.programmer.effekte[nummer], grund)
 
     def rueckgaengig(self) -> str:
         """Oops: Macht den letzten Schritt rückgängig (Speichern, Löschen, Zuweisen, Programmer)."""

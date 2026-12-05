@@ -341,10 +341,45 @@ class Effekte:
         effekt = aufloesen(effekt, self.pool)
         if "art" not in effekt and "schritte" not in effekt:
             return zustand                                       # Verweis auf einen gelöschten Phaser
-        ergebnis = dict(zustand)
-        geraete = self.geraete(effekt)
         beats = effekt.get("beats", STANDARD_BEATS.get(effekt.get("art"), 4))
         runden = self.effekt_beats(effekt.get("tempo", "musik"), effekt.get("speed")) / beats
+        return self._anwenden_bei(effekt, zustand, runden)
+
+    def vorschau(self, effekt: dict, zustand: dict, punkte: int = 48) -> dict:
+        """Eine Runde des Effekts für den Phaser-Editor: für jedes Gerät `punkte` Werte (Pan, Tilt, Helligkeit,
+        Farbe) und seine Phase. Ändert nichts am laufenden Licht."""
+        effekt = aufloesen(effekt, self.pool)
+        if "art" not in effekt and "schritte" not in effekt:
+            return {"geraete": [], "punkte": 0}
+        winkel = dict(self.winkel)
+        try:
+            geraete = self.geraete(effekt)
+            versaetze = self.phasen(effekt, len(geraete))
+            bis = 2.0 if effekt.get("richtung") == "pendel" else 1.0
+            kurven = {g["id"]: [] for g in geraete}
+            for k in range(punkte):
+                bild = self._anwenden_bei(effekt, zustand, bis * k / punkte)
+                for g in geraete:
+                    e = bild.get(g["id"])
+                    if e is None:
+                        kurven[g["id"]].append(None)
+                        continue
+                    farbe = [round(float(f), 3) for f in e.farbe[:3]] if e.farbe is not None else None
+                    kurven[g["id"]].append([None if e.pan is None else round(e.pan, 1),
+                                            None if e.tilt is None else round(e.tilt, 1),
+                                            round(e.helligkeit, 3), farbe])
+            return {"punkte": punkte, "geraete": [
+                {"id": g["id"], "name": g.get("name", g["id"]), "kurve": kurven[g["id"]],
+                 "phase": None if v is None else round((-v * 360.0) % 360.0, 1)}
+                for g, v in zip(geraete, versaetze)]}
+        finally:
+            self.winkel.clear()
+            self.winkel.update(winkel)
+
+    def _anwenden_bei(self, effekt: dict, zustand: dict, runden: float) -> dict:
+        """Der Effekt (schon aufgelöst) an dieser Stelle der Zeit (in Runden)."""
+        ergebnis = dict(zustand)
+        geraete = self.geraete(effekt)
         bewegung = effekt.get("art") in BEWEGUNGS_ARTEN or "bewegung" in effekt_sorten(effekt)
         stellen = self._stellen(geraete) if bewegung else {}
         versaetze = self.phasen(effekt, len(geraete))

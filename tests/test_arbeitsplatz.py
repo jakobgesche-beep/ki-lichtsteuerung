@@ -95,3 +95,57 @@ def test_store_view_mit_inhalt(client):
                                                     "inhalt": {"fenster": [{"typ": "speed", "x": 0, "y": 0, "w": 99, "h": 3}]}})
     assert antwort.status_code == 400
 
+
+# --- Phaser-Editor ------------------------------------------------------------------------------------------
+
+def test_vorschau_zeigt_eine_runde_je_geraet_ohne_das_licht_zu_aendern(client, show):
+    aktion(client, "auswahl", gruppe="Koepfe")
+    aktion(client, "effekt", effekt={"art": "kreis", "groesse": 0.5})
+    show.baue_bild(0.5)
+    winkel_vorher = dict(show.pult.effekte.winkel)
+    vorschau = client.get("/api/phaser/vorschau/0").json()
+    assert vorschau["punkte"] == 48
+    assert [g["id"] for g in vorschau["geraete"]] == ["kopf-1", "kopf-2"]
+    for g in vorschau["geraete"]:
+        pans = {p[0] for p in g["kurve"]}
+        assert len(pans) > 10                                  # der Kreis bewegt Pan
+    assert show.pult.effekte.winkel == winkel_vorher
+    assert client.get("/api/phaser/vorschau/3").status_code == 400
+
+
+def test_vorschau_zeigt_die_phase_eines_chases(client):
+    aktion(client, "auswahl", gruppe="PARs")
+    aktion(client, "effekt", effekt={"art": "dimmer_chase"})
+    vorschau = client.get("/api/phaser/vorschau/0").json()
+    assert [g["phase"] for g in vorschau["geraete"]] == [0.0, 90.0, 180.0, 270.0]
+    hell = [[p[2] for p in g["kurve"]] for g in vorschau["geraete"]]
+    assert all(max(h) > 0.9 and min(h) < 0.05 for h in hell)
+    assert hell[0].index(max(hell[0])) != hell[1].index(max(hell[1]))   # versetzt, nicht alle gleich
+
+
+def test_schritte_machen_aus_einer_form_einen_phaser(client):
+    aktion(client, "auswahl", gruppe="Koepfe")
+    aktion(client, "effekt", effekt={"art": "kreis", "beats": 8})
+    effekt = aktion(client, "effekt_aendern", nummer=0, felder={"schritte": [{"pan": -10, "tilt": 0}, {"pan": 10, "tilt": 0}]})["effekt"]
+    assert "art" not in effekt and effekt["beats"] == 8 and len(effekt["schritte"]) == 2
+
+
+def test_schritte_am_verweis_packen_den_pool_phaser_aus(client):
+    aktion(client, "pool", art="phaser", aktion="speichern", nr=3, name="Hin und her",
+           inhalt={"schritte": [{"pan": -20}, {"pan": 20}], "beats": 2})
+    aktion(client, "auswahl", gruppe="Koepfe")
+    aktion(client, "pool", art="phaser", aktion="abrufen", nr=3)
+    effekt = aktion(client, "effekt_aendern", nummer=0, felder={"schritte": [{"pan": -30}, {"pan": 30}]})["effekt"]
+    assert "phaser" not in effekt and effekt["beats"] == 2 and effekt["schritte"][1] == {"pan": 30}
+
+
+def test_store_phaser_nimmt_den_gewaehlten_effekt(client):
+    aktion(client, "auswahl", gruppe="PARs")
+    aktion(client, "effekt", effekt={"art": "dimmer_chase"})
+    aktion(client, "auswahl", gruppe="Koepfe")
+    aktion(client, "effekt", effekt={"art": "kreis"})
+    eintrag = aktion(client, "pool", art="phaser", aktion="speichern", nr=7, effekt=0)["eintrag"]
+    assert eintrag["art"] == "dimmer_chase"
+    antwort = client.post("/api/aktion/pool", json={"art": "phaser", "aktion": "speichern", "nr": 8, "effekt": 5})
+    assert antwort.status_code == 400
+
