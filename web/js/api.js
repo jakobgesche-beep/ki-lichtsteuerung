@@ -26,10 +26,11 @@ export async function api(pfad, optionen = {}) {
 export const senden = (pfad, daten = {}) => api(pfad, { method: "POST", daten });
 
 // Baut HTML-Text sicher zusammen: Werte aus Dateien werden nie als HTML gelesen.
+// Text sicher in HTML einsetzen – auch in Attribute (data-…="…"), darum auch die Anführungszeichen.
 export function t(text) {
   const element = document.createElement("span");
   element.textContent = text ?? "";
-  return element.innerHTML;
+  return element.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 export function meldung(text, art = "fehler") {
