@@ -760,7 +760,8 @@ class Show:
                 "farbrad": farbrad, "beweglich": "pan" in typen or "tilt" in typen, "gobos": gobos,
                 "pan_grad": grad.get("pan"), "tilt_grad": grad.get("tilt"),
                 "nummer": self.patch.geraete.index(geraet) + 1,
-                "drehung": any(b["typ"] == "drehung" for k in kanaele for b in k.get("bereiche", []))}
+                "drehung": any(b["typ"] == "drehung" for k in kanaele for b in k.get("bereiche", [])),
+                "strahl": sorted(typen & {"zoom", "fokus", "iris", "frost", "prisma"})}
 
     def positionen_setzen(self, positionen: dict) -> None:
         """Benannte Positionen ändern (Setup → Positionen). Alle Teile der Show benutzen dasselbe Verzeichnis."""

@@ -20,73 +20,23 @@ Gespeichert werden immer Eigenschaften, nie DMX-Zahlen.
 from __future__ import annotations
 
 import copy
-import math
 import time
 from collections import deque
 from pathlib import Path
 from typing import Optional
 
-from . import daten, showtasten
+from . import daten, matricks as mx, showtasten
 from .cues import Sequenzen, index_von_nr, ist_nr, naechste_nr, nr_dazwischen, nr_text, nr_wert, nummern_ordnen
-from .farben import farbe as lies_farbe, ist_farbe
 from .herkunft import Herkunft
-from .pantilt import ZielAusserhalb
+from .phaser import (BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, Effekte, ebene_von, effekt_sorte,  # noqa: F401 (für andere Module)
+                     effekte_zusammenfuehren, faecher_von, pruefe_effekt)
+from .phaser import pruefe_effekt as _pruefe_phaser
+from .pools import POOL_ARTEN, Pools
 from .render import Eigenschaften, mischen, ueberlagern
-from .szenen import bereiche_von, loese_auf, pruefe_werte, zeige_auf
-
-ANZAHL_EXECUTOREN = 8
-EFFEKT_ARTEN = {
-    "kreis": "Kreis", "acht": "Acht", "schwenk": "Schwenk links-rechts", "nicken": "Nicken vor-zurück",
-    "publikum": "Über das Publikum", "ballyhoo": "Ballyhoo (wild durch den Raum)", "faecher": "Fächer auf und zu",
-    "kreuzen": "Kreuzen (Schere)", "dimmer_welle": "Dimmer-Welle", "dimmer_puls": "Puls auf dem Beat",
-    "farbwechsel": "Farbwechsel",
-}
-BEWEGUNGS_ARTEN = {"kreis", "acht", "schwenk", "nicken", "publikum", "ballyhoo", "faecher", "kreuzen"}
-RADIUS_M = 2.0           # Größe 1 heißt: 2 m um die Mitte
-BODEN_HOEHE_M = 0.8      # die Effekte zielen auf den Bühnenboden
-
-# Wo eine Bewegung läuft. Wie an der grandMA hat dabei jeder Kopf seinen eigenen Weg („faecher“ verteilt die Köpfe
-# über die Breite, „verteilung“ versetzt sie in der Zeit). Über dem Publikum zielen die Köpfe auf die hintere Wand –
-# so tief, wie es die Sperrzone gerade noch erlaubt (mit Lichtkegel und Abstand), also knapp über die Köpfe.
-EBENEN = {"buehne": "Bühnenboden", "publikum": "Über das Publikum", "raum": "Hoch in den Raum"}
-EBENE_STANDARD = {"publikum": "publikum", "ballyhoo": "publikum", "faecher": "publikum", "kreuzen": "publikum"}
-RAUM_EXTRA_M = 3.5       # „raum“: so viel höher als die tiefste sichere Höhe
-SICHER_EXTRA_M = 0.6     # Luft über der tiefsten sicheren Höhe (DMX-Stufen, Ungenauigkeit beim Einmessen)
-HOEHE_M = 3.0            # Größe 1 heißt über dem Publikum: 3 m hoch und runter
-
-
-def ebene_von(effekt: dict) -> str:
-    return effekt.get("ebene") or EBENE_STANDARD.get(effekt.get("art"), "buehne")
-
-
-def faecher_von(effekt: dict) -> float:
-    """Wie weit die Köpfe über die Breite verteilt sind (0 = alle auf eine Mitte). Über dem Publikum ist das
-    Standard, auf der Bühne bleibt es wie früher bei 0."""
-    if isinstance(effekt.get("faecher"), (int, float)):
-        return float(effekt["faecher"])
-    if effekt.get("art") == "kreuzen":
-        return 0.0                                      # Kreuzen: beide fahren über die ganze Breite, gespiegelt
-    return 0.0 if ebene_von(effekt) == "buehne" else 0.7
-
-
-def effekt_sorte(art: str) -> str:
-    if art in BEWEGUNGS_ARTEN:
-        return "bewegung"
-    return "farbe" if art == "farbwechsel" else "helligkeit"
-
+from .speed import ANZAHL as SPEED_ANZAHL, SpeedMasters, fader_faktor
+from .szenen import loese_auf, pruefe_werte
 
 # --- Prüfen ------------------------------------------------------------------
-
-def effekte_zusammenfuehren(alt: list, neu: list) -> list:
-    """Neue Effekte ersetzen alte derselben Sorte auf denselben Geräten, alle anderen laufen weiter."""
-    ergebnis = [dict(e) for e in alt]
-    for effekt in neu:
-        sorte = effekt_sorte(effekt["art"])
-        ergebnis = [e for e in ergebnis
-                    if not (effekt_sorte(e["art"]) == sorte and e.get("ziel") == effekt.get("ziel"))]
-        ergebnis.append(dict(effekt))
-    return ergebnis
-
 
 def effekte_bis(cues: list) -> list:
     """Welche Effekte nach diesen Cues laufen (Tracking): Ein Cue ohne „effekte“ ändert nichts,
@@ -96,30 +46,6 @@ def effekte_bis(cues: list) -> list:
         if "effekte" in cue:
             effekte = cue["effekte"]
     return effekte
-
-
-def pruefe_effekt(effekt: dict, gruppen: list, geraete: list) -> list:
-    fehler = []
-    if effekt.get("art") not in EFFEKT_ARTEN:
-        fehler.append(f"Unbekannte Effekt-Art {effekt.get('art')!r}.")
-    ziel = effekt.get("ziel", {})
-    if "gruppe" in ziel and ziel["gruppe"] not in gruppen:
-        fehler.append(f"Gruppe {ziel['gruppe']!r} gibt es nicht.")
-    if "geraete" in ziel and not set(ziel["geraete"]) <= set(geraete):
-        fehler.append("Ein Gerät im Effekt ist nicht gepatcht.")
-    if "gruppe" not in ziel and not ziel.get("geraete"):
-        fehler.append("Der Effekt braucht Geräte oder eine Gruppe.")
-    if "ebene" in effekt and effekt["ebene"] not in EBENEN:
-        fehler.append("ebene ist buehne, publikum oder raum.")
-    for feld, unten, oben in (("groesse", 0, 1), ("verteilung", 0, 1), ("beats", 0.25, 64), ("tiefe", 0, 1),
-                              ("faecher", 0, 1)):
-        if feld in effekt and not (isinstance(effekt[feld], (int, float)) and unten <= effekt[feld] <= oben):
-            fehler.append(f"{feld} muss zwischen {unten:g} und {oben:g} liegen.")
-    tempo = effekt.get("tempo", "musik")
-    if tempo != "musik" and not (isinstance(tempo, (int, float)) and 10 <= tempo <= 300):
-        fehler.append('tempo ist "musik" oder 10 bis 300 BPM.')
-    fehler += [f"Unbekannte Farbe: {f}." for f in effekt.get("farben", []) if not ist_farbe(str(f))]
-    return fehler
 
 
 def pruefe_cue(cue: dict, patch, positionen: dict) -> list:
@@ -177,228 +103,6 @@ def pruefe_sequenz(sequenz: dict, patch, positionen: dict) -> list:
     return fehler
 
 
-# --- Effekte -----------------------------------------------------------------
-
-class Effekte:
-    """Rechnet Effekte aus. Die Uhr läuft im Tempo der Musik oder in festen BPM."""
-
-    def __init__(self, patch, buehne, positionen: dict):
-        self.patch, self.buehne, self.positionen = patch, buehne, positionen
-        self.musik_beats = 0.0          # gezählte Beats seit Start, läuft mit dem Musiktempo
-        self.zeit = 0.0
-        self.winkel = {}                # letzte Stellung pro Gerät, für kurze Wege
-        self._sicher = {}               # (Gerät, x) -> tiefste sichere Höhe an der hinteren Wand
-        # Tempo-Fader: alle Effekte schneller oder langsamer (0,25- bis 4-mal).
-        # "versatz" sorgt dafür, dass beim Schieben nichts springt.
-        self.faktor = 1.0
-        self.versatz = 0.0
-        self.zeit_skaliert = 0.0
-
-    def faktor_setzen(self, faktor: float) -> None:
-        if faktor != self.faktor:
-            self.versatz += self.musik_beats * (self.faktor - faktor)
-            self.faktor = faktor
-
-    def effekt_beats(self, tempo) -> float:
-        """Wie viele Beats ein Effekt schon gelaufen ist (mit Tempo-Fader)."""
-        if tempo == "musik":
-            return self.musik_beats * self.faktor + self.versatz
-        return self.zeit_skaliert * tempo / 60.0
-
-    def takt(self, dauer: float, musik_bpm: float, beat: bool = False, eins: bool = False,
-             takt_stelle: Optional[float] = None) -> None:
-        """Die Effekt-Uhr zählt Beats. Ganze Beats liegen auf den Schlägen, Vielfache von 4 auf der Takt-Eins,
-        damit Farbwechsel und Bewegungen mit dem Takt beginnen.
-
-        takt_stelle: Beat-Nummer laut Probe (Song-Start), dann zählt die Uhr genau wie die Probe.
-        eins: dieser Schlag ist laut Takt-Folger die Eins (Automatik und Cues ohne Song)."""
-        self.zeit += dauer
-        self.zeit_skaliert += dauer * self.faktor
-        self.musik_beats += dauer * musik_bpm / 60.0
-        if beat:
-            gezaehlt = round(self.musik_beats)
-            if takt_stelle is not None:
-                self.musik_beats += round(takt_stelle) - gezaehlt          # die Nummer des Schlags laut Probe
-            elif eins:
-                rest = gezaehlt % 4                                       # auf das nächste Vielfache von 4
-                self.musik_beats -= rest if rest <= 2 else rest - 4
-            # Einrasten: Die Effekt-Uhr wird sanft auf den gehörten Schlag gezogen,
-            # so landet der Puls auf dem Beat statt irgendwo dazwischen.
-            rest = self.musik_beats % 1.0
-            fehler = rest if rest < 0.5 else rest - 1.0
-            self.musik_beats -= 0.25 * fehler
-
-    def auf_schlag(self) -> None:
-        """Tap: Genau jetzt ist ein Schlag."""
-        self.musik_beats = float(round(self.musik_beats))
-
-    def geraete(self, effekt: dict) -> list:
-        ziel = effekt.get("ziel", {})
-        if "geraete" in ziel:
-            return [g for g in self.patch.geraete if g["id"] in ziel["geraete"]]
-        return self.patch.in_gruppe(ziel.get("gruppe", ""))
-
-    def anwenden(self, effekt: dict, zustand: dict) -> dict:
-        """Legt einen Effekt über den Zustand. Gibt den neuen Zustand zurück."""
-        ergebnis = dict(zustand)
-        geraete = self.geraete(effekt)
-        runden = self.effekt_beats(effekt.get("tempo", "musik")) / effekt.get("beats", 4)
-        stellen = self._stellen(geraete) if effekt.get("art") in BEWEGUNGS_ARTEN else {}
-        for nummer, geraet in enumerate(geraete):
-            versatz = effekt.get("verteilung", 0.0) * nummer / max(len(geraete), 1)
-            phase = (runden + versatz) % 1.0
-            e = ergebnis.get(geraet["id"], Eigenschaften(helligkeit=1.0))
-            ergebnis[geraet["id"]] = self._wirkung(effekt, geraet, phase, e, stellen.get(geraet["id"], 0.0))
-        return ergebnis
-
-    def _stellen(self, geraete: list) -> dict:
-        """Wo jedes Gerät in der Reihe steht, von links (-1) nach rechts (+1) – nach dem Ort auf der Bühne.
-        Damit fächern die Strahlen auf, ohne sich zu überkreuzen."""
-        orte = []
-        for nummer, geraet in enumerate(geraete):
-            ort = self.buehne.geraet(geraet["id"]) or {}
-            orte.append((ort.get("x", nummer), nummer, geraet["id"]))
-        orte.sort()
-        if len(orte) < 2:
-            return {g[2]: 0.0 for g in orte}
-        return {gid: -1.0 + 2.0 * stelle / (len(orte) - 1) for stelle, (_x, _n, gid) in enumerate(orte)}
-
-    def _wirkung(self, effekt: dict, geraet: dict, phase: float, e: Eigenschaften, stelle: float = 0.0) -> Eigenschaften:
-        art = effekt["art"]
-        # "tiefe": wie weit das Licht zwischendurch heruntergeht. 1 = ganz aus, 0.5 = halb.
-        if art == "dimmer_welle":
-            tiefe = effekt.get("tiefe", 0.6)
-            return e.kopie(helligkeit=e.helligkeit * (1.0 - tiefe * (0.5 - 0.5 * math.sin(2 * math.pi * phase))))
-        if art == "dimmer_puls":
-            tiefe = effekt.get("tiefe", 0.5)
-            return e.kopie(helligkeit=e.helligkeit * (1.0 - tiefe * (1.0 - math.exp(-phase * 5.0))))
-        if art == "farbwechsel":
-            farben = effekt.get("farben") or ["rot", "blau"]
-            return e.kopie(farbe=lies_farbe(farben[int(phase * len(farben)) % len(farben)]))
-        if bereiche_von(self.patch, geraet) is None:
-            return e
-        punkt = self._punkt(effekt, phase, geraet, stelle)
-        if punkt is None:
-            return e
-        try:
-            pan, tilt = zeige_auf(geraet, punkt, self.patch, self.buehne, self.winkel.get(geraet["id"]))
-        except ZielAusserhalb:
-            return e
-        self.winkel[geraet["id"]] = (pan, tilt)
-        return e.kopie(pan=pan, tilt=tilt)
-
-    def _mitte_x_y(self, effekt: dict) -> tuple:
-        mitte = effekt.get("mitte")
-        if isinstance(mitte, dict):
-            return mitte["x"], mitte["y"]
-        if mitte in self.positionen:
-            return self.positionen[mitte]["x"], self.positionen[mitte]["y"]
-        return 0.0, self.buehne.daten["buehne"]["tiefe_m"] / 2
-
-    def _punkt(self, effekt: dict, phase: float, geraet: Optional[dict] = None, stelle: float = 0.0):
-        """Wohin ein Kopf in diesem Moment zeigt. None: Dieses Gerät kann hier nicht sicher mitmachen."""
-        art = effekt["art"]
-        ebene = ebene_von(effekt)
-        r = effekt.get("groesse", 0.5)
-        w = 2 * math.pi * phase
-        spiegel = -1.0 if stelle > 0 else 1.0                   # Kreuzen: linke und rechte Köpfe gegeneinander
-        mx, my = self._mitte_x_y(effekt)
-        if ebene == "buehne":
-            ort = self.buehne.geraet(geraet["id"]) if geraet is not None else None
-            if ort is not None and ort.get("z", 9.9) < BODEN_HOEHE_M + 1.0:
-                return None                 # steht selbst am Boden: kann nicht auf den Boden zeigen (Strahl ginge waagerecht)
-            breite = self.buehne.daten["buehne"]["breite_m"] * 0.8
-            cx = mx + stelle * breite / 2 * faecher_von(effekt)
-            radius = RADIUS_M * r
-            if art == "kreis":
-                return (cx + radius * math.cos(w), my + radius * math.sin(w) * 0.7, BODEN_HOEHE_M)
-            if art == "acht":
-                return (cx + radius * math.sin(w), my + radius * 0.5 * math.sin(2 * w), BODEN_HOEHE_M)
-            if art in ("schwenk", "publikum"):
-                return (cx + 1.5 * radius * math.sin(w), my, BODEN_HOEHE_M)
-            if art == "nicken":
-                return (cx, my + radius * math.sin(w), BODEN_HOEHE_M)
-            if art == "ballyhoo":
-                return (cx + radius * (0.75 * math.sin(w) + 0.25 * math.sin(3 * w)),
-                        my + radius * 0.8 * math.sin(2 * w + 0.6), BODEN_HOEHE_M)
-            if art == "faecher":
-                return (mx + stelle * breite / 2 * max(r, 0.2) * (0.5 - 0.5 * math.cos(w)), my, BODEN_HOEHE_M)
-            return (cx + spiegel * 1.5 * radius * math.sin(w), my, BODEN_HOEHE_M)        # kreuzen
-        # Über das Publikum oder hoch in den Raum: Ziele an der hinteren Wand des Saals
-        publikum = self.buehne.publikum
-        breite = (publikum["x_bis_m"] - publikum["x_von_m"]) * 0.9
-        f = faecher_von(effekt)
-        # Aufgefächert hat jeder Kopf seinen Teil der Breite; zusammen bleiben sie über dem Publikum (Größe 1 = ganz)
-        cx = mx + stelle * breite / 2 * f * 0.5
-        weite = breite / 2 * r * (1 - f * 0.5)
-        hoch = HOEHE_M * r
-        if art == "kreis":
-            x, auf = cx + 0.5 * weite * math.cos(w), 0.5 * (1 + math.sin(w))
-        elif art == "acht":
-            x, auf = cx + 0.6 * weite * math.sin(w), 0.5 * (1 + math.sin(2 * w))
-        elif art in ("schwenk", "publikum"):
-            x, auf = cx + weite * math.sin(w), 0.0
-        elif art == "nicken":
-            x, auf = cx, 0.5 - 0.5 * math.cos(w)
-        elif art == "ballyhoo":
-            x, auf = cx + weite * (0.75 * math.sin(w) + 0.25 * math.sin(3 * w)), 0.5 + 0.5 * math.sin(2 * w + 0.6)
-        elif art == "faecher":
-            x, auf = mx + stelle * breite / 2 * max(r, 0.2) * (0.5 - 0.5 * math.cos(w)), 0.0
-        else:                                                   # kreuzen
-            x, auf = cx + spiegel * weite * math.sin(w), 0.0
-        y = publikum["y_von_m"] - publikum.get("sicherheitsabstand_m", 0.0)
-        unten = self._sicher_hoehe(geraet, x, y) if geraet is not None else self.buehne.traverse["hoehe_m"] + 1.0
-        if unten is None:
-            return None
-        return (x, y, unten + (RAUM_EXTRA_M if ebene == "raum" else 0.0) + hoch * auf)
-
-    def _sicher_hoehe(self, geraet: dict, x: float, y: float) -> Optional[float]:
-        """Die tiefste Höhe an der hinteren Wand, ab der Strahl und Kegelrand dieses Geräts nicht mehr ins Publikum
-        (bis Kopfhöhe plus Abstand) gehen – plus etwas Luft, und nie tiefer als 1 m über Kopfhöhe. Gleiche Rechnung
-        wie die Sperrzone der Prüfung. Gerechnet auf 25 cm genau; es zählt die ungünstigste Nachbarstelle."""
-        stelle = round(x * 4) / 4
-        hoehen = [self._sicher_an(geraet, stelle + d, y) for d in (-0.25, 0.0, 0.25)]
-        return None if None in hoehen else max(hoehen)
-
-    def _sicher_an(self, geraet: dict, x: float, y: float) -> Optional[float]:
-        from .sperrzone import zielt_ins_publikum
-        ort = self.buehne.geraet(geraet["id"])
-        schluessel = (geraet["id"], x, y, None if ort is None else (ort.get("x"), ort.get("y"), ort.get("z")))
-        if schluessel in self._sicher:                          # (Kopf umgehängt: neuer Schlüssel, neu rechnen)
-            return self._sicher[schluessel]
-        ergebnis = None
-        if ort is not None:
-            try:
-                kegel = self.patch.typ(geraet).daten.get("physik", {}).get("abstrahlwinkel_grad") or 15.0
-            except Exception:
-                kegel = 15.0
-            start = (ort["x"], ort["y"], ort["z"])
-            publikum = self.buehne.publikum
-
-            def frei(z):
-                # Richtung mit Länge 1 – wie bei der Prüfung; sonst rechnet kegel_rand den Kegel viel zu schmal
-                d = (x - start[0], y - start[1], z - start[2])
-                laenge = math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2) or 1.0
-                return not zielt_ins_publikum(start, (d[0] / laenge, d[1] / laenge, d[2] / laenge), publikum, kegel)
-
-            oben = 30.0
-            if frei(oben):
-                # Von oben nach unten die erste Höhe suchen, die ins Publikum ginge. (Von unten suchen geht nicht:
-                # Neben dem Publikum ist „ganz tief“ wieder frei, der Strahl geht dort neben den Leuten zu Boden.)
-                z = oben
-                while z > 0 and frei(z - 0.25):
-                    z -= 0.25
-                if z > 0:
-                    tief, hoch = z - 0.25, z
-                    for _ in range(8):                          # genauer bis auf 1 mm
-                        mitte = (tief + hoch) / 2
-                        tief, hoch = (tief, mitte) if frei(mitte) else (mitte, hoch)
-                    z = hoch
-                ergebnis = max(z + SICHER_EXTRA_M, publikum["kopfhoehe_m"] + 1.0)
-        self._sicher[schluessel] = ergebnis
-        return ergebnis
-
-
 # --- Programmer ----------------------------------------------------------------
 
 class Programmer:
@@ -406,6 +110,7 @@ class Programmer:
         self.werte = {}        # Geräte-id -> {"helligkeit": 0.8, "farbe": "rot", ...}
         self.effekte = []
         self.blind = False
+        self.pool: Optional[dict] = None     # Phaser-Pool (für „gleiches Feature ersetzt“)
 
     def setzen(self, geraete: list, werte: dict) -> None:
         for geraet_id in geraete:
@@ -425,7 +130,7 @@ class Programmer:
         Sorten: Bewegung, Helligkeit, Farbe. Ein Kopf kann nicht gleichzeitig
         einen Kreis und eine Acht fahren.
         """
-        self.effekte = effekte_zusammenfuehren(self.effekte, [effekt])
+        self.effekte = effekte_zusammenfuehren(self.effekte, [effekt], self.pool)
 
     def leeren(self) -> None:
         self.werte, self.effekte = {}, []
@@ -476,7 +181,7 @@ TASTEN_ARTEN = {"go": "Go+", "zurueck": "Go−", "toggle": "An/Aus", "flash": "F
 TASTEN_PLAETZE = ("oben", "mitte", "unten")
 EXECUTOR_FARBEN = ("#3f7fc0", "#c9a227", "#9b6bd6", "#3aa55c", "#d9534f", "#e07b39", "#2bb3b3", "#d36fb4",
                    "#8d9196", "#5b6cff", "#9acd32", "#f2c200")
-EXECUTOR_ARTEN = {"sequenz": "Sequenz", "gruppe": "Gruppen-Master", "tempo": "Tempo", "automatik": "Automatik"}
+EXECUTOR_ARTEN = {"sequenz": "Sequenz", "gruppe": "Gruppen-Master", "tempo": "Speed-Master", "automatik": "Automatik"}
 DREH_S = 1.5                    # Drehregler: so lange nach der letzten Bewegung gehört alles zum selben Oops
 AUTOMATIK_NUMMER = 98           # der Automatik-Fader, wenn er auf keiner Seite liegt (versteckter Platz)
 # Fader-Funktion einer Sequenz (wie „Master“ am grandMA):
@@ -496,11 +201,20 @@ PRESET_ARTEN = {"dimmer": ("helligkeit",), "position": ("position", "punkt", "pa
 PRESET_NAMEN = {"dimmer": "Helligkeit", "position": "Position", "farbe": "Farbe", "gobo": "Gobo", "strahl": "Strahl (Strobo, Zoom, Prisma …)"}
 
 
-def tempo_faktor(fader: float) -> float:
-    """Tempo-Fader: ganz unten 0,25-mal, in der Mitte normal, ganz oben 4-mal so schnell."""
-    if abs(fader - 0.5) < 0.03:
-        return 1.0
-    return 2.0 ** ((max(0.0, min(1.0, fader)) - 0.5) * 4.0)
+tempo_faktor = fader_faktor      # Speed-Master-Fader (früher Tempo-Fader): unten ¼, Mitte normal, oben 4-mal
+
+
+def _phaser_pruefen(eintrag: dict) -> list:
+    """Ein Phaser im Pool: wie ein Effekt, aber ohne Geräte (die kommen beim Abrufen aus der Auswahl)."""
+    return _pruefe_phaser({**eintrag, "ziel": {"gruppe": "-"}}, ["-"], [])
+
+
+def _ziel_loser_pruefer(art: str):
+    def pruefen(eintrag: dict) -> list:
+        if art == "matricks":
+            return mx.pruefe(eintrag)
+        return []
+    return pruefen
 
 
 
@@ -529,7 +243,8 @@ class Executor:
 
         Sequenz          Go+, Go-, Flash, Aus. Fader hoch startet sie, Fader ganz runter schaltet sie aus.
         Gruppen-Master   Der Fader regelt die Helligkeit einer Gruppe. Flash: Gruppe voll. Aus: Gruppe dunkel.
-        Tempo            Der Fader macht alle Effekte langsamer oder schneller. Learn: im Takt tippen.
+        Speed-Master     Der Fader macht die Phaser auf seinem Speed-Master (1 bis 5) langsamer oder schneller.
+                         Learn: im Takt tippen. Speed-Master 1 ist der frühere Tempo-Fader.
         Automatik        Der Fader bestimmt, wie viel vom Musik-Licht (Automatik) zu sehen ist. Startet bei 0.
     """
 
@@ -538,7 +253,8 @@ class Executor:
         self.standard_mischung = mischung
         self.mischung = mischung      # Fader-Funktion: "master" oder "ueberblenden" (MISCHUNGEN)
         self.aus_zeit_s = AUS_ZEIT_S
-        self.art: Optional[str] = None      # "sequenz", "gruppe", "tempo" oder None (frei)
+        self.art: Optional[str] = None      # "sequenz", "gruppe", "tempo" (Speed-Master), "automatik" oder None
+        self.speed_nr = 1                   # bei "tempo": welcher Speed-Master
         self.sequenz: Optional[dict] = None
         self.gruppe: Optional[str] = None
         self.label: Optional[str] = None
@@ -579,9 +295,9 @@ class Executor:
         self.belegen(None)
         self.art, self.gruppe, self.fader = "gruppe", gruppe, 1.0
 
-    def belegen_tempo(self) -> None:
+    def belegen_tempo(self, nr: int = 1) -> None:
         self.belegen(None)
-        self.art, self.fader = "tempo", 0.5
+        self.art, self.fader, self.speed_nr = "tempo", 0.5, nr
 
     def belegen_automatik(self) -> None:
         self.belegen(None)
@@ -602,6 +318,8 @@ class Executor:
             eintrag["tasten"] = dict(self.tasten)
         if self.farbe:
             eintrag["farbe"] = self.farbe
+        if self.art == "tempo" and self.speed_nr != 1:
+            eintrag["speed"] = self.speed_nr
         if self.art == "sequenz":
             eintrag["mischung"] = self.mischung
             if self.aus_zeit_s != AUS_ZEIT_S:
@@ -681,6 +399,13 @@ class Pult:
         self.sequenzen = Sequenzen(ordner)
         self.belegung_pfad = Path(belegung_pfad)
         self.programmer = Programmer()
+        roh = daten.lese_json(Path(belegung_pfad), {"executoren": []})
+        self.speed = SpeedMasters(roh.get("speed"))      # Speed-Master 1–5 (1 = früher der Tempo-Fader)
+        self.musik_bpm = 120.0
+        self.pools = Pools(Path(belegung_pfad).parent / "pools.json",
+                           {"phaser": _phaser_pruefen, **{a: _ziel_loser_pruefer(a) for a in POOL_ARTEN if a != "phaser"}})
+        self.programmer.pool = self.pools.nach_nr("phaser")
+        self.matricks: dict = {}       # MAtricks im Programmer (wie die MAtricks-Leiste am Pult)
         self.auswahl = []              # gewählte Geräte, wie die gelbe Auswahl bei grandMA
         self.executoren = [Executor(n, STANDARD_MISCHUNG) for n in range(1, ANZAHL_EXECUTOREN + 1)]
         self.song_platz = Executor(SONG_NUMMER)
@@ -709,7 +434,6 @@ class Pult:
         self.tipps = []
         self.tempo_getippt: Optional[float] = None
         self.tempo_quelle = "ton"         # "ton": vom Mikrofon, "tap": getippt
-        roh = daten.lese_json(self.belegung_pfad, {"executoren": []})
         self.grand = max(0.0, min(1.0, float(roh.get("grand", 1.0))))
         einstellungen = roh.get("einstellungen") if isinstance(roh.get("einstellungen"), dict) else {}
         self.einstellungen = {k: einstellungen[k] if isinstance(einstellungen.get(k), type(v)) else v
@@ -739,8 +463,9 @@ class Pult:
                 if executor.art != "gruppe" or executor.gruppe != eintrag["gruppe"]:
                     executor.belegen_gruppe(eintrag["gruppe"])
             elif art == "tempo":
-                if executor.art != "tempo":
-                    executor.belegen_tempo()
+                nr = eintrag.get("speed", 1) if eintrag.get("speed") in range(1, SPEED_ANZAHL + 1) else 1
+                if executor.art != "tempo" or executor.speed_nr != nr:
+                    executor.belegen_tempo(nr)
             elif art == "automatik":
                 if executor.art != "automatik":
                     executor.belegen_automatik()       # startet immer bei 0
@@ -771,14 +496,15 @@ class Pult:
         return "ueberblenden" if sequenz and sequenz.get("zeitcode") else STANDARD_MISCHUNG
 
     def aufbauen(self) -> None:
-        self.effekte = Effekte(self.show.patch, self.show.buehne, self.show.positionen)
+        self.effekte = Effekte(self.show.patch, self.show.buehne, self.show.positionen, speed=self.speed,
+                               pool=self.pools.nach_nr("phaser"))
         self._tempo_anwenden()
 
     def belegung_speichern(self) -> None:
         self._speichern_ab = None
         daten.schreibe_json(self.belegung_pfad, {"executoren": [e.eintrag() for e in self.executoren],
                                                  "grand": round(self.grand, 3), "einstellungen": self.einstellungen,
-                                                 "seiten_namen": self.seiten_namen})
+                                                 "seiten_namen": self.seiten_namen, "speed": self.speed.eintraege()})
 
     def einstellung_setzen(self, **werte) -> None:
         """Pult-Einstellungen, zum Beispiel store_leeren (Programmer nach Store leeren)."""
@@ -836,7 +562,7 @@ class Pult:
             return
         if executor.art == "tempo":
             if schritt > 0:
-                self.tap(jetzt)
+                self.speed_tap(executor.speed_nr, jetzt)
             return
         if executor.art == "automatik":
             if schritt > 0:
@@ -944,7 +670,7 @@ class Pult:
         executor = self.executor(nummer)
         if executor.art == "tempo":
             if an:
-                self.tap(jetzt)
+                self.speed_tap(executor.speed_nr, jetzt)
             return
         if executor.art is None:
             raise ValueError(f"Auf Fader {nummer} liegt nichts.")
@@ -980,10 +706,46 @@ class Pult:
         self.belegung_speichern()
 
     def _tempo_anwenden(self) -> None:
-        if self.effekte is None:
-            return
-        tempo = next((e for e in self.executoren if e.art == "tempo"), None)
-        self.effekte.faktor_setzen(tempo_faktor(tempo.fader) if tempo else 1.0)
+        """Speed-Master: Faktor = ½×/2×-Tasten mal Fader (wenn einer auf einem Executor liegt)."""
+        musik_beats = self.effekte.musik_beats if self.effekte is not None else 0.0
+        for nr in range(1, SPEED_ANZAHL + 1):
+            fader = next((e for e in self.executoren if e.art == "tempo" and e.speed_nr == nr), None)
+            sm = self.speed[nr]
+            sm.faktor_setzen(sm.grund * (fader_faktor(fader.fader) if fader else 1.0), musik_beats)
+
+    # --- Speed-Master ---------------------------------------------------------
+
+    def speed_tap(self, nr: int, jetzt: float) -> Optional[float]:
+        """Learn/Tap auf einem Speed-Master. Folgt er der Musik, ist es das Tippen im Takt wie bisher."""
+        sm = self.speed[nr]
+        if sm.quelle == "musik":
+            sm.stopp = False
+            return self.tap(jetzt)
+        return sm.tap(jetzt, self.effekte.musik_beats if self.effekte is not None else 0.0)
+
+    def speed_setzen(self, nr: int, bpm: Optional[float] = None, quelle: Optional[str] = None,
+                     faktor: Optional[float] = None, stopp: Optional[bool] = None, name: Optional[str] = None) -> dict:
+        """Speed 2 At 128 (bpm), an die Musik koppeln (quelle), ½×/2× (faktor), Stopp, Name."""
+        sm = self.speed[nr]
+        beats = self.effekte.musik_beats if self.effekte is not None else 0.0
+        if quelle is not None:
+            sm.quelle_setzen(quelle, beats)
+        if bpm is not None:
+            sm.bpm_setzen(bpm, beats)
+        if faktor is not None:
+            if not isinstance(faktor, (int, float)) or isinstance(faktor, bool) or not 1 / 16 <= faktor <= 16:
+                raise ValueError("Der Faktor geht von 1/16 bis 16.")
+            sm.grund = float(faktor)
+        if stopp is not None:
+            sm.stopp = bool(stopp)
+        if name is not None:
+            sm.name = " ".join(str(name).split())[:16]
+        self._tempo_anwenden()
+        self.belegung_speichern()
+        return sm.info(self.musik_bpm, beats)
+
+    def speed_info(self) -> list:
+        return self.speed.info(self.musik_bpm, self.effekte.musik_beats if self.effekte is not None else 0.0)
 
     # --- Zuweisen, Speichern, Update, Label, Löschen (wie Assign/Store/Update am Pult) ---
 
@@ -1000,7 +762,11 @@ class Pult:
         elif art == "gruppe":
             if ziel not in self.show.patch.gruppen():
                 raise ValueError(f"Gruppe „{ziel}“ gibt es nicht. Es gibt: {', '.join(self.show.patch.gruppen())}.")
-        elif art not in ("tempo", "automatik", None):
+        elif art == "tempo":
+            ziel = 1 if ziel in (None, "") else ziel
+            if str(ziel) not in {str(n) for n in range(1, SPEED_ANZAHL + 1)}:
+                raise ValueError(f"Speed-Master {ziel} gibt es nicht (1 bis {SPEED_ANZAHL}).")
+        elif art not in ("automatik", None):
             raise ValueError(f"Unbekannte Fader-Art {art!r}.")
         if executor is self.automatik_platz:
             raise ValueError("Der versteckte Automatik-Platz wird nicht belegt. Lege die Automatik auf einen Fader.")
@@ -1017,10 +783,11 @@ class Pult:
         elif art == "gruppe":
             executor.belegen_gruppe(ziel)
         elif art == "tempo":
-            for andere in self.executoren:          # es gibt nur einen Tempo-Fader
-                if andere.art == "tempo":
+            nr = int(ziel)
+            for andere in self.executoren:          # pro Speed-Master gibt es einen Fader
+                if andere.art == "tempo" and andere.speed_nr == nr:
                     andere.belegen(None)
-            executor.belegen_tempo()
+            executor.belegen_tempo(nr)
         elif art == "automatik":
             for andere in self.executoren:          # es gibt nur einen Automatik-Fader
                 if andere.art == "automatik":
@@ -1129,7 +896,7 @@ class Pult:
             elif executor.art == "automatik":
                 self.automatik_schalten(not laeuft, jetzt)
             elif executor.art == "tempo":
-                self.tap(jetzt)
+                self.speed_tap(executor.speed_nr, jetzt)
             elif laeuft:
                 self.aus(nummer, jetzt)
             else:
@@ -1143,7 +910,7 @@ class Pult:
             raise ValueError(f"Auf Fader {nummer} liegt nichts.")
         if executor.art == "tempo":
             if an:
-                self.tap(jetzt)
+                self.speed_tap(executor.speed_nr, jetzt)
             return
         if not an:
             if executor.temp_seit is not None:
@@ -1294,7 +1061,7 @@ class Pult:
         cue["werte"] = werte
         if neu.get("effekte"):
             laufen = effekte_bis(sequenz["cues"][: index + 1])
-            cue["effekte"] = effekte_zusammenfuehren(laufen, neu["effekte"])
+            cue["effekte"] = effekte_zusammenfuehren(laufen, neu["effekte"], self.pools.nach_nr("phaser"))
 
     def _sequenz_mit_cue(self, name: str, nummer: int) -> dict:
         sequenz = self.sequenzen.lesen(name)
@@ -1491,7 +1258,113 @@ class Pult:
 
     def merke_programmer(self, zusammen: bool = False) -> None:
         self._merken(("programmer", copy.deepcopy(self.programmer.werte), copy.deepcopy(self.programmer.effekte),
-                      list(self.auswahl)), zusammen)
+                      list(self.auswahl), dict(self.matricks)), zusammen)
+
+    def merke_pool(self, art: str, zusammen: bool = False) -> None:
+        self._merken(("pool", art, self.pools.liste(art)), zusammen)
+
+    # --- Pools (Phaser, MAtricks, Macros, Worlds, Filter, Views) ------------------------------------
+
+    def pool_speichern(self, art: str, nr=None, name: Optional[str] = None, inhalt: Optional[dict] = None) -> dict:
+        """Store Phaser 3 / Store MAtricks 2 … Ohne Inhalt nimmt der Phaser-Pool den Effekt aus dem Programmer
+        (den zuletzt dazugekommenen), der MAtricks-Pool die MAtricks des Programmers."""
+        if inhalt is None:
+            if art == "phaser":
+                if not self.programmer.effekte:
+                    raise ValueError("Im Programmer läuft kein Effekt. Erst eine Form oder Schritte setzen, dann Store Phaser.")
+                inhalt = {k: v for k, v in self.programmer.effekte[-1].items() if k != "ziel"}
+                if "phaser" in inhalt:                          # Verweis: den Phaser selbst mit den Änderungen
+                    vorlage = self.pools.lesen("phaser", inhalt["phaser"]) or {}
+                    inhalt = {**{k: v for k, v in vorlage.items() if k not in ("nr", "name")},
+                              **{k: v for k, v in inhalt.items() if k != "phaser"}}
+            elif art == "matricks":
+                if mx.leer(self.matricks):
+                    raise ValueError("MAtricks ist leer: erst Blocks, Groups, Wings oder Interleave einstellen.")
+                inhalt = dict(self.matricks)
+            else:
+                raise ValueError(f"Was soll in den {POOL_ARTEN.get(art, art)}-Pool?")
+        self.merke_pool(art)
+        return self.pools.speichern(art, nr, inhalt, name)
+
+    def pool_abrufen(self, art: str, nr) -> dict:
+        """Ein Pool-Platz antippen: Phaser läuft auf der Auswahl (mit den MAtricks des Programmers),
+        MAtricks kommen in den Programmer. Views gibt es zurück (die Oberfläche baut sie auf)."""
+        eintrag = self.pools.lesen(art, nr)
+        if eintrag is None:
+            raise ValueError(f"{POOL_ARTEN.get(art, art)} {nr} ist leer.")
+        if art == "phaser":
+            if not self.auswahl:
+                raise ValueError("Zuerst Geräte oder eine Gruppe wählen.")
+            effekt = {"phaser": str(eintrag["nr"]), "ziel": {"geraete": list(self.auswahl)}}
+            if not mx.leer(self.matricks):
+                effekt["matricks"] = dict(self.matricks)
+            self.merke_programmer()
+            self.programmer.effekt_dazu(effekt)
+        elif art == "matricks":
+            self.merke_programmer()
+            self.matricks = {k: v for k, v in eintrag.items() if k in mx.FELDER}
+        return eintrag
+
+    def pool_loeschen(self, art: str, nr) -> None:
+        self.merke_pool(art)
+        self.pools.loeschen(art, nr)
+
+    def pool_benennen(self, art: str, nr, name: str) -> dict:
+        self.merke_pool(art)
+        return self.pools.benennen(art, nr, name)
+
+    def pool_kopieren(self, art: str, von, nach, verschieben: bool = False) -> dict:
+        self.merke_pool(art)
+        return self.pools.kopieren(art, von, nach, verschieben)
+
+    # --- MAtricks im Programmer ----------------------------------------------------------------
+
+    def matricks_setzen(self, werte: Optional[dict], zusammen: bool = False) -> dict:
+        """MAtricks-Leiste: Werte setzen (0 oder None = aus). Leeres dict: alles aus."""
+        neu = {} if not werte else {**self.matricks, **werte}
+        neu = {k: v for k, v in neu.items() if k in mx.FELDER and v not in (None, 0)}
+        if not neu.get("interleave"):
+            neu.pop("teil", None)
+        fehler = mx.pruefe(neu)
+        if fehler:
+            raise ValueError(" ".join(fehler))
+        self.merke_programmer(zusammen=zusammen)
+        self.matricks = neu
+        return neu
+
+    def matricks_weiter(self, schritt: int = 1) -> dict:
+        """MAtricks Next/Prev: die nächste Interleave-Spalte (ohne Interleave: das nächste Gerät der Auswahl)."""
+        if not self.matricks.get("interleave") and len(self.auswahl) > 1:
+            self.matricks_setzen({"interleave": len(self.auswahl), "teil": 1 if schritt > 0 else len(self.auswahl)})
+            return self.matricks
+        self.merke_programmer()
+        self.matricks = mx.weiter(self.matricks, schritt)
+        return self.matricks
+
+    def effekt_aendern(self, nummer: int, felder: dict, jetzt: Optional[float] = None) -> dict:
+        """Encoder am laufenden Effekt im Programmer: Size, Speed, Phase, Width, Wings, Richtung …"""
+        if not 0 <= nummer < len(self.programmer.effekte):
+            raise ValueError("Diesen Effekt gibt es im Programmer nicht.")
+        erlaubt = {"groesse", "beats", "tempo", "speed", "phase", "breite", "richtung", "matricks", "verteilung",
+                   "ebene", "faecher", "uebergang", "tiefe", "farben", "schritte", "relativ", "gobos", "mitte"}
+        fremd = set(felder) - erlaubt
+        if fremd:
+            raise ValueError(f"Am Effekt lässt sich {', '.join(sorted(fremd))} nicht ändern.")
+        neu = dict(self.programmer.effekte[nummer])
+        for feld, wert in felder.items():
+            if wert is None:
+                neu.pop(feld, None)
+            else:
+                neu[feld] = wert
+        fehler = pruefe_effekt(neu, self.show.patch.gruppen(), [g["id"] for g in self.show.patch.geraete])
+        if fehler:
+            raise ValueError(" ".join(fehler))
+        if jetzt is None:
+            self.merke_programmer()
+        else:
+            self.merke_programmer_gleitend(jetzt)
+        self.programmer.effekte[nummer] = neu
+        return neu
 
     def rueckgaengig(self) -> str:
         """Oops: Macht den letzten Schritt rückgängig (Speichern, Löschen, Zuweisen, Programmer)."""
@@ -1518,9 +1391,14 @@ class Pult:
                 self.belegung_speichern()
                 texte.append("Fader-Belegung")
             elif eintrag[0] == "programmer":
-                _, werte, effekte, auswahl = eintrag
+                _, werte, effekte, auswahl, matricks = eintrag
                 self.programmer.werte, self.programmer.effekte, self.auswahl = werte, effekte, auswahl
+                self.matricks = matricks
                 texte.append("Programmer")
+            elif eintrag[0] == "pool":
+                _, art, eintraege = eintrag
+                self.pools.ersetzen(art, eintraege)
+                texte.append(f"{POOL_ARTEN[art]}-Pool")
         return "Rückgängig: " + ", ".join(dict.fromkeys(texte))
 
     # --- Show-Tasten ------------------------------------------------------
@@ -1676,7 +1554,8 @@ class Pult:
             cue["effekte"] = cue.get("effekte", [])
         elif cue.get("effekte"):
             bis = einfuegen_bei if einfuegen_bei is not None else (len(sequenz["cues"]) if nummer is None else nummer - 1)
-            cue["effekte"] = effekte_zusammenfuehren(effekte_bis(sequenz["cues"][:bis]), cue["effekte"])
+            cue["effekte"] = effekte_zusammenfuehren(effekte_bis(sequenz["cues"][:bis]), cue["effekte"],
+                                                     self.pools.nach_nr("phaser"))
         if einfuegen_bei is not None:
             sequenz["cues"].insert(einfuegen_bei, cue)
         elif nummer is None:
@@ -1696,6 +1575,7 @@ class Pult:
         über die Automatik."""
         dauer = 0.0 if self.letzte_zeit is None else max(0.0, jetzt - self.letzte_zeit)
         self.letzte_zeit = jetzt
+        self.musik_bpm = musik_bpm
         self.effekte.takt(dauer, musik_bpm, beat, eins, takt_stelle)
         self._vorgemerkte(jetzt)
         self.meldungen = []
@@ -1904,7 +1784,7 @@ class Pult:
             return executor.gruppe or ""
         if executor.art == "automatik":
             return "Automatik"
-        return "Tempo" if executor.art == "tempo" else ""
+        return f"Speed {executor.speed_nr}" if executor.art == "tempo" else ""
 
     def executor_info(self, executor: Executor) -> dict:
         """Was die Fader-Leiste über einen Fader wissen muss (ohne die ganze Cue-Liste)."""
@@ -1937,6 +1817,8 @@ class Pult:
             info["naechster_nr"] = nr_text(cues[stelle].get("nr", stelle + 1))
         if executor.art == "tempo":
             info["faktor"] = round(tempo_faktor(executor.fader), 2)
+            info["speed"] = executor.speed_nr
+            info["bpm"] = round(self.speed[executor.speed_nr].tempo(self.musik_bpm), 1)
         return info
 
     def status(self) -> dict:
@@ -1958,6 +1840,7 @@ class Pult:
             "einstellungen": dict(self.einstellungen),
             "presets": [{"nummer": i, "name": p["name"], "art": p["art"]} for i, p in enumerate(self.presets)],
             "effekt_tempo": round(self.effekte.faktor, 2) if self.effekte else 1.0,
+            "speed": self.speed_info(), "matricks": dict(self.matricks), "matricks_kurz": mx.kurz(self.matricks),
             "tasten": {"look": self.look if self.tasten.index >= 0 else None, "farbe_1": self.farbe_1,
                        "farbe_2": self.farbe_2, "halten": {a: s is not None for a, s in self.halten.items()},
                        "tempo_quelle": self.tempo_quelle,

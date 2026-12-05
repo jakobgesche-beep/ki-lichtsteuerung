@@ -16,7 +16,8 @@ from typing import Callable, Optional
 from .befehle import Befehlszeile
 from .cues import index_von_nr, ist_nr
 from .farben import farbe as lies_farbe, ist_farbe
-from .pult import AUTOMATIK_NUMMER, EFFEKT_ARTEN, SEITEN, pruefe_effekt
+from .pools import POOL_ARTEN
+from .pult import AUTOMATIK_NUMMER, SEITEN, pruefe_effekt
 from .szenen import pruefe_werte
 
 FEINER = 0.25            # Encoder „fein“: so viel langsamer
@@ -231,11 +232,13 @@ def punkt(show, d, sitzung):
 
 
 def effekt(show, d, sitzung):
+    """Form, Phaser (Schritte) oder Verweis auf den Phaser-Pool auf die Auswahl legen (mit den MAtricks des
+    Programmers, wenn der Effekt keine eigenen hat)."""
     neu = dict(d.get("effekt") or {})
-    if neu.get("art") not in EFFEKT_ARTEN:
-        raise ValueError("Unbekannter Effekt.")
     if not neu.get("ziel"):
         neu["ziel"] = {"geraete": list(show.pult.auswahl)}
+        if show.pult.matricks and "matricks" not in neu:
+            neu["matricks"] = dict(show.pult.matricks)
     fehler = pruefe_effekt(neu, show.patch.gruppen(), [g["id"] for g in show.patch.geraete])
     if fehler:
         raise ValueError(" ".join(fehler))
@@ -251,6 +254,74 @@ def effekt_weg(show, d, sitzung):
             raise ValueError("Diesen Effekt gibt es nicht.")
         show.pult.merke_programmer()
         del show.pult.programmer.effekte[nummer]
+
+
+def effekt_aendern(show, d, sitzung):
+    """Encoder am laufenden Effekt (Size, Speed, Phase, Width, Wings …). gleitend: ein Dreh = ein Oops-Schritt."""
+    felder = d.get("felder")
+    if not isinstance(felder, dict) or not felder:
+        raise ValueError("Was soll sich am Effekt ändern?")
+    with show.sperre:
+        neu = show.pult.effekt_aendern(int(_zahl(d, "nummer", 0, 99)), felder,
+                                       time.monotonic() if d.get("gleitend") else None)
+    return {"effekt": neu}
+
+
+def pool(show, d, sitzung):
+    """Pools wie am Pult: {"art": "phaser"|"matricks"|"macro"|"world"|"filter"|"view", "aktion": "speichern"|
+    "abrufen"|"loeschen"|"benennen"|"kopieren"|"verschieben", "nr", "name", "nach", "inhalt"}."""
+    art, aktion = str(d.get("art", "")), str(d.get("aktion", ""))
+    if art not in POOL_ARTEN:
+        raise ValueError(f"Einen Pool {art!r} gibt es nicht.")
+    inhalt = d.get("inhalt")
+    if inhalt is not None and not isinstance(inhalt, dict):
+        raise ValueError("Der Inhalt ist ein Objekt.")
+    with show.sperre:
+        pult = show.pult
+        if aktion == "speichern":
+            return {"eintrag": pult.pool_speichern(art, d.get("nr"), d.get("name"), inhalt)}
+        if aktion == "abrufen":
+            return {"eintrag": pult.pool_abrufen(art, d.get("nr"))}
+        if aktion == "loeschen":
+            pult.pool_loeschen(art, d.get("nr"))
+            return {}
+        if aktion == "benennen":
+            return {"eintrag": pult.pool_benennen(art, d.get("nr"), str(d.get("name") or ""))}
+        if aktion in ("kopieren", "verschieben"):
+            return {"eintrag": pult.pool_kopieren(art, d.get("nr"), d.get("nach"), aktion == "verschieben")}
+        if aktion == "liste":
+            return {"eintraege": pult.pools.liste(art)}
+    raise ValueError(f"Unbekannte Pool-Aktion {aktion!r}.")
+
+
+def speed(show, d, sitzung):
+    """Speed-Master: {"nr", "bpm"|"quelle"|"faktor"|"stopp"|"name"} oder {"nr", "tap": true} oder halb/doppelt."""
+    nr = int(_zahl(d, "nr", 1, 5))
+    with show.sperre:
+        pult = show.pult
+        if d.get("tap"):
+            pult.speed_tap(nr, time.monotonic())
+            return {"speed": pult.speed_info()}
+        faktor = d.get("faktor")
+        if d.get("halb") or d.get("doppelt"):
+            faktor = max(1 / 16, min(16.0, pult.speed[nr].grund * (0.5 if d.get("halb") else 2.0)))
+        stopp = d.get("stopp")
+        pult.speed_setzen(nr, bpm=d.get("bpm"), quelle=d.get("quelle"), faktor=faktor,
+                          stopp=stopp if isinstance(stopp, bool) else None, name=d.get("name"))
+        return {"speed": pult.speed_info()}
+
+
+def matricks(show, d, sitzung):
+    """MAtricks im Programmer: {"werte": {...}} setzt, {"weiter": 1|-1} = Next/Prev, {"leeren": true}."""
+    with show.sperre:
+        if d.get("leeren"):
+            return {"matricks": show.pult.matricks_setzen({})}
+        if d.get("weiter"):
+            return {"matricks": show.pult.matricks_weiter(1 if float(d["weiter"]) > 0 else -1)}
+        werte = d.get("werte")
+        if not isinstance(werte, dict):
+            raise ValueError("MAtricks: werte fehlen.")
+        return {"matricks": show.pult.matricks_setzen(werte, zusammen=bool(d.get("gleitend")))}
 
 
 def leeren(show, d, sitzung):
@@ -537,7 +608,8 @@ AKTIONEN: dict = {
     "haupt_pause": haupt_pause, "haupt_waehlen": haupt_waehlen, "override": override,
     # Programmieren
     "auswahl": auswahl, "werte": werte, "encoder": encoder, "xy": xy, "punkt": punkt, "effekt": effekt,
-    "effekt_weg": effekt_weg, "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
+    "effekt_weg": effekt_weg, "effekt_aendern": effekt_aendern, "pool": pool, "speed": speed, "matricks": matricks,
+    "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
     "preset": preset, "preset_speichern": preset_speichern, "kommando": kommando,
     "speichern": speichern, "cue_aendern": cue_aendern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,
     "seite": seite, "seite_name": seite_name,

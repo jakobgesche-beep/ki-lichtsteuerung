@@ -567,6 +567,23 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         except (ValueError, KatalogFehler, PatchFehler) as fehler:
             return JSONResponse({"fehler": str(fehler)}, status_code=400)
 
+    mac_sitzung = aktionen.Sitzung(show, "Mac", "licht")
+
+    @app.post("/api/aktion/{was}")
+    def aktion(was: str, auftrag: dict = Body(default={})):
+        """Dieselben Pult-Aktionen wie am iPad (Pools, Speed-Master, MAtricks, Effekt-Encoder …), vom Mac aus."""
+        ergebnis = aktionen.ausfuehren(show, was, auftrag, mac_sitzung) or {}
+        with show.sperre:
+            return {**ergebnis, "status": show.pult.status()}
+
+    @app.get("/api/pools")
+    def pools_lesen():
+        """Alle Pools (Phaser, MAtricks, Macros, Worlds, Filter, Views) und die eingebauten Formen."""
+        from .phaser import FORM_GRUPPEN, RICHTUNGEN, UEBERGAENGE
+        with show.sperre:
+            return {"pools": show.pult.pools.zustand(), "formen": FORM_GRUPPEN, "form_namen": EFFEKT_ARTEN,
+                    "richtungen": RICHTUNGEN, "uebergaenge": UEBERGAENGE, "speed": show.pult.speed_info()}
+
     @app.post("/api/programmer/encoder")
     def programmer_encoder(auftrag: dict = Body(...)):
         """Drehregler am Mac (wie am iPad): {"attribut": "helligkeit|pan|tilt|strobo_hz|farbton|saettigung",
