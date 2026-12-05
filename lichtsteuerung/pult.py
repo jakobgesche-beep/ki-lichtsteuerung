@@ -33,9 +33,9 @@ from .phaser import (BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, Effekte, ebene_von, 
 from .phaser import pruefe_effekt as _pruefe_phaser
 from .pools import POOL_ARTEN, Pools
 from .presets import PRESET_ARTEN, PRESET_NAMEN  # noqa: F401 (für andere Module)
-from .render import Eigenschaften, mischen, ueberlagern
+from .render import ZEIT_FEATURES, Eigenschaften, mischen, mischen_je, ueberlagern
 from .speed import ANZAHL as SPEED_ANZAHL, SpeedMasters, fader_faktor
-from .szenen import loese_auf, pruefe_werte
+from .szenen import loese_auf, pruefe_werte, zielgeraete
 
 # --- Prüfen ------------------------------------------------------------------
 
@@ -73,6 +73,7 @@ def pruefe_cue(cue: dict, patch, positionen: dict) -> list:
         fehler.append("Auslöser ist go, folgen oder zeit.")
     if "nr" in cue and not ist_nr(cue["nr"]):
         fehler.append("Die Cue-Nummer muss eine Zahl über 0 sein (zum Beispiel 2 oder 2.5).")
+    fehler += pruefe_zeiten(cue.get("zeiten"))
     return fehler
 
 
@@ -97,8 +98,33 @@ def naechster_ausloeser(sequenz: dict, index: int) -> tuple:
     return "go", 0.0
 
 
+MIB_FELDER = ("farbe", "pan", "tilt", "gobo", "gobo_drehung", "zoom", "fokus", "iris", "frost", "prisma", "farbrad")
+
+
+def pruefe_zeiten(zeiten) -> list:
+    """Zeiten je Feature im Cue: {"position": {"zeit_s": 4, "verzoegerung_s": 1}, …}."""
+    if zeiten is None:
+        return []
+    if not isinstance(zeiten, dict):
+        return ["zeiten ist eine Zuordnung Feature → {zeit_s, verzoegerung_s}."]
+    fehler = []
+    for feature, zeit in zeiten.items():
+        if feature not in PRESET_ARTEN:
+            fehler.append(f"Zeiten gibt es für Dimmer, Position, Farbe, Gobo und Strahl, nicht für {feature!r}.")
+            continue
+        if not isinstance(zeit, dict) or not set(zeit) <= {"zeit_s", "verzoegerung_s"}:
+            fehler.append(f"Zeit für {feature}: zeit_s und/oder verzoegerung_s.")
+            continue
+        for feld, wert in zeit.items():
+            if not (isinstance(wert, (int, float)) and not isinstance(wert, bool) and 0 <= wert <= 600):
+                fehler.append(f"{feld} für {feature} muss zwischen 0 und 600 s liegen.")
+    return fehler
+
+
 def pruefe_sequenz(sequenz: dict, patch, positionen: dict) -> list:
     fehler = [] if str(sequenz.get("name", "")).strip() else ["Die Sequenz braucht einen Namen."]
+    if "mib" in sequenz and not isinstance(sequenz["mib"], bool):
+        fehler.append("mib ist true oder false.")
     for nummer, cue in enumerate(sequenz.get("cues", []), start=1):
         fehler += [f"Cue {nummer}: {f}" for f in pruefe_cue(cue, patch, positionen)]
     return fehler
@@ -396,11 +422,12 @@ class Executor:
     def cue(self) -> Optional[dict]:
         return self.sequenz["cues"][self.index] if self.sequenz and self.index >= 0 else None
 
-    def tracking(self, patch, buehne, positionen: dict, presets: Optional[pr.Quelle] = None) -> tuple:
-        """Alle Cues bis zum aktuellen übereinandergelegt: Was nicht neu ist, bleibt.
+    def tracking(self, patch, buehne, positionen: dict, presets: Optional[pr.Quelle] = None,
+                 bis: Optional[int] = None) -> tuple:
+        """Alle Cues bis zum aktuellen (oder bis Cue-Stelle `bis`) übereinandergelegt: Was nicht neu ist, bleibt.
         presets: Preset-Verweise im Cue bekommen die Werte, die jetzt im Preset stehen."""
         zustand, meldungen = {}, []
-        cues = self.sequenz["cues"][: self.index + 1]
+        cues = self.sequenz["cues"][: (self.index if bis is None else bis) + 1]
         for cue in cues:
             zustand, meldungen = loese_auf(cue.get("werte", []), patch, buehne, positionen, zustand, presets)
         return zustand, effekte_bis(cues), meldungen
@@ -1129,6 +1156,24 @@ class Pult:
                 cue["eins"] = True
             else:
                 cue.pop("eins", None)
+        if "zeiten" in felder:                           # Zeit je Feature; None nimmt sie wieder weg
+            if not isinstance(felder["zeiten"], dict):
+                raise ValueError("zeiten ist eine Zuordnung Feature → {zeit_s, verzoegerung_s}.")
+            zeiten = dict(cue.get("zeiten") or {})
+            for feature, zeit in felder["zeiten"].items():
+                if zeit in (None, {}):
+                    zeiten.pop(feature, None)
+                elif isinstance(zeit, dict):
+                    zeiten[feature] = {k: round(float(v), 2) for k, v in zeit.items() if v not in (None, "")}
+                    if not zeiten[feature]:
+                        zeiten.pop(feature)
+            fehler = pruefe_zeiten(zeiten)
+            if fehler:
+                raise ValueError(" ".join(fehler))
+            if zeiten:
+                cue["zeiten"] = zeiten
+            else:
+                cue.pop("zeiten", None)
         if "ausloeser" in felder:
             art = felder["ausloeser"] or "go"
             if art not in AUSLOESER:
@@ -1142,6 +1187,37 @@ class Pult:
             if davor is not None:
                 davor.pop("folgen_s", None)       # alter Auslöser am Cue davor: der neue ersetzt ihn
         self.sequenz_speichern(sequenz, zusammen=zusammen)
+        return sequenz
+
+    def cue_einzelzeiten(self, name: str, nummer: int, zeiten: dict, zusammen: bool = True) -> dict:
+        """Eigene Zeiten je Gerät im Cue (wie „Fade 0 Thru 3“ am Pult): {Geräte-id: {"zeit_s": …,
+        "verzoegerung_s": …}}. Werte für ganze Gruppen werden dafür in einzelne Geräte aufgeteilt."""
+        sequenz = self._sequenz_mit_cue(name, nummer)
+        cue = sequenz["cues"][nummer - 1]
+        neu = []
+        for wert in cue.get("werte", []):
+            if "gruppe" in wert and any(g["id"] in zeiten for g in self.show.patch.in_gruppe(wert["gruppe"])):
+                basis = {k: v for k, v in wert.items() if k != "gruppe"}
+                neu += [{"geraet": g["id"], **basis} for g in self.show.patch.in_gruppe(wert["gruppe"])]
+            else:
+                neu.append(dict(wert))
+        for wert in neu:
+            for feld, zahl in (zeiten.get(wert.get("geraet")) or {}).items():
+                wert[feld] = round(float(zahl), 2)
+        cue["werte"] = neu
+        self.sequenz_speichern(sequenz, zusammen=zusammen)
+        return sequenz
+
+    def sequenz_mib(self, name: str, an: bool) -> dict:
+        """MIB (Move in Black): Ein dunkles Gerät fährt schon vor seinem nächsten Auftritt dorthin."""
+        sequenz = self.sequenzen.lesen(name)
+        if sequenz is None:
+            raise ValueError(f"Sequenz „{name}“ gibt es nicht.")
+        if an:
+            sequenz["mib"] = True
+        else:
+            sequenz.pop("mib", None)
+        self.sequenz_speichern(sequenz)
         return sequenz
 
     def cue_loeschen(self, name: str, nummer: int) -> dict:
@@ -1859,6 +1935,61 @@ class Pult:
         if ziel != executor.index:
             executor.gehe_zu(ziel, jetzt)
 
+    def _mib(self, executor: Executor, ziel: dict) -> set:
+        """MIB (Move in Black): Wer jetzt dunkel ist und im nächsten Cue leuchtet, bekommt schon jetzt Position,
+        Farbe, Gobo und Strahl von dort. Gibt die Geräte zurück, die vorfahren."""
+        naechste = executor.index + 1
+        if naechste >= len(executor.sequenz["cues"]):
+            return set()
+        spaeter, _, _ = executor.tracking(*self._welt(), presets=self.preset_werte, bis=naechste)
+        vor = set()
+        for geraet_id, jetzt in list(ziel.items()):
+            dann = spaeter.get(geraet_id)
+            if dann is None or jetzt.helligkeit > 0.001 or dann.helligkeit <= 0.001:
+                continue
+            ziel[geraet_id] = jetzt.kopie(**{f: getattr(dann, f) for f in MIB_FELDER})
+            vor.add(geraet_id)
+        return vor
+
+    def _zeit_plan(self, cue: dict, ziel: dict, mib: set) -> Optional[dict]:
+        """Zeiten je Gerät und Feature: {Gerät: {Feature: (Fade, Delay)}}. Eigene Zeit des Geräts (Fade 0 Thru 3)
+        vor Zeit des Features vor Zeit des Cues. None: alles läuft gleich (wie bisher)."""
+        je_feature = cue.get("zeiten") or {}
+        je_geraet = {}
+        for wert in cue.get("werte", []):
+            if "zeit_s" in wert or "verzoegerung_s" in wert:
+                for geraet in zielgeraete(wert, self.show.patch):
+                    je_geraet[geraet["id"]] = (wert.get("zeit_s"), wert.get("verzoegerung_s"))
+        if not je_feature and not je_geraet and not mib:
+            return None
+        basis_zeit, basis_verz = cue.get("zeit_s") or 0.0, cue.get("verzoegerung_s") or 0.0
+        plan = {}
+        for geraet_id in ziel:
+            eigen_zeit, eigen_verz = je_geraet.get(geraet_id, (None, None))
+            zeiten = {}
+            for feature in ZEIT_FEATURES:
+                fz = je_feature.get(feature) or {}
+                zeiten[feature] = (eigen_zeit if eigen_zeit is not None else fz.get("zeit_s", basis_zeit),
+                                   eigen_verz if eigen_verz is not None else fz.get("verzoegerung_s", basis_verz))
+            if geraet_id in mib:                     # erst dunkel werden, dann im Dunkeln hinfahren
+                fade, verz = zeiten["dimmer"]
+                for feature in ZEIT_FEATURES[1:]:
+                    zeiten[feature] = (basis_zeit or 1.0, verz + fade)
+            plan[geraet_id] = zeiten
+        return plan
+
+    @staticmethod
+    def _anteile(zeiten: Optional[dict], seit_go: float, sofort: bool) -> Optional[dict]:
+        if zeiten is None:
+            return None
+        if sofort:
+            return dict.fromkeys(ZEIT_FEATURES, 1.0)
+        anteile = {}
+        for feature, (fade, verz) in zeiten.items():
+            t = seit_go - verz
+            anteile[feature] = 0.0 if t < 0 else (1.0 if fade <= 0 else min(1.0, t / fade))
+        return anteile
+
     def _executor(self, executor: Executor, zustand: dict, jetzt: float) -> dict:
         if executor.pause_seit is not None:
             jetzt = executor.pause_seit          # Pause: Für die Überblendung steht die Uhr
@@ -1870,15 +2001,22 @@ class Pult:
         elif executor.zeitcode:
             self._zeitcode(executor, jetzt)
         cue = executor.cue()
+        plan = None
         if cue is not None:
             ziel, effekte, meldungen = executor.tracking(*self._welt(), presets=self.preset_werte)
             self.meldungen += meldungen
+            mib = self._mib(executor, ziel) if executor.sequenz.get("mib") else set()
             for effekt in effekte:
                 ziel = self.effekte.anwenden(effekt, ziel)
             zeit = cue.get("zeit_s") or 0.0
+            plan = self._zeit_plan(cue, ziel, mib)
+            fertig = zeit                            # Folgen erst, wenn auch die längste eigene Zeit fertig ist
+            if plan:
+                fertig = max(zeit, max(f + d for zeiten in plan.values() for f, d in zeiten.values())
+                             - (cue.get("verzoegerung_s") or 0.0))
             art, warten = naechster_ausloeser(executor.sequenz, executor.index)
             # folgen: wenn dieser Cue fertig ist (Verzögerung + Zeit) und noch warten_s. zeit: warten_s nach Go.
-            faellig = zeit + warten if art == "folgen" else warten - (cue.get("verzoegerung_s") or 0.0)
+            faellig = fertig + warten if art == "folgen" else warten - (cue.get("verzoegerung_s") or 0.0)
             # Läuft die Sequenz nach der Zeit (Song-Start, Probe ansehen), bestimmt nur die Stelle im Song
             # den Cue. Ein Akzent darf dort nicht "Go" auslösen: Im Song-Modus hieße das "nächster Teil".
             if art != "go" and not executor.zeitcode and executor.pause_seit is None and jetzt - executor.start >= faellig:
@@ -1899,14 +2037,26 @@ class Pult:
             anteil = 1.0 if zeit <= 0 else min(1.0, (jetzt - executor.start) / zeit)
         if cue is None:
             anteil = min(1.0, (jetzt - executor.aus_seit) / executor.aus_zeit_s)
+        go_zeit = executor.start - ((cue.get("verzoegerung_s") or 0.0) if cue is not None else 0.0)
         bild = {}
         ltp = {}       # Master: wie weit Farbe/Position schon von unten zum Executor gewechselt sind
         for geraet_id in set(ziel) | set(executor.vorher):
             alt = executor.vorher.get(geraet_id)
             neu = ziel.get(geraet_id)
+            je = self._anteile(plan.get(geraet_id), jetzt - go_zeit, executor.sofort) if plan else None
             if neu is None:
                 neu = alt.kopie(helligkeit=0.0)
                 ltp[geraet_id] = 1.0 - anteil         # geht aus: Farbe/Position gehen nach unten zurück
+            if je is not None:                         # eigene Zeiten je Feature oder Gerät, MIB
+                if alt is None:
+                    bild[geraet_id] = neu.kopie(helligkeit=neu.helligkeit * je["dimmer"])
+                    ltp[geraet_id] = anteil
+                elif self._weg_gesperrt(geraet_id, alt, neu):
+                    bild[geraet_id] = mischen_je(alt, neu, je).kopie(
+                        pan=neu.pan, tilt=neu.tilt, helligkeit=neu.helligkeit * je["dimmer"])
+                else:
+                    bild[geraet_id] = mischen_je(alt, neu, je)
+                continue
             if alt is None:
                 bild[geraet_id] = neu.kopie(helligkeit=neu.helligkeit * anteil)
                 ltp[geraet_id] = anteil               # kommt dazu: Farbe/Position mit der Cue-Zeit

@@ -40,6 +40,8 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Speichern Preset 4.3 Name  Store Preset 4.3 Name aus dem Programmer (Cues merken sich den Verweis)
     Update Preset 4.2                                Preset ändern: alle Cues mit dem Preset ändern sich mit
     Löschen Preset 4.2       Delete Preset 4.2       Label Preset 4.2 Name
+    Speichern Zeit 0 bis 3   Store Fade 0 Thru 3     jedes Gerät seine eigene Zeit (Fächer über die Auswahl)
+    Speichern Verzögerung 0 bis 2   Store Delay 0 Thru 2
 """
 from __future__ import annotations
 
@@ -594,16 +596,24 @@ class Befehlszeile:
             nr = self._cue_nr(teile[i + 1] if i + 1 < len(teile) else "")
             i += 2
         zeit = verzoegerung = art = None
+        faecher = {}                       # „Fade 0 Thru 3“: eigene Zeit je Gerät, verteilt über die Auswahl
         while i < len(teile):
             wort = self._wort(teile[i])
             if wort in ("zeit", "verzoegerung"):
-                wert = self._sekunden(teile[i + 1] if i + 1 < len(teile) else "", wort)
-                zeit, verzoegerung = (wert, verzoegerung) if wort == "zeit" else (zeit, wert)
+                punkte = [self._sekunden(teile[i + 1] if i + 1 < len(teile) else "", wort)]
                 i += 2
+                while i + 1 < len(teile) and self._wort(teile[i]) == "bis":
+                    punkte.append(self._sekunden(teile[i + 1], wort))
+                    i += 2
+                if len(punkte) > 1:
+                    faecher["zeit_s" if wort == "zeit" else "verzoegerung_s"] = punkte
+                wert = max(punkte) if wort == "zeit" else None
+                zeit, verzoegerung = (wert, verzoegerung) if wort == "zeit" else (zeit, punkte[0] if len(punkte) == 1 else None)
             elif wort in STORE_ARTEN:
                 art, i = wort, i + 1
             else:
                 break
+        stellen = dict(pult.ziel()) if faecher else {}
         if fader is not None:
             executor = pult.executor(fader)
             name = executor.sequenz["name"] if executor.sequenz else None
@@ -622,9 +632,17 @@ class Befehlszeile:
             felder["zeit_s"] = zeit                     # Zusammenführen behält sonst die alte Zeit
         if felder:
             pult.cue_aendern(ergebnis["sequenz"]["name"], ergebnis["index"] + 1, felder, zusammen=True)
+        if faecher:
+            from .matricks import faecher as verteilt
+            einzeln = {g: {feld: round(verteilt(punkte, stelle), 2) for feld, punkte in faecher.items()}
+                       for g, stelle in stellen.items()}
+            pult.cue_einzelzeiten(ergebnis["sequenz"]["name"], ergebnis["index"] + 1, einzeln)
         wo = f"auf Fader {fader}: {ergebnis['sequenz']['name']}" if fader is not None else f"in {ergebnis['sequenz']['name']}"
-        extra = "".join([f", Zeit {zeit:g} s" if zeit is not None else "",
-                         f", Verzögerung {verzoegerung:g} s" if verzoegerung is not None else ""])
+        bis = lambda punkte: " bis ".join(f"{p:g}" for p in punkte)
+        extra = "".join([f", Zeit {bis(faecher['zeit_s'])} s" if "zeit_s" in faecher
+                         else f", Zeit {zeit:g} s" if zeit is not None else "",
+                         f", Verzögerung {bis(faecher['verzoegerung_s'])} s" if "verzoegerung_s" in faecher
+                         else f", Verzögerung {verzoegerung:g} s" if verzoegerung is not None else ""])
         return i, f"Gespeichert {wo}, Cue {nr_text(ergebnis['nr'])}{extra}"
 
     def _kopieren(self, teile: list, i: int, bewegen: bool) -> tuple:

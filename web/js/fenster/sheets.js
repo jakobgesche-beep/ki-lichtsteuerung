@@ -5,6 +5,20 @@ import { zeichner, prozent } from "./kontext.js";
 import { farbName, FEATURE_NR } from "./pools.js";
 
 const AUSLOESER = { go: "Go", folgen: "Follow", zeit: "Wait" };
+const ZEIT_FEATURES = [["dimmer", "Dimmer"], ["position", "Position"], ["gobo", "Gobo"], ["farbe", "Color"], ["strahl", "Beam"]];
+const FEATURE_KURZ = { dimmer: "Dim", position: "Pos", gobo: "Gobo", farbe: "Col", strahl: "Beam" };
+
+// Kurz, was an eigenen Zeiten im Cue steckt: je Feature („Pos 4+1s“) und je Gerät („Einzeln 0–3s“).
+function teileText(c) {
+  const teile = Object.entries(c.zeiten ?? {}).map(([f, z]) =>
+    `${FEATURE_KURZ[f] ?? f} ${z.zeit_s ?? c.zeit_s ?? 0}${z.verzoegerung_s ? "+" + z.verzoegerung_s : ""}s`);
+  const einzeln = (c.werte ?? []).filter((w) => w.zeit_s != null || w.verzoegerung_s != null);
+  if (einzeln.length) {
+    const zeiten = einzeln.map((w) => w.zeit_s).filter((x) => x != null);
+    teile.push(`Einzeln${zeiten.length ? ` ${Math.min(...zeiten)}–${Math.max(...zeiten)}s` : ""}`);
+  }
+  return teile.join(" · ");
+}
 
 // Auslöser wie am Pult am ausgelösten Cue. Ältere Cues: „folgen_s“ am Cue davor.
 function ausloeserVon(cues, i) {
@@ -25,6 +39,7 @@ export const sequenceSheet = {
     const knoepfe = koerper.querySelector(".sheet-knoepfe");
     const inhalt = koerper.querySelector(".sheet-inhalt");
     let daten = null, stand = "";
+    const offen = new Set();          // Cues mit aufgeklappten Zeiten je Feature
 
     async function zeigen(neu = false) {
       const pult = ctx.pult;
@@ -49,15 +64,18 @@ export const sequenceSheet = {
       const platz = !ctx.sheetSequenz && haupt ? (haupt.song ? "Song" : `Exec ${haupt.nummer}`) : "Pool";
       rahmen.titel(`Sequence Sheet · ${platz}: ${name}`);
       kopfTitel.textContent = "";
-      knoepfe.innerHTML = b ? `<button class="klein an" data-fertig>Fertig</button>`
-        : `<span class="leise">Klick = Goto</span> <button class="klein" data-bearbeiten>Bearbeiten</button>`;
+      const mib = `<label class="sheet-mib" title="MIB (Move in Black): Ein dunkles Gerät fährt schon vor seinem nächsten Auftritt an die neue Position, Farbe und Gobo">
+        <input type="checkbox" data-mib ${daten.mib ? "checked" : ""}> MIB</label>`;
+      knoepfe.innerHTML = b ? `${mib} <button class="klein an" data-fertig>Fertig</button>`
+        : `${daten.mib ? `<span class="sheet-mib an">MIB</span>` : ""}<span class="leise">Klick = Goto</span> <button class="klein" data-bearbeiten>Bearbeiten</button>`;
       const song = Boolean(daten.zeitcode);
       const cues = daten.cues;
       const wartet = haupt?.wartet && (!ctx.sheetSequenz || ctx.sheetSequenz === haupt?.sequenz) ? haupt.wartet_nr : null;
       inhalt.innerHTML = `<table class="sheet">
         <tr><th>Nr</th><th>Name</th><th>Fade</th><th title="Delay: so lange wartet der Cue, bevor er blendet">Delay</th>
           <th title="Trigger: Go (von Hand), Follow (wenn der davor fertig ist), Wait (nach dem Start des davor)">Trigger</th>
-          <th title="Go wartet auf die nächste Eins im Takt">Eins</th>${b ? "<th></th>" : ""}</tr>
+          <th title="Go wartet auf die nächste Eins im Takt">Eins</th>
+          <th title="Parts: eigene Zeiten je Feature (Dimmer, Position …) und je Gerät (Store … Fade 0 Thru 3)">Parts</th>${b ? "<th></th>" : ""}</tr>
         ${cues.map((c, i) => {
           const [art, warten] = ausloeserVon(cues, i);
           const nr = String(c.nr ?? i + 1);
@@ -71,9 +89,14 @@ export const sequenceSheet = {
               <input type="number" min="0" step="0.1" data-cue-warten="${i + 1}" value="${art === "go" ? "" : warten}" placeholder="s" ${art === "go" ? "disabled" : ""}>`
             : art === "go" ? "Go" : `${AUSLOESER[art]} ${warten} s`}</td>
           <td>${b ? `<input type="checkbox" data-cue-eins="${i + 1}" ${c.eins ? "checked" : ""}>` : c.eins ? "♩" : ""}</td>
+          <td class="teile">${t(teileText(c))}${b ? ` <button class="klein ${offen.has(i) ? "an" : ""}" data-cue-zeiten="${i}" title="Zeiten je Feature">⏱</button>` : ""}</td>
           ${b ? `<td class="cue-aktionen">${song ? "" : `<button class="klein" data-cue-hoch="${i + 1}" title="nach oben">↑</button><button class="klein" data-cue-runter="${i + 1}" title="nach unten">↓</button><button class="klein" data-cue-kopie="${nr}" title="Kopie ans Ende">⧉</button>`}<button class="klein" data-cue-laden="${i + 1}" title="In den Programmer holen">Laden</button>${song ? "" : `<button class="klein gefahr" data-cue-weg="${i + 1}" title="Cue löschen">×</button>`}</td>` : ""}
-        </tr>`; }).join("")}
-        ${song ? "" : `<tr data-cue="${cues.length}" class="neu-zeile"><td>+</td><td colspan="${b ? 6 : 5}" class="leise">${ctx.modus === "store" ? "hier speichern (neuer Cue am Ende)" : "Store, dann hier: neuer Cue"}</td></tr>`}
+        </tr>${b && offen.has(i) ? `<tr class="zeiten-zeile"><td></td><td colspan="7"><div class="zeiten-raster">
+          ${ZEIT_FEATURES.map(([f, text]) => `<label><b>${text}</b>
+            <input type="number" min="0" step="0.5" data-zeit-feature="${f}" data-zeit-cue="${i + 1}" data-zeit-feld="zeit_s" value="${c.zeiten?.[f]?.zeit_s ?? ""}" placeholder="${c.zeit_s ?? 0}" title="Fade in Sekunden (leer = wie der Cue)">
+            <input type="number" min="0" step="0.1" data-zeit-feature="${f}" data-zeit-cue="${i + 1}" data-zeit-feld="verzoegerung_s" value="${c.zeiten?.[f]?.verzoegerung_s ?? ""}" placeholder="${c.verzoegerung_s ?? 0}" title="Delay in Sekunden (leer = wie der Cue)"></label>`).join("")}
+          <span class="leise">Fade · Delay je Feature, leer = wie der Cue</span></div></td></tr>` : ""}`; }).join("")}
+        ${song ? "" : `<tr data-cue="${cues.length}" class="neu-zeile"><td>+</td><td colspan="${b ? 7 : 6}" class="leise">${ctx.modus === "store" ? "hier speichern (neuer Cue am Ende)" : "Store, dann hier: neuer Cue"}</td></tr>`}
       </table>`;
     }
 
@@ -110,6 +133,11 @@ export const sequenceSheet = {
           const d = k.dataset;
           if (d.bearbeiten !== undefined) { ctx.sheetBearbeiten = true; return zeigen(true); }
           if (d.fertig !== undefined) { ctx.sheetBearbeiten = false; return zeigen(true); }
+          if (d.cueZeiten !== undefined) {
+            const i = Number(d.cueZeiten);
+            if (offen.has(i)) offen.delete(i); else offen.add(i);
+            return zeigen(true);
+          }
           if (!name) return;
           const pfad = `/sequenzen/${encodeURIComponent(name)}`;
           if (d.cueHoch || d.cueRunter) await senden(`${pfad}/cue/${d.cueHoch ?? d.cueRunter}/verschieben`, { richtung: d.cueHoch ? -1 : 1 });
@@ -147,6 +175,21 @@ export const sequenceSheet = {
       } catch { /* Meldung kam schon */ }
     });
     koerper.addEventListener("change", (e) => {
+      const name = daten?.name;
+      if (name && e.target.matches("[data-mib]")) {
+        senden(`/sequenzen/${encodeURIComponent(name)}/mib`, { an: e.target.checked }).then(() => zeigen(true)).catch(() => zeigen(true));
+        return;
+      }
+      if (name && e.target.matches("[data-zeit-feature]")) {
+        const zeile = e.target.closest(".zeiten-raster");
+        const f = e.target.dataset.zeitFeature;
+        const wert = (feld) => { const x = zeile.querySelector(`[data-zeit-feature="${f}"][data-zeit-feld="${feld}"]`).value; return x === "" ? null : Number(x); };
+        const zeit = { zeit_s: wert("zeit_s"), verzoegerung_s: wert("verzoegerung_s") };
+        const leer = zeit.zeit_s === null && zeit.verzoegerung_s === null;
+        senden(`/sequenzen/${encodeURIComponent(name)}/cue/${e.target.dataset.zeitCue}/aendern`, { zeiten: { [f]: leer ? null : zeit } })
+          .then(() => zeigen(true)).catch(() => zeigen(true));
+        return;
+      }
       if (e.target.matches("[data-cue-name], [data-cue-zeit], [data-cue-verz], [data-cue-ausloeser], [data-cue-warten], [data-cue-eins], [data-cue-nr]")) {
         feldAendern(e.target).catch(() => zeigen(true));
       }

@@ -65,6 +65,31 @@ def mischen(a: Eigenschaften, b: Eigenschaften, anteil: float) -> Eigenschaften:
 
 
 
+ZEIT_FEATURES = ("dimmer", "farbe", "position", "gobo", "strahl")
+
+
+def mischen_je(a: Eigenschaften, b: Eigenschaften, anteile: dict) -> Eigenschaften:
+    """Überblendung mit eigener Zeit je Feature (Dimmer, Farbe, Position, Gobo, Strahl), wie am Profi-Pult.
+    Räder und Schalter (Gobo, Farbrad, Prisma, Strobo) springen, sobald ihr Feature losläuft."""
+    d, f, p, g, s = (max(0.0, min(1.0, anteile.get(k, 1.0))) for k in ZEIT_FEATURES)
+
+    def zahl(x, y, t):
+        if x is None or y is None:
+            return y if y is not None else x
+        return x + (y - x) * t
+
+    if a.farbe is not None and b.farbe is not None:
+        farbe = tuple(zahl(x, y, f) for x, y in zip(a.farbe, b.farbe))
+    else:
+        farbe = b.farbe or a.farbe
+    return b.kopie(helligkeit=zahl(a.helligkeit, b.helligkeit, d), farbe=farbe,
+                   pan=zahl(a.pan, b.pan, p), tilt=zahl(a.tilt, b.tilt, p),
+                   gobo=b.gobo if g > 0 else a.gobo, gobo_drehung=b.gobo_drehung if g > 0 else a.gobo_drehung,
+                   farbrad=b.farbrad if f > 0 else a.farbrad,
+                   prisma=b.prisma if s > 0 else a.prisma, strobo_hz=b.strobo_hz if s > 0 else a.strobo_hz,
+                   **{feld: zahl(getattr(a, feld), getattr(b, feld), s) for feld in WEICHE_STRAHL})
+
+
 def ueberlagern(unten: Eigenschaften, oben: Eigenschaften, stufe: float, ltp: float = 1.0) -> Eigenschaften:
     """Ein Executor mit Fader-Funktion „Master“ (wie am grandMA) legt sich über das, was darunter liegt.
 

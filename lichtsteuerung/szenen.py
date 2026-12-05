@@ -49,6 +49,10 @@ def pruefe_werte(werte: list, gruppen: Optional[list] = None, geraete: Optional[
                 fehler.append("Ein Punkt braucht x, y und z in Metern.")
         if "presets" in wert:
             fehler += pr.pruefe_verweise(wert["presets"])
+        for feld in ("zeit_s", "verzoegerung_s"):        # eigene Zeit dieses Geräts im Cue (Fade 0 Thru 3)
+            if feld in wert and not (isinstance(wert[feld], (int, float)) and not isinstance(wert[feld], bool)
+                                     and 0 <= wert[feld] <= 600):
+                fehler.append(f"{feld} eines Geräts muss zwischen 0 und 600 s liegen.")
     return fehler
 
 

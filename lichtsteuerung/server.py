@@ -843,6 +843,12 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
                                               auftrag.get("nummer"))
         return sequenz
 
+    @app.post("/api/sequenzen/{name}/mib")
+    def sequenz_mib(name: str, auftrag: dict = Body(...)):
+        """MIB (Move in Black) für die Sequenz an oder aus: {"an": true}."""
+        with show.sperre:
+            return show.pult.sequenz_mib(name, bool(auftrag.get("an")))
+
     @app.post("/api/sequenzen/{name}/cue/{nummer}/aendern")
     def cue_aendern(name: str, nummer: int, felder: dict = Body(...)):
         with show.sperre:
