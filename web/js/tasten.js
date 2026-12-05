@@ -1,5 +1,5 @@
 // Die Not-Tasten: immer oben, auch auf der Tastatur. Sie haben immer Vorrang.
-import { senden } from "./api.js";
+import { senden, t } from "./api.js";
 import { abonnieren } from "./verbindung.js";
 
 const TASTEN = [
@@ -37,6 +37,17 @@ export function tastenLeiste(leiste) {
     leiste.append(knopf);
   }
   const hinweis = document.getElementById("hinweise");
+  // Gelbe Hinweise lassen sich wegklicken – bis zum nächsten Start. Rote (Blackout, Verbindung) bleiben immer.
+  const WEG = "hinweise-weg";
+  const weg = new Set(JSON.parse(sessionStorage.getItem(WEG) || "[]"));
+  hinweis.addEventListener("click", (ereignis) => {
+    const knopf = ereignis.target.closest("[data-weg]");
+    if (!knopf) return;
+    weg.add(knopf.dataset.weg);
+    sessionStorage.setItem(WEG, JSON.stringify([...weg]));
+    knopf.closest(".meldung").remove();
+    hinweis.dataset.inhalt = "";
+  });
 
   abonnieren((live) => {
     leiste.classList.toggle("getrennt", !live);
@@ -55,7 +66,9 @@ export function tastenLeiste(leiste) {
     if (live.strobo_erlaubt) texte.push(["gelb", "Dieses Profil erlaubt Strobo: Hinweisschild am Eingang aufhängen."]);
     if (live.hazer_erlaubt) texte.push(["gelb", "Hazer erlaubt: vorher mit dem Hausmeister klären (Brandmelder)."]);
     for (const text of live.start_meldungen ?? []) texte.push(["gelb", text]);
-    const inhalt = texte.map(([art, text]) => `<div class="meldung ${art}">${text}</div>`).join("") + updateHinweis(live);
+    const inhalt = texte.filter(([art, text]) => art !== "gelb" || !weg.has(text)).map(([art, text]) => `<div class="meldung ${art}">${text}${
+      art === "gelb" ? `<button class="meldung-weg" data-weg="${t(text)}" title="Ausblenden bis zum nächsten Start">×</button>` : ""}</div>`).join("")
+      + updateHinweis(live);
     if (hinweis.dataset.inhalt !== inhalt) {
       hinweis.innerHTML = inhalt;
       hinweis.dataset.inhalt = inhalt;

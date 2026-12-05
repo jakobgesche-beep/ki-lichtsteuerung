@@ -69,6 +69,17 @@ tr.rot td { background: #44201d; }
 .meldung { padding: 6px 9px; border-radius: 3px; margin-bottom: 6px; border: 1px solid var(--linie); background: var(--fenster); }
 .meldung.rot { border-color: var(--rot); color: #ffb4ad; }
 .meldung.gelb { border-color: var(--gelb); color: #e8d08a; }
+#hinweise .meldung { display: flex; align-items: center; gap: 8px; }
+.meldung-weg { margin-left: auto; padding: 0 8px; background: transparent; border-color: transparent; color: inherit; font-size: 15px; line-height: 1.2; }
+.meldung-weg:hover { border-color: currentColor; }
+/* MacBook-Breite: Titelleiste bleibt einzeilig */
+@media (max-width: 1400px) {
+  .kopf { gap: 6px 10px; }
+  #reiter button { padding: 6px 9px; }
+  .status { gap: 4px; }
+  .chip { padding: 3px 6px; font-size: 11px; }
+  .nottasten button { padding: 6px 7px; }
+}
 .liste { max-height: 260px; overflow-y: auto; border: 1px solid var(--linie); border-radius: 3px; margin-bottom: 8px; background: #111214; }
 .liste div { padding: 5px 8px; cursor: pointer; }
 .liste div:hover { background: var(--kachel-hover); }
