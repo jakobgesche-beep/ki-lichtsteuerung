@@ -29,7 +29,7 @@ from . import ansicht as ansicht_mod, daten, matricks as mx, presets as pr, show
 from .cues import Sequenzen, index_von_nr, ist_nr, naechste_nr, nr_dazwischen, nr_text, nr_wert, nummern_ordnen
 from .herkunft import Herkunft
 from .phaser import (BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, Effekte, ebene_von, effekt_sorte,  # noqa: F401 (für andere Module)
-                     effekte_zusammenfuehren, faecher_von, pruefe_effekt)
+                     effekt_sorten, effekte_zusammenfuehren, faecher_von, pruefe_effekt)
 from .phaser import pruefe_effekt as _pruefe_phaser
 from .pools import POOL_ARTEN, Pools
 from .presets import PRESET_ARTEN, PRESET_NAMEN  # noqa: F401 (für andere Module)
@@ -190,12 +190,19 @@ class Programmer:
     def ist_leer(self) -> bool:
         return not self.werte and not self.effekte
 
-    def als_cue(self, name: str, zeit_s: float = 2.0, folgen_s: Optional[float] = None) -> dict:
-        """Ohne Effekte im Programmer bekommt der Cue keinen „effekte“-Eintrag: Laufende Effekte bleiben."""
+    def als_cue(self, name: str, zeit_s: float = 2.0, folgen_s: Optional[float] = None,
+                features: Optional[set] = None) -> dict:
+        """Ohne Effekte im Programmer bekommt der Cue keinen „effekte“-Eintrag: Laufende Effekte bleiben.
+        features: Filter – nur Werte und Phaser dieser Features kommen in den Cue."""
         werte = [{"geraet": geraet_id, **eintrag} for geraet_id, eintrag in self.werte.items() if eintrag]
+        effekte = [dict(e) for e in self.effekte]
+        if features is not None:
+            werte = [w for w in (pr.nur_features(w, features) for w in werte) if w]
+            effekte = [e for e in effekte
+                       if {pr.PHASER_FEATURE.get(f, f) for f in effekt_sorten(e, self.pool)} & features]
         cue = {"name": name, "zeit_s": zeit_s, "folgen_s": folgen_s, "werte": werte}
-        if self.effekte:
-            cue["effekte"] = [dict(e) for e in self.effekte]
+        if effekte:
+            cue["effekte"] = effekte
         return cue
 
     def aus_cue(self, cue: dict, patch) -> None:
@@ -278,8 +285,20 @@ def _ziel_loser_pruefer(art: str):
             return mx.pruefe(eintrag)
         if art == "view":
             return ansicht_mod.pruefe(eintrag)
+        if art == "world":
+            geraete = eintrag.get("geraete")
+            if not isinstance(geraete, list) or not geraete or not all(isinstance(g, str) for g in geraete):
+                return ["Eine World braucht Geräte: erst wählen, dann Store World."]
+        if art == "filter":
+            return pr.pruefe_features(eintrag.get("features"))
         return []
     return pruefen
+
+
+# Filter ab Werk (wie die Filter-Vorlagen am Pult)
+STANDARD_FILTER = ((1, "Nur Dimmer", ["dimmer"]), (2, "Nur Position", ["position"]), (3, "Nur Gobo", ["gobo"]),
+                   (4, "Nur Color", ["farbe"]), (5, "Nur Beam", ["strahl"]),
+                   (6, "Ohne Dimmer", ["position", "gobo", "farbe", "strahl"]))
 
 
 
@@ -499,13 +518,17 @@ class Pult:
         pools_neu = not pools_pfad.exists()
         self.pools = Pools(pools_pfad,
                            {"phaser": _phaser_pruefen, **{a: _ziel_loser_pruefer(a) for a in POOL_ARTEN if a != "phaser"}})
-        if pools_neu:                                   # erster Start mit Pools: Views ab Werk in den View-Pool
+        if pools_neu:                                   # erster Start mit Pools: Views und Filter ab Werk
             for nr, name, fenster in ansicht_mod.STANDARD_VIEWS:
                 self.pools.speichern("view", nr, {"fenster": fenster}, name)
+            for nr, name, features in STANDARD_FILTER:
+                self.pools.speichern("filter", nr, {"features": features}, name)
         self.programmer.pool = self.pools.nach_nr("phaser")
         self.matricks: dict = {}       # MAtricks im Programmer (wie die MAtricks-Leiste am Pult)
         self.einzeln_auto = False      # Next/Prev hat das Interleave selbst gesetzt (All nimmt es wieder weg)
         self.align: Optional[str] = None   # Align am Encoder: <, >, ><, <> (None = aus)
+        self.world: Optional[int] = None   # aktive World: nur ihre Geräte sind wählbar (None = alle)
+        self.filter: Optional[int] = None  # aktiver Filter: Store/Update nehmen nur seine Features (None = alles)
         self.auswahl = []              # gewählte Geräte, wie die gelbe Auswahl bei grandMA
         self.executoren = [Executor(n, STANDARD_MISCHUNG) for n in range(1, ANZAHL_EXECUTOREN + 1)]
         self.song_platz = Executor(SONG_NUMMER)
@@ -1275,7 +1298,8 @@ class Pult:
     def _einarbeiten(self, sequenz: dict, index: int) -> None:
         """Programmer in Cue `index` einarbeiten: neue Werte ersetzen gleiche, der Rest bleibt (Merge)."""
         cue = sequenz["cues"][index]
-        neu = self.programmer.als_cue(cue["name"])
+        neu = self.programmer.als_cue(cue["name"], features=self.filter_features())
+        self._filter_leer(neu)
         werte = [dict(w) for w in cue.get("werte", [])]
         for wert in neu["werte"]:
             vorhanden = next((w for w in werte if w.get("geraet") == wert["geraet"]), None)
@@ -1497,6 +1521,9 @@ class Pult:
             raise ValueError("Presets gibt es für Dimmer, Position, Farbe, Gobo und Strahl.")
         if not self.auswahl:
             raise ValueError("Zuerst Geräte wählen und ihnen im Programmer Werte geben.")
+        features = self.filter_features()
+        if features is not None and art not in features:
+            raise ValueError(f"Der Filter „{self.filter_info()['name']}“ lässt {PRESET_NAMEN[art]} nicht durch.")
         werte = {}
         for geraet_id in self.ziel_geraete():
             eintrag = {k: v for k, v in self.programmer.werte.get(geraet_id, {}).items() if k in PRESET_ARTEN[art]}
@@ -1633,6 +1660,19 @@ class Pult:
                 if mx.leer(self.matricks):
                     raise ValueError("MAtricks ist leer: erst Blocks, Groups, Wings oder Interleave einstellen.")
                 inhalt = dict(self.matricks)
+            elif art == "world":
+                if not self.auswahl:
+                    raise ValueError("Zuerst Geräte wählen: Die Auswahl wird die World.")
+                inhalt = {"geraete": list(self.auswahl)}
+            elif art == "filter":
+                da = {pr.FEATURE_VON[k] for werte in self.programmer.werte.values() for k in werte if k in pr.FEATURE_VON}
+                da |= {pr.PHASER_FEATURE.get(f, f) for e in self.programmer.effekte
+                       for f in effekt_sorten(e, self.pools.nach_nr("phaser"))}
+                features = [f for f in PRESET_ARTEN if f in da]
+                if not features:
+                    raise ValueError("Im Programmer steht nichts: erst Werte setzen (zum Beispiel Pan), dann Store Filter. "
+                                     "Oder im Filter-Pool die Features anklicken.")
+                inhalt = {"features": features}
             else:
                 raise ValueError(f"Was soll in den {POOL_ARTEN.get(art, art)}-Pool?")
         self.merke_pool(art)
@@ -1655,7 +1695,63 @@ class Pult:
         elif art == "matricks":
             self.merke_programmer()
             self.matricks = {k: v for k, v in eintrag.items() if k in mx.FELDER}
+        elif art == "world":
+            self.world_setzen(None if self.world == eintrag["nr"] else eintrag["nr"])   # nochmal antippen: aus
+        elif art == "filter":
+            self.filter_setzen(None if self.filter == eintrag["nr"] else eintrag["nr"])
         return eintrag
+
+    # --- World und Filter ---------------------------------------------------------------------------------
+
+    def world_geraete(self) -> Optional[set]:
+        """Die Geräte der aktiven World (None: keine World, alle wählbar)."""
+        eintrag = self.pools.lesen("world", self.world) if self.world is not None else None
+        return set(eintrag["geraete"]) if eintrag else None
+
+    def world_setzen(self, nr) -> Optional[dict]:
+        """World an (Pool-Nummer) oder aus (None). Gewählte Geräte außerhalb der World fallen aus der Auswahl."""
+        if nr is None:
+            self.world = None
+            return None
+        eintrag = self.pools.lesen("world", nr)
+        if eintrag is None:
+            raise ValueError(f"World {nr} ist leer.")
+        self.world = eintrag["nr"]
+        welt = set(eintrag["geraete"])
+        self.auswahl = [g for g in self.auswahl if g in welt]
+        return self.world_info()
+
+    def world_info(self) -> Optional[dict]:
+        eintrag = self.pools.lesen("world", self.world) if self.world is not None else None
+        if not eintrag:
+            return None
+        bekannt = {g["id"] for g in self.show.patch.geraete}
+        return {"nr": eintrag["nr"], "name": eintrag["name"], "anzahl": len(set(eintrag["geraete"]) & bekannt)}
+
+    def filter_features(self) -> Optional[set]:
+        """Die Features des aktiven Filters (None: kein Filter, Store nimmt alles)."""
+        eintrag = self.pools.lesen("filter", self.filter) if self.filter is not None else None
+        return set(eintrag["features"]) if eintrag else None
+
+    def filter_setzen(self, nr) -> Optional[dict]:
+        if nr is None:
+            self.filter = None
+            return None
+        eintrag = self.pools.lesen("filter", nr)
+        if eintrag is None:
+            raise ValueError(f"Filter {nr} ist leer.")
+        self.filter = eintrag["nr"]
+        return self.filter_info()
+
+    def filter_info(self) -> Optional[dict]:
+        eintrag = self.pools.lesen("filter", self.filter) if self.filter is not None else None
+        if not eintrag:
+            return None
+        return {"nr": eintrag["nr"], "name": eintrag["name"], "features": [f for f in PRESET_ARTEN if f in eintrag["features"]]}
+
+    def _filter_leer(self, cue: dict) -> None:
+        if self.filter_features() is not None and not cue["werte"] and not cue.get("effekte"):
+            raise ValueError(f"Der Filter „{self.filter_info()['name']}“ lässt nichts aus dem Programmer durch.")
 
     def pool_loeschen(self, art: str, nr) -> None:
         self.merke_pool(art)
@@ -1901,7 +1997,8 @@ class Pult:
     def waehlen(self, geraete: list, art: str = "setzen") -> None:
         """art: setzen (nur diese), dazu, umschalten (an/aus) oder weg."""
         bekannt = [g["id"] for g in self.show.patch.geraete]
-        geraete = [g for g in geraete if g in bekannt]
+        welt = self.world_geraete()
+        geraete = [g for g in geraete if g in bekannt and (welt is None or g in welt)]
         self._einzeln_beenden()
         if art == "setzen":
             self.auswahl = list(dict.fromkeys(geraete))
@@ -1962,7 +2059,8 @@ class Pult:
         if self.programmer.ist_leer():
             raise ValueError("Der Programmer ist leer: erst Geräte wählen und Werte setzen.")
         sequenz = self.sequenzen.lesen(sequenz_name) or {"name": sequenz_name, "cues": []}
-        cue = self.programmer.als_cue(name, zeit_s, folgen_s)
+        cue = self.programmer.als_cue(name, zeit_s, folgen_s, self.filter_features())
+        self._filter_leer(cue)
         einfuegen_bei = None
         if nr is not None:
             if not ist_nr(nr):
@@ -2386,7 +2484,7 @@ class Pult:
                         for i, p in enumerate(self.presets)],
             "effekt_tempo": round(self.effekte.faktor, 2) if self.effekte else 1.0,
             "speed": self.speed_info(), "matricks": dict(self.matricks), "matricks_kurz": mx.kurz(self.matricks),
-            "ziel": self.ziel_geraete(), "align": self.align,
+            "ziel": self.ziel_geraete(), "align": self.align, "world": self.world_info(), "filter": self.filter_info(),
             "tasten": {"look": self.look if self.tasten.index >= 0 else None, "farbe_1": self.farbe_1,
                        "farbe_2": self.farbe_2, "halten": {a: s is not None for a, s in self.halten.items()},
                        "tempo_quelle": self.tempo_quelle,

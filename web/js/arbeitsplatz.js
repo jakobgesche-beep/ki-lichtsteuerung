@@ -110,11 +110,13 @@ export function arbeitsplatzSeite(wurzel) {
       if (name === null) return;
       return ctx.viewSpeichern(nr, name.trim() || undefined);
     }
-    if (art === "phaser" || art === "matricks") {
-      const name = eintrag?.name ?? prompt(`Name für ${art === "phaser" ? "Phaser" : "MAtricks"} ${nr}:`, "");
+    const POOL_TEXT = { phaser: "Phaser", matricks: "MAtricks", world: "World", filter: "Filter" };
+    if (POOL_TEXT[art]) {
+      // World: die Auswahl wird die World. Filter: die Features, die im Programmer stehen.
+      const name = eintrag?.name ?? prompt(`Name für ${POOL_TEXT[art]} ${nr}:`, "");
       if (name === null) return;
       await ctx.aktion("pool", { art, aktion: "speichern", nr, name: name.trim() || undefined });
-      return meldung(`${art === "phaser" ? "Phaser" : "MAtricks"} ${nr} gespeichert.`, "ok");
+      return meldung(`${POOL_TEXT[art]} ${nr} gespeichert.`, "ok");
     }
     meldung("In diesen Pool kann man noch nicht speichern.");
   };

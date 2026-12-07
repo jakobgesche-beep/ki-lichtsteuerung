@@ -44,6 +44,10 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Speichern Verzögerung 0 bis 2   Store Delay 0 Thru 2
     SelFix Fader 3           SelFix Exec 3           Geräte der Sequenz (oder Gruppe) auf Fader 3 wählen
     Rate Fader 3 auf 2       Rate Exec 3 At 2        alle Cue-Zeiten auf Fader 3 doppelt so schnell (At 1: normal)
+    World 2 / World Off                              nur die Geräte der World sind wählbar
+    Filter 3 / Filter Off                            Store und Update nehmen nur die Features des Filters
+    Phaser 4 / MAtricks 2                            aus dem Pool abrufen (Phaser auf die Auswahl)
+    Speichern World 2 Name   Store World 2 Name      Auswahl als World (Filter, Phaser, MAtricks genauso)
 """
 from __future__ import annotations
 
@@ -54,6 +58,7 @@ from typing import Optional
 from . import presets as pr
 from .cues import index_von_nr, ist_nr, nr_text, nr_wert
 from .farben import FARBNAMEN
+from .pools import POOL_ARTEN
 
 WOERTER = {
     "fixture": "geraet", "geraet": "geraet", "geräte": "geraet", "geraete": "geraet", "gerät": "geraet",
@@ -81,8 +86,11 @@ WOERTER = {
     "all": "alle", "alle": "alle", "preset": "preset", "voreinstellung": "preset",
     "dimmer": "attr_helligkeit", "helligkeit": "attr_helligkeit", "pan": "attr_pan", "tilt": "attr_tilt",
     "zoom": "attr_zoom", "focus": "attr_fokus", "fokus": "attr_fokus", "iris": "attr_iris", "frost": "attr_frost",
-    "selfix": "selfix", "rate": "rate",
+    "selfix": "selfix", "rate": "rate", "world": "world", "welt": "world", "filter": "filter",
+    "phaser": "phaser", "matricks": "matricks",
 }
+POOL_WOERTER = ("world", "filter", "phaser", "matricks")
+FEATURE_TEXT = {"dimmer": "Dimmer", "position": "Position", "gobo": "Gobo", "farbe": "Color", "strahl": "Beam"}
 # Werte der Attribute in der Befehlszeile: (kleinster, größter, Einheit). Prozent werden zu 0–1.
 ATTRIBUTE = {"helligkeit": (0, 100, "%"), "pan": (-270, 270, "°"), "tilt": (-135, 135, "°"),
              "zoom": (0, 100, "%"), "fokus": (0, 100, "%"), "iris": (0, 100, "%"), "frost": (0, 100, "%")}
@@ -215,6 +223,10 @@ class Befehlszeile:
                                         + (f" Es gibt: {', '.join(nrs[:12])}{' …' if len(nrs) > 12 else ''}." if nrs else ""))
                 pult.goto(nummer, stelle, time.monotonic())
                 antworten.append(f"Fader {nummer}: Cue {nr_text(cue)} ({executor.sequenz['cues'][stelle].get('name', '')})")
+                continue
+            if wort in POOL_WOERTER:
+                i, antwort = self._pool_abrufen(wort, teile, i + 1)
+                antworten.append(antwort)
                 continue
             if wort == "selfix":
                 nummer, i = self._optionaler_fader(teile, i + 1)
@@ -589,11 +601,56 @@ class Befehlszeile:
                                      "tempo": "musik", "beats": 4, "verteilung": 0.5})
         return f"Effekt {EFFEKT_ARTEN[art]}"
 
+    def _pool_abrufen(self, art: str, teile: list, i: int) -> tuple:
+        """World 2, World Off, Filter 3, Filter Off, Phaser 4, MAtricks 2."""
+        pult, name = self.show.pult, POOL_ARTEN[art]
+        an_aus = art in ("world", "filter")
+        if i >= len(teile):
+            raise BefehlsFehler(f"So geht es: {name} 2" + (f" (oder {name} Off)" if an_aus else ""))
+        if an_aus and (self._wort(teile[i]) == "aus" or teile[i] == "0"):
+            (pult.world_setzen if art == "world" else pult.filter_setzen)(None)
+            return i + 1, "World aus: alle Geräte wählbar" if art == "world" else "Filter aus: Store nimmt alles"
+        if not teile[i].isdigit():
+            raise BefehlsFehler(f"So geht es: {name} 2" + (f" (oder {name} Off)" if an_aus else ""))
+        nr = int(teile[i])
+        try:
+            if art == "world":
+                info = pult.world_setzen(nr)
+                return i + 1, f"World {nr} „{info['name']}“: {info['anzahl']} Geräte wählbar"
+            if art == "filter":
+                info = pult.filter_setzen(nr)
+                return i + 1, (f"Filter {nr} „{info['name']}“: Store nimmt nur "
+                               + ", ".join(FEATURE_TEXT[f] for f in info["features"]))
+            eintrag = pult.pool_abrufen(art, nr)
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+        return i + 1, f"{name} {nr} „{eintrag['name']}“"
+
+    def _pool_speichern(self, art: str, teile: list, i: int) -> tuple:
+        """Store World 2 Name (Auswahl), Store Filter 3 (Features im Programmer), Store Phaser 4, Store MAtricks 2."""
+        name = POOL_ARTEN[art]
+        if i >= len(teile) or not teile[i].isdigit():
+            raise BefehlsFehler(f"So geht es: Store {name} 2 (danach optional ein Name)")
+        nr = int(teile[i])
+        titel = " ".join(teile[i + 1:]).strip().strip('"„“') or None      # der Rest ist der Name
+        try:
+            eintrag = self.show.pult.pool_speichern(art, nr, titel)
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+        text = f"{name} {nr} „{eintrag['name']}“ gespeichert"
+        if art == "world":
+            text += f" ({len(eintrag['geraete'])} Geräte)"
+        elif art == "filter":
+            text += ": " + ", ".join(FEATURE_TEXT[f] for f in eintrag["features"])
+        return len(teile), text
+
     def _speichern(self, teile: list, i: int) -> tuple:
         """Store [Fader n | Sequenz Name] [Cue 2.5] [Zeit 3] [Verzögerung 1] [Zusammenführen|Überschreiben|Einfügen].
         Gibt es den Cue schon und steht keine Art dabei, wird er überschrieben."""
         pult = self.show.pult
         ziel = self._wort(teile[i]) if i < len(teile) else None
+        if ziel in POOL_WOERTER:
+            return self._pool_speichern(ziel, teile, i + 1)
         if ziel == "preset":
             art, nr, i = self._kennung(teile, i + 1)
             name = " ".join(teile[i:]).strip().strip('"„“')    # der Rest ist der Name (wie bei Label)

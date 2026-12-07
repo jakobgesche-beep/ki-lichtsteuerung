@@ -97,3 +97,29 @@ def einsetzen(wert: dict, quelle: Optional[Quelle], geraet_id: str) -> dict:
             neu.pop(schluessel, None)
         neu.update({k: v for k, v in aus_preset.items() if FEATURE_VON.get(k) == art})
     return neu
+
+
+# Phaser kennen ihre Features unter anderen Namen (phaser.FEATURES): so heißen sie bei Presets und Filtern
+PHASER_FEATURE = {"bewegung": "position", "helligkeit": "dimmer", "farbe": "farbe", "gobo": "gobo", "strahl": "strahl"}
+OHNE_FEATURE = ("geraet", "gruppe", "zeit_s", "verzoegerung_s", "presets")
+
+
+def pruefe_features(features) -> list:
+    """Ein Filter: Liste von Features (dimmer, position, gobo, farbe, strahl), mindestens eins."""
+    if not isinstance(features, list) or not features:
+        return ["Ein Filter braucht mindestens ein Feature (Dimmer, Position, Gobo, Color, Beam)."]
+    falsch = [f for f in features if f not in PRESET_ARTEN]
+    return [f"Feature {f!r} gibt es nicht." for f in falsch]
+
+
+def nur_features(wert: dict, features) -> dict:
+    """Filter: nur die Werte dieser Features (Gerät, Gruppe und eigene Zeiten bleiben dabei).
+    Leeres dict, wenn nichts übrig bleibt."""
+    neu = {k: v for k, v in wert.items() if FEATURE_VON.get(k, "") in features or k in OHNE_FEATURE}
+    if isinstance(neu.get("presets"), dict):
+        verweise = {art: nr for art, nr in neu["presets"].items() if art in features}
+        if verweise:
+            neu["presets"] = verweise
+        else:
+            neu.pop("presets")
+    return neu if any(k not in OHNE_FEATURE for k in neu) else {}

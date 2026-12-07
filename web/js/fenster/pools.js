@@ -374,12 +374,30 @@ export const phaserPool = {
   },
 };
 
-// --- MAtricks- und View-Pool --------------------------------------------------------------------------------
+// --- MAtricks-, View-, World- und Filter-Pool ------------------------------------------------------------------
 
-const POOL_NAMEN = { matricks: "MAtricks Pool", view: "View Pool" };
+const POOL_NAMEN = { matricks: "MAtricks Pool", view: "View Pool", world: "World Pool", filter: "Filter Pool" };
+const FILTER_FEATURES = [["dimmer", "Dimmer"], ["position", "Position"], ["gobo", "Gobo"], ["farbe", "Color"], ["strahl", "Beam"]];
+
+// Unter den Kacheln: Was die aktive World / der aktive Filter gerade macht (Filter: Features zum Anklicken)
+function poolFuss(art, ctx) {
+  if (art === "world") {
+    const w = ctx.pult?.world;
+    return `<div class="pool-fuss">${w ? `World <b>${t(w.name)}</b>: ${w.anzahl} Geräte wählbar · nochmal antippen = aus`
+      : "Keine World: alle Geräte wählbar. Store World: die Auswahl wird eine World."}</div>`;
+  }
+  if (art === "filter") {
+    const f = ctx.pult?.filter;
+    if (!f) return `<div class="pool-fuss">Kein Filter: Store nimmt alles. Filter antippen = nur diese Features.</div>`;
+    return `<div class="pool-fuss">Filter <b>${t(f.name)}</b>: ${FILTER_FEATURES.map(([k, n]) =>
+      `<button class="klein ${f.features.includes(k) ? "an" : ""}" data-filter-feature="${k}">${n}</button>`).join("")}</div>`;
+  }
+  return "";
+}
 
 export const allgemeinerPool = {
-  kategorie: "Pools", titel: (e) => POOL_NAMEN[e.art ?? "matricks"], hilfe: "MAtricks oder Views speichern und abrufen",
+  kategorie: "Pools", titel: (e) => POOL_NAMEN[e.art ?? "matricks"],
+  hilfe: "MAtricks, Views, Worlds (wählbare Geräte) oder Filter (was Store nimmt) speichern und abrufen",
   standard: { w: 6, h: 2 }, standardEinst: { art: "matricks" },
   einstellungen: [{ name: "art", titel: "Pool", standard: "matricks", werte: () => POOL_NAMEN }, kachelEinstellung],
   baue(koerper, ctx, einst) {
@@ -387,12 +405,26 @@ export const allgemeinerPool = {
     const malen = zeichner(koerper);
     function zeigen() {
       if (!ctx.pools) return;
-      malen(`<div class="${kachelKlasse(einst)}">${plaetze(ctx.pools.pools[art], 6).map(([nr, e]) => kachel({
-        nr, text: e?.name ?? "", daten: { nr }, klasse: `${e ? "" : "leer"} ${art === "view" && ctx.viewNr === nr ? "aktiv" : ""}
+      const aktiv = (nr) => (art === "view" && ctx.viewNr === nr) || (art === "world" && ctx.pult?.world?.nr === nr)
+        || (art === "filter" && ctx.pult?.filter?.nr === nr);
+      malen(`<div class="${kachelKlasse(einst)}">${plaetze(ctx.pools.pools[art] ?? [], 6).map(([nr, e]) => kachel({
+        nr, text: e?.name ?? "", daten: { nr }, unten: !e ? "" : art === "world" ? `${e.geraete?.length ?? 0} Geräte`
+          : art === "filter" ? t(FILTER_FEATURES.filter(([k]) => e.features?.includes(k)).map(([, n]) => n).join(" · ")) : "",
+        klasse: `${e ? "" : "leer"} ${aktiv(nr) ? "aktiv" : ""}
           ${ctx.modusQuelle?.art === art && ctx.modusQuelle.nr === nr ? "quelle" : ""}`,
-      })).join("")}</div>`);
+      })).join("")}</div>${poolFuss(art, ctx)}`);
     }
     koerper.addEventListener("click", async (e) => {
+      const feature = e.target.closest("[data-filter-feature]");
+      if (feature) {
+        const f = ctx.pult?.filter;
+        if (!f) return;
+        const k = feature.dataset.filterFeature;
+        const neu = f.features.includes(k) ? f.features.filter((x) => x !== k) : [...f.features, k];
+        if (!neu.length) return meldung("Ein Filter braucht mindestens ein Feature.");
+        ctx.aktion("pool", { art: "filter", aktion: "speichern", nr: f.nr, name: f.name, inhalt: { features: neu } }).catch(() => {});
+        return;
+      }
       const k = e.target.closest("[data-nr]");
       if (!k) return;
       const nr = Number(k.dataset.nr);
