@@ -72,6 +72,20 @@ body.mit-pult .quellen { display: none; }
   color: var(--d-leise); line-height: 1.3; }
 .pool-fuss b { color: var(--d-text); margin-right: 3px; }
 .pool-fuss button { padding: 1px 6px; font-size: 11px; }
+.pool-fuss.aufnahme { color: #ff8080; }
+.pool-fuss.eine-zeile { flex-wrap: nowrap; white-space: nowrap; }
+.pool-fuss-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Macro Editor */
+.makro-kopf { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 4px; }
+.makro-kopf input[data-makro-name] { flex: 1; min-width: 80px; }
+.fx table.makro-zeilen { width: 100%; border-collapse: collapse; font-size: 12px; }
+.makro-zeilen th { text-align: left; font-size: 10px; color: var(--d-leise); font-weight: 600; padding: 2px 3px; }
+.makro-zeilen td { padding: 1px 3px; vertical-align: middle; }
+.makro-zeilen td:first-child { width: 18px; color: var(--d-leise); }
+.fx .makro-zeilen input[data-feld="befehl"] { width: 100%; font-family: var(--d-mono, monospace); }
+.makro-warten { white-space: nowrap; font-size: 11px; color: var(--d-leise); }
+.fx .makro-warten input[type=number] { width: 48px; }
+.makro-zeilen tr.dran td { background: color-mix(in srgb, var(--gruen) 18%, transparent); }
 .fx .kachel { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   padding: 13px 4px 5px; min-height: 52px; background: var(--d-kachel); border: 1px solid var(--d-linie); border-radius: 3px;
   color: var(--d-text); font-size: 12px; line-height: 1.15; overflow: hidden; }

@@ -5,6 +5,7 @@ import { executorFenster, speedFenster, matricksFenster, taktFenster, verlaufFen
 import { phaserEditor } from "./phaser_editor.js";
 import { dreiDFenster, layoutFenster } from "./buehne.js";
 import { chatFenster, ablaufFenster, x32Fenster } from "./mehr.js";
+import { makroEditor } from "./makro.js";
 
 export const KATEGORIEN = ["Pools", "Sheets", "Bedienen", "Bühne", "Mehr"];
 
@@ -15,6 +16,7 @@ export const ARTEN = {
   sequenzen: sequenzPool,
   phaser: phaserPool,
   pool: allgemeinerPool,
+  makro_editor: makroEditor,
   sequence_sheet: sequenceSheet,
   fixture_sheet: fixtureSheet,
   executor: executorFenster,

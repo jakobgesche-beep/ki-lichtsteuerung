@@ -25,7 +25,7 @@ from collections import deque
 from pathlib import Path
 from typing import Optional
 
-from . import ansicht as ansicht_mod, daten, matricks as mx, presets as pr, showtasten
+from . import ansicht as ansicht_mod, daten, makros, matricks as mx, presets as pr, showtasten
 from .cues import Sequenzen, index_von_nr, ist_nr, naechste_nr, nr_dazwischen, nr_text, nr_wert, nummern_ordnen
 from .herkunft import Herkunft
 from .phaser import (BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, Effekte, ebene_von, effekt_sorte,  # noqa: F401 (für andere Module)
@@ -291,6 +291,8 @@ def _ziel_loser_pruefer(art: str):
                 return ["Eine World braucht Geräte: erst wählen, dann Store World."]
         if art == "filter":
             return pr.pruefe_features(eintrag.get("features"))
+        if art == "macro":
+            return makros.pruefe(eintrag)
         return []
     return pruefen
 
@@ -529,6 +531,9 @@ class Pult:
         self.align: Optional[str] = None   # Align am Encoder: <, >, ><, <> (None = aus)
         self.world: Optional[int] = None   # aktive World: nur ihre Geräte sind wählbar (None = alle)
         self.filter: Optional[int] = None  # aktiver Filter: Store/Update nehmen nur seine Features (None = alles)
+        self.makro: Optional[makros.Lauf] = None   # Macro, das gerade läuft
+        self.aufnahme: Optional[dict] = None       # Record Macro: {"nr", "name", "zeilen"}
+        self._makro_zeile = None                   # eigene Befehlszeile für Macros (zeichnet nichts auf)
         self.auswahl = []              # gewählte Geräte, wie die gelbe Auswahl bei grandMA
         self.executoren = [Executor(n, STANDARD_MISCHUNG) for n in range(1, ANZAHL_EXECUTOREN + 1)]
         self.song_platz = Executor(SONG_NUMMER)
@@ -1664,6 +1669,9 @@ class Pult:
                 if not self.auswahl:
                     raise ValueError("Zuerst Geräte wählen: Die Auswahl wird die World.")
                 inhalt = {"geraete": list(self.auswahl)}
+            elif art == "macro":
+                raise ValueError("Macros nimmt man auf: Record Macro 3, dann die Befehle, dann Record Off. "
+                                 "Oder Zeilen im Fenster „Macro Editor“ eintragen.")
             elif art == "filter":
                 da = {pr.FEATURE_VON[k] for werte in self.programmer.werte.values() for k in werte if k in pr.FEATURE_VON}
                 da |= {pr.PHASER_FEATURE.get(f, f) for e in self.programmer.effekte
@@ -1699,7 +1707,81 @@ class Pult:
             self.world_setzen(None if self.world == eintrag["nr"] else eintrag["nr"])   # nochmal antippen: aus
         elif art == "filter":
             self.filter_setzen(None if self.filter == eintrag["nr"] else eintrag["nr"])
+        elif art == "macro":
+            self.makro_starten(eintrag["nr"], time.monotonic())
         return eintrag
+
+    # --- Macros ---------------------------------------------------------------------------------------------
+
+    def makro_starten(self, nr, jetzt: float) -> dict:
+        """Macro abspielen. Wartet genau dieses Macro auf Go: weiter. Sonst fängt es (wieder) vorn an."""
+        eintrag = self.pools.lesen("macro", nr)
+        if eintrag is None:
+            raise ValueError(f"Macro {nr} ist leer.")
+        if self.makro is not None and self.makro.nr == eintrag["nr"] and self.makro.wartet_go:
+            self.makro.go(jetzt)
+        else:
+            self.makro = makros.Lauf(eintrag["nr"], eintrag["name"], eintrag["zeilen"], jetzt)
+        return self.makro.info()
+
+    def makro_stoppen(self) -> Optional[int]:
+        nr = self.makro.nr if self.makro is not None else None
+        self.makro = None
+        return nr
+
+    def _makro_befehlszeile(self):
+        if self._makro_zeile is None:
+            from .befehle import Befehlszeile          # befehle braucht das Pult: erst hier laden
+            self._makro_zeile = Befehlszeile(self.show)
+            self._makro_zeile.im_makro = True
+        return self._makro_zeile
+
+    def _makro_weiter(self, jetzt: float) -> None:
+        """Was im laufenden Macro jetzt dran ist, ausführen. Ein Fehler hält das Macro an (mit Hinweis)."""
+        lauf = self.makro
+        if lauf is None:
+            return
+        for zeile, befehl in lauf.faellige(jetzt):
+            try:
+                self._makro_befehlszeile().ausfuehren(befehl)
+            except Exception as fehler:          # ein kaputtes Macro darf nie die Show anhalten
+                self.hinweis(f"Macro {lauf.nr} Zeile {zeile} („{befehl}“): {fehler}", jetzt)
+                if self.makro is lauf:
+                    self.makro = None
+                return
+            if self.makro is not lauf:           # die Zeile hat das Macro gestoppt
+                return
+        if lauf.fertig and self.makro is lauf:
+            self.makro = None
+
+    def aufnahme_starten(self, nr, name: Optional[str] = None) -> dict:
+        """Record Macro 3: Ab jetzt kommt jede Befehlszeile (die klappt) in dieses Macro."""
+        if not isinstance(nr, int) or isinstance(nr, bool) or not 1 <= nr <= 999:
+            raise ValueError("Macro-Nummern gehen von 1 bis 999.")
+        alt = self.pools.lesen("macro", nr)
+        name = " ".join(str(name or "").split())[:32] or (alt["name"] if alt else f"Macro {nr}")
+        self.aufnahme = {"nr": nr, "name": name, "zeilen": []}
+        return self.aufnahme_info()
+
+    def aufnahme_merken(self, befehl: str) -> None:
+        if self.aufnahme is not None and len(self.aufnahme["zeilen"]) < makros.MAX_ZEILEN:
+            self.aufnahme["zeilen"].append(makros.zeile(befehl))
+
+    def aufnahme_beenden(self) -> dict:
+        """Record Off: das Aufgenommene als Macro speichern (ein Oops-Schritt)."""
+        aufnahme, self.aufnahme = self.aufnahme, None
+        if aufnahme is None:
+            raise ValueError("Es läuft keine Aufnahme. Starten: Record Macro 3.")
+        if not aufnahme["zeilen"]:
+            raise ValueError(f"Nichts aufgenommen: Macro {aufnahme['nr']} bleibt, wie es war.")
+        return self.pool_speichern("macro", aufnahme["nr"], aufnahme["name"], {"zeilen": aufnahme["zeilen"]})
+
+    def aufnahme_verwerfen(self) -> None:
+        self.aufnahme = None
+
+    def aufnahme_info(self) -> Optional[dict]:
+        a = self.aufnahme
+        return {"nr": a["nr"], "name": a["name"], "zeilen": len(a["zeilen"])} if a else None
 
     # --- World und Filter ---------------------------------------------------------------------------------
 
@@ -2100,6 +2182,7 @@ class Pult:
         self.letzte_zeit = jetzt
         self.musik_bpm = musik_bpm
         self.effekte.takt(dauer, musik_bpm, beat, eins, takt_stelle)
+        self._makro_weiter(jetzt)
         self._vorgemerkte(jetzt)
         self.meldungen = []
         for executor in self.executoren + [self.automatik_platz]:
@@ -2485,6 +2568,7 @@ class Pult:
             "effekt_tempo": round(self.effekte.faktor, 2) if self.effekte else 1.0,
             "speed": self.speed_info(), "matricks": dict(self.matricks), "matricks_kurz": mx.kurz(self.matricks),
             "ziel": self.ziel_geraete(), "align": self.align, "world": self.world_info(), "filter": self.filter_info(),
+            "makro": self.makro.info() if self.makro is not None else None, "aufnahme": self.aufnahme_info(),
             "tasten": {"look": self.look if self.tasten.index >= 0 else None, "farbe_1": self.farbe_1,
                        "farbe_2": self.farbe_2, "halten": {a: s is not None for a, s in self.halten.items()},
                        "tempo_quelle": self.tempo_quelle,

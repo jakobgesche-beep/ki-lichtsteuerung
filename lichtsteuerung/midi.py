@@ -65,6 +65,7 @@ FARB_NAMEN = {"rot": "Rot", "orange": "Orange", "gelb": "Gelb", "gruen": "Grün"
               "lila": "Lila", "pink": "Pink", "weiss": "Weiß", "warmweiss": "Warmweiß"}
 TASTATUR_TASTEN = 25
 CUE_TASTEN = 20                              # Cue-Tasten 1 bis 20 (das LPK25 hat 25 Tasten)
+MAKRO_TASTEN = 20                            # Macro 1 bis 20 auf Tasten
 FEST = re.compile(r"(go|zurueck|flash|aus|toggle|waehlen|fader):#(\d{1,2})")   # fester Fader, egal welche Seite
 FEST_NAMEN = {"go": "Go+", "zurueck": "Go−", "flash": "Flash", "aus": "Aus", "toggle": "An/Aus", "waehlen": "Wählen"}
 
@@ -104,6 +105,8 @@ def aufgaben(positionen=()) -> list:
     dazu("pult:update", "Update: laufenden Cue des gewählten Faders ändern", "Programmieren")
     dazu("pult:clear", "Clear: Programmer leeren", "Programmieren")
     dazu("pult:oops", "Oops: rückgängig", "Programmieren")
+    for k in range(1, MAKRO_TASTEN + 1):
+        dazu(f"makro:{k}", f"Macro {k} abspielen (nochmal: weiter nach Go)", "Macros")
     for name in positionen:
         dazu(f"spot:{name}", f"Spot auf {name}", "Moving Heads", ("umschalten", "halten", "druecken"))
     dazu("spot:aus", "Spot aus", "Moving Heads")
@@ -701,6 +704,8 @@ class Midi:
                 self._cue_taste(int(ziel), jetzt)
             elif art == "pult":
                 self._pult_taste(ziel)
+            elif art == "makro":
+                pult.makro_starten(int(ziel), jetzt)
             elif art == "look":
                 pult.look_aus(jetzt) if ziel == "aus" else pult.look_druecken(ziel, jetzt)
             elif art == "blackout":

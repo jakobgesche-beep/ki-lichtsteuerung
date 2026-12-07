@@ -48,6 +48,8 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Filter 3 / Filter Off                            Store und Update nehmen nur die Features des Filters
     Phaser 4 / MAtricks 2                            aus dem Pool abrufen (Phaser auf die Auswahl)
     Speichern World 2 Name   Store World 2 Name      Auswahl als World (Filter, Phaser, MAtricks genauso)
+    Macro 3 / Macro Off                              Macro abspielen (wartet es auf Go: weiter) / anhalten
+    Aufnehmen Macro 3 Name   Record Macro 3 Name     jeder Befehl danach kommt ins Macro – Record Off speichert
 """
 from __future__ import annotations
 
@@ -55,7 +57,7 @@ import re
 import time
 from typing import Optional
 
-from . import presets as pr
+from . import makros, presets as pr
 from .cues import index_von_nr, ist_nr, nr_text, nr_wert
 from .farben import FARBNAMEN
 from .pools import POOL_ARTEN
@@ -87,7 +89,8 @@ WOERTER = {
     "dimmer": "attr_helligkeit", "helligkeit": "attr_helligkeit", "pan": "attr_pan", "tilt": "attr_tilt",
     "zoom": "attr_zoom", "focus": "attr_fokus", "fokus": "attr_fokus", "iris": "attr_iris", "frost": "attr_frost",
     "selfix": "selfix", "rate": "rate", "world": "world", "welt": "world", "filter": "filter",
-    "phaser": "phaser", "matricks": "matricks",
+    "phaser": "phaser", "matricks": "matricks", "macro": "makro", "makro": "makro", "record": "aufnehmen",
+    "aufnehmen": "aufnehmen",
 }
 POOL_WOERTER = ("world", "filter", "phaser", "matricks")
 FEATURE_TEXT = {"dimmer": "Dimmer", "position": "Position", "gobo": "Gobo", "farbe": "Color", "strahl": "Beam"}
@@ -117,6 +120,7 @@ class Befehlszeile:
         self.show = show
         self.sequenz: Optional[str] = None      # setzt die Oberfläche: dahin speichert "Speichern"
         self._weiter_bei = 0                    # wo es nach einem Wert mit „bis“ weitergeht
+        self.im_makro = False                   # Befehlszeile eines laufenden Macros: nimmt nichts auf
 
     def ausfuehren(self, text: str) -> str:
         """Führt einen Befehl aus und gibt eine kurze Antwort zurück."""
@@ -124,7 +128,11 @@ class Befehlszeile:
         if not teile:
             raise BefehlsFehler("Kein Befehl.")
         with self.show.sperre:
-            return self._ausfuehren(teile)
+            antwort = self._ausfuehren(teile)
+            pult = self.show.pult
+            if pult.aufnahme is not None and not self.im_makro and not makros.MAKRO_IM_MAKRO.match(text):
+                pult.aufnahme_merken(text)             # Record Macro läuft: was geklappt hat, kommt hinein
+            return antwort
 
     def _wort(self, wort: str) -> str:
         return WOERTER.get(wort.lower(), wort)
@@ -223,6 +231,10 @@ class Befehlszeile:
                                         + (f" Es gibt: {', '.join(nrs[:12])}{' …' if len(nrs) > 12 else ''}." if nrs else ""))
                 pult.goto(nummer, stelle, time.monotonic())
                 antworten.append(f"Fader {nummer}: Cue {nr_text(cue)} ({executor.sequenz['cues'][stelle].get('name', '')})")
+                continue
+            if wort in ("makro", "aufnehmen"):
+                i, antwort = (self._makro if wort == "makro" else self._aufnehmen)(teile, i + 1)
+                antworten.append(antwort)
                 continue
             if wort in POOL_WOERTER:
                 i, antwort = self._pool_abrufen(wort, teile, i + 1)
@@ -601,6 +613,46 @@ class Befehlszeile:
                                      "tempo": "musik", "beats": 4, "verteilung": 0.5})
         return f"Effekt {EFFEKT_ARTEN[art]}"
 
+    def _makro(self, teile: list, i: int) -> tuple:
+        """Macro 3 (abspielen, wartet es auf Go: weiter) oder Macro Off."""
+        pult = self.show.pult
+        if self.im_makro:
+            raise BefehlsFehler("Ein Macro kann kein Macro starten.")
+        if i < len(teile) and self._wort(teile[i]) == "aus":
+            nr = pult.makro_stoppen()
+            return i + 1, f"Macro {nr} gestoppt" if nr is not None else "Es läuft kein Macro."
+        if i >= len(teile) or not teile[i].isdigit():
+            raise BefehlsFehler("So geht es: Macro 3 (abspielen) oder Macro Off")
+        nr = int(teile[i])
+        weiter = pult.makro is not None and pult.makro.nr == nr and pult.makro.wartet_go
+        try:
+            info = pult.makro_starten(nr, time.monotonic())
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+        return i + 1, f"Macro {nr}: weiter" if weiter else f"Macro {nr} „{info['name']}“ läuft"
+
+    def _aufnehmen(self, teile: list, i: int) -> tuple:
+        """Record Macro 3 Name (Aufnahme an) und Record Off / Record Macro (speichern)."""
+        pult = self.show.pult
+        if self.im_makro:
+            raise BefehlsFehler("Ein Macro kann nichts aufnehmen.")
+        if i < len(teile) and self._wort(teile[i]) == "makro":
+            i += 1
+        if i < len(teile) and teile[i].isdigit():
+            name = " ".join(teile[i + 1:]).strip().strip('"„“')
+            try:
+                info = pult.aufnahme_starten(int(teile[i]), name or None)
+            except ValueError as fehler:
+                raise BefehlsFehler(str(fehler)) from None
+            return len(teile), f"Aufnahme Macro {info['nr']} „{info['name']}“: jeder Befehl kommt hinein, Record Off speichert"
+        if i < len(teile) and self._wort(teile[i]) == "aus":
+            i += 1
+        try:
+            eintrag = pult.aufnahme_beenden()
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+        return i, f"Macro {eintrag['nr']} „{eintrag['name']}“ gespeichert ({len(eintrag['zeilen'])} Zeilen)"
+
     def _pool_abrufen(self, art: str, teile: list, i: int) -> tuple:
         """World 2, World Off, Filter 3, Filter Off, Phaser 4, MAtricks 2."""
         pult, name = self.show.pult, POOL_ARTEN[art]
@@ -649,8 +701,8 @@ class Befehlszeile:
         Gibt es den Cue schon und steht keine Art dabei, wird er überschrieben."""
         pult = self.show.pult
         ziel = self._wort(teile[i]) if i < len(teile) else None
-        if ziel in POOL_WOERTER:
-            return self._pool_speichern(ziel, teile, i + 1)
+        if ziel in POOL_WOERTER or ziel == "makro":
+            return self._pool_speichern("macro" if ziel == "makro" else ziel, teile, i + 1)
         if ziel == "preset":
             art, nr, i = self._kennung(teile, i + 1)
             name = " ".join(teile[i:]).strip().strip('"„“')    # der Rest ist der Name (wie bei Label)

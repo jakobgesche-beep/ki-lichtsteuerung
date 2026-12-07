@@ -317,6 +317,24 @@ def pool(show, d, sitzung):
     raise ValueError(f"Unbekannte Pool-Aktion {aktion!r}.")
 
 
+def makro(show, d, sitzung):
+    """Macros: {"nr"} abspielen (wartet es auf Go: weiter), {"stopp": true}, {"aufnahme": nr, "name"} (Record),
+    {"aufnahme_ende": true} (speichern), {"aufnahme_verwerfen": true}."""
+    with show.sperre:
+        pult = show.pult
+        if d.get("stopp"):
+            pult.makro_stoppen()
+            return {}
+        if d.get("aufnahme_ende"):
+            return {"eintrag": pult.aufnahme_beenden()}
+        if d.get("aufnahme_verwerfen"):
+            pult.aufnahme_verwerfen()
+            return {}
+        if d.get("aufnahme") is not None:
+            return {"aufnahme": pult.aufnahme_starten(int(_zahl(d, "aufnahme", 1, 999)), d.get("name"))}
+        return {"makro": pult.makro_starten(int(_zahl(d, "nr", 1, 999)), time.monotonic())}
+
+
 def speed(show, d, sitzung):
     """Speed-Master: {"nr", "bpm"|"quelle"|"faktor"|"stopp"|"name"} oder {"nr", "tap": true} oder halb/doppelt."""
     nr = int(_zahl(d, "nr", 1, 5))
@@ -644,7 +662,7 @@ AKTIONEN: dict = {
     "haupt_pause": haupt_pause, "haupt_waehlen": haupt_waehlen, "override": override,
     # Programmieren
     "auswahl": auswahl, "werte": werte, "encoder": encoder, "xy": xy, "punkt": punkt, "effekt": effekt,
-    "effekt_weg": effekt_weg, "effekt_aendern": effekt_aendern, "pool": pool, "speed": speed, "matricks": matricks, "align": align,
+    "effekt_weg": effekt_weg, "effekt_aendern": effekt_aendern, "pool": pool, "makro": makro, "speed": speed, "matricks": matricks, "align": align,
     "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
     "preset": preset, "preset_speichern": preset_speichern, "kommando": kommando,
     "speichern": speichern, "cue_aendern": cue_aendern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,

@@ -53,7 +53,11 @@ export async function poolModus(ctx, art, nr, eintrag, { abrufen }) {
     if (neu) await ctx.aktion("pool", { art, aktion: "benennen", nr, name: neu });
   } else if (modus === "edit") {
     if (art === "phaser") { ctx.phaserNr = eintrag ? nr : null; ctx.melden("phaser"); }
-    else meldung("Edit geht hier auf Phaser und Fader.");
+    else if (art === "macro") {
+      ctx.makroNr = nr;
+      ctx.melden("makro");
+      if (!document.querySelector(".fx-makro")) meldung("Macro bearbeiten: Fenster „Macro Editor“ öffnen (+ Fenster).");
+    } else meldung("Edit geht hier auf Phaser, Macros und Fader.");
   } else if (modus === "assign") {
     meldung("Assign: erst eine Sequenz, Gruppe oder einen Speed-Master antippen, dann den Fader.");
   }
@@ -376,11 +380,22 @@ export const phaserPool = {
 
 // --- MAtricks-, View-, World- und Filter-Pool ------------------------------------------------------------------
 
-const POOL_NAMEN = { matricks: "MAtricks Pool", view: "View Pool", world: "World Pool", filter: "Filter Pool" };
+const POOL_NAMEN = { matricks: "MAtricks Pool", view: "View Pool", world: "World Pool", filter: "Filter Pool", macro: "Macro Pool" };
 const FILTER_FEATURES = [["dimmer", "Dimmer"], ["position", "Position"], ["gobo", "Gobo"], ["farbe", "Color"], ["strahl", "Beam"]];
 
 // Unter den Kacheln: Was die aktive World / der aktive Filter gerade macht (Filter: Features zum Anklicken)
 function poolFuss(art, ctx) {
+  if (art === "macro") {
+    const a = ctx.pult?.aufnahme, m = ctx.pult?.makro;
+    // eine Zeile: Sie darf in kleinen Fenstern die Kacheln nicht verdecken
+    if (a) return `<div class="pool-fuss eine-zeile aufnahme"><span class="pool-fuss-text">● Aufnahme Macro ${a.nr} · ${a.zeilen} Zeilen</span>
+      <button class="klein" data-makro-ende>Speichern</button><button class="klein" data-makro-verwerfen title="Aufnahme verwerfen">×</button></div>`;
+    if (m) return `<div class="pool-fuss eine-zeile"><span class="pool-fuss-text" title="${t(m.name)}">${m.wartet_go
+        ? `⏸ Macro ${m.nr} wartet auf Go` : `▶ Macro ${m.nr} · Zeile ${m.zeile}/${m.von}`}</span>
+      ${m.wartet_go ? `<button class="klein haupt" data-makro-go="${m.nr}">Go</button>` : ""}<button class="klein" data-makro-stopp>Stopp</button></div>`;
+    return `<div class="pool-fuss eine-zeile"><button class="klein" data-makro-aufnahme>● Aufnehmen</button>
+      <span class="pool-fuss-text">Antippen = abspielen · Edit = bearbeiten</span></div>`;
+  }
   if (art === "world") {
     const w = ctx.pult?.world;
     return `<div class="pool-fuss">${w ? `World <b>${t(w.name)}</b>: ${w.anzahl} Geräte wählbar · nochmal antippen = aus`
@@ -406,15 +421,35 @@ export const allgemeinerPool = {
     function zeigen() {
       if (!ctx.pools) return;
       const aktiv = (nr) => (art === "view" && ctx.viewNr === nr) || (art === "world" && ctx.pult?.world?.nr === nr)
-        || (art === "filter" && ctx.pult?.filter?.nr === nr);
+        || (art === "filter" && ctx.pult?.filter?.nr === nr) || (art === "macro" && ctx.pult?.makro?.nr === nr);
+      const makroText = (nr, e) => {
+        const m = ctx.pult?.makro;
+        if (m?.nr === nr) return m.wartet_go ? "⏸ wartet auf Go" : `▶ ${m.zeile}/${m.von}`;
+        return `${e.zeilen?.length ?? 0} Zeilen`;
+      };
       malen(`<div class="${kachelKlasse(einst)}">${plaetze(ctx.pools.pools[art] ?? [], 6).map(([nr, e]) => kachel({
         nr, text: e?.name ?? "", daten: { nr }, unten: !e ? "" : art === "world" ? `${e.geraete?.length ?? 0} Geräte`
-          : art === "filter" ? t(FILTER_FEATURES.filter(([k]) => e.features?.includes(k)).map(([, n]) => n).join(" · ")) : "",
+          : art === "filter" ? t(FILTER_FEATURES.filter(([k]) => e.features?.includes(k)).map(([, n]) => n).join(" · "))
+          : art === "macro" ? makroText(nr, e) : "",
         klasse: `${e ? "" : "leer"} ${aktiv(nr) ? "aktiv" : ""}
           ${ctx.modusQuelle?.art === art && ctx.modusQuelle.nr === nr ? "quelle" : ""}`,
       })).join("")}</div>${poolFuss(art, ctx)}`);
     }
     koerper.addEventListener("click", async (e) => {
+      const knopf = e.target.closest("[data-makro-ende], [data-makro-verwerfen], [data-makro-stopp], [data-makro-aufnahme], [data-makro-go]");
+      if (knopf) {
+        const d = knopf.dataset;
+        if (d.makroAufnahme !== undefined) {
+          const frei = Math.max(0, ...(ctx.pools.pools.macro ?? []).map((m) => m.nr)) + 1;
+          const titel = prompt(`Aufnahme in Macro ${frei}. Name:`, "");
+          if (titel === null) return;
+          return ctx.aktion("makro", { aufnahme: frei, name: titel.trim() || undefined })
+            .then(() => meldung(`Aufnahme läuft: Jeder Befehl kommt in Macro ${frei}.`, "ok")).catch(() => {});
+        }
+        const daten = d.makroGo !== undefined ? { nr: Number(d.makroGo) } : d.makroEnde !== undefined ? { aufnahme_ende: true }
+          : d.makroVerwerfen !== undefined ? { aufnahme_verwerfen: true } : { stopp: true };
+        return ctx.aktion("makro", daten).then(() => ctx.poolsLaden()).catch(() => {});
+      }
       const feature = e.target.closest("[data-filter-feature]");
       if (feature) {
         const f = ctx.pult?.filter;
@@ -436,6 +471,6 @@ export const allgemeinerPool = {
       } catch { /* Meldung kam schon */ }
     });
     zeigen();
-    return { aktualisieren: (a) => { if (a !== "live" && a !== "verlauf") zeigen(); } };
+    return { aktualisieren: (a) => { if ((a !== "live" || art === "macro") && a !== "verlauf") zeigen(); } };
   },
 };
