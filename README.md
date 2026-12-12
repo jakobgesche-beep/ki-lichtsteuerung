@@ -1,6 +1,6 @@
 # Lichtsteuerung der Technik-AG
 
-Unser eigenes Programm für das Bühnenlicht. Es reagiert live und ohne Internet auf die Musik, folgt der Band durch geprobte Songs, hat ein Pult im Stil großer Lichtpulte (10 Fader pro Seite) und einen Licht-Chat, der auf Zuruf Looks programmiert. Alles ist auf einer 3D-Bühne im Browser zu sehen.
+Unser eigenes Programm für das Bühnenlicht. Es reagiert live und ohne Internet auf die Musik, folgt der Band durch geprobte Songs, wird bedient wie ein großes Profi-Lichtpult (seit 4.0 mit denselben Begriffen und Abläufen wie grandMA3) und hat einen Licht-Chat, der auf Zuruf Looks programmiert. Alles ist auf einer 3D-Bühne im Browser zu sehen.
 
 Ohne Hardware läuft alles im **Simulator**. Die DMX-Ausgabe ist beim Start immer aus.
 
@@ -33,18 +33,56 @@ Beim ersten Mal dauert es ein paar Minuten, danach geht der Browser von selbst a
 
 1. View **Live**: Profil wählen, zum Beispiel „Schulfest Abend“. Bei „Quelle“ das Testsignal wählen. Die PARs wechseln jetzt im Takt die Farbe.
 2. Tasten ausprobieren: `B` Blackout, `W` Warmweiß, `P` Automatik-Pause, `S` Strobo aus, Leertaste oder `→` Go+, `←` Go−.
-3. View **Pult**: eine Gruppe antippen, Farbe und Dimmer wählen, **Store** drücken und einen leeren Fader antippen. Fader hochschieben, fertig.
+3. View **Pult**: im Group-Pool eine Gruppe antippen, im Color-Pool eine Farbe (zum Beispiel 4.1 Rot), unten in die Befehlszeile `At 80` und Enter. Dann **Store** drücken und einen leeren Executor antippen. Fader hochschieben, fertig.
+
+## Bedienung wie ein Profi-Pult (ab 4.0)
+
+Wer grandMA3 kennt, soll sich hinsetzen und ohne Erklärung programmieren können: gleiche Begriffe, gleiche Abläufe. Deutsch steht nur erklärend daneben. Die Befehlszeile versteht beides.
+
+**Der Bildschirm (Reiter Pult):**
+
+- Oben die Titelleiste: DMX, Ton, Takt/BPM und die Not-Tasten **B** Blackout, **W** Warmweiß, **P** Pause, **S** Strobo aus.
+- In der Mitte das **frei belegbare Feld**. **+** fügt ein Fenster hinzu. Ziehen am Titel verschiebt es, die Ecke macht es größer oder kleiner, es rastet im Raster ein. **×** schließt es, **⚙** stellt es ein (welches Preset-Feature, Kachelgröße …).
+- Rechts die **View-Leiste**: ab Werk *Programmieren*, *Phaser*, *Fahren*, *3D*, *Show*. **+ View** (Store View) speichert dein eigenes Feld (auf dem Mac, bleibt nach dem Neustart).
+- Unten die **Befehlszeile**, darüber Encoder und Executoren.
+
+**Fenster:** Pools (Group, Fixture, Preset je Feature, Sequence, Phaser, Macro, MAtricks, World, Filter, View, Timecode), Fixture Sheet, Sequence Sheet, Executoren, Layout (2D), 3D, Phaser-Editor, Speed-Master, MAtricks, Takt, Befehls-Verlauf, Oops-Liste, Macro-Editor, Timecode, Chat, Ablauf, X32.
+
+**Spickzettel:**
+
+| Was | So geht es |
+|---|---|
+| Geräte wählen | `Fixture 1 Thru 4` · `Group 2` · `Fixture 1 + 5` · `Next` / `Prev` / `All` (Reihenfolge der Wahl zählt) |
+| Werte | `At 80` · `At Full` · `At 0 Thru 100` (Fächer über die Auswahl) · `Pan At -90 Thru 90` · Encoder mit **Align** |
+| Presets | **1** Dimmer · **2** Position · **3** Gobo · **4** Color · **5** Beam. `Preset 4.2` · `Store Preset 4.3 Name` · `Update Preset 4.2` (alle Cues damit ändern sich mit) |
+| Speichern | `Store` · `Store Cue 3` · `Store Cue 2.5` · `Store Exec 5` · … `Merge` / `Overwrite` / `Insert` · `Update` |
+| Zeiten | `Store Exec 5 Cue 3 Fade 2 Delay 1` · `Store Fade 0 Thru 3` (jedes Gerät seine Zeit) · Zeiten je Feature: Sequence Sheet, Spalte Parts · **MIB** (dunkle Köpfe fahren vor) |
+| Effekte | `Phaser 4` (aus dem Pool) · eigene Phaser: Werte setzen, `Store Step`, nächster Schritt, `Store Phaser 7` · Phaser-Editor mit Kurve und Zeitleiste · Encoder Size, Speed, Phase, Width, Wings, Richtung |
+| Speed-Master | `Speed 1 At 120` · Learn/Tap · ½× · 2× · Stopp · Speed-Master 1 folgt der Musik (der frühere Tempo-Fader) |
+| MAtricks | Interleave, Blocks, Groups, Wings, Shuffle im MAtricks-Fenster · `Store MAtricks 2` · `MAtricks 2` |
+| Executoren | Go+, Go−, Flash, Temp, Toggle, Pause, Top (Anfang), Swop, Select, Learn, Rate · `Assign Sequence Intro At Exec 3` · `Exec 3 At 50` · `Rate Exec 3 At 2` |
+| Worlds, Filter | `World 2` / `World Off` (nur diese Geräte wählbar) · `Filter 1` (Store nimmt nur diese Features) |
+| Macros | `Record Macro 3` … `Record Off` · `Macro 3` · Wartezeit oder Go zwischen den Schritten · auf MIDI legbar |
+| Timecode | Zeitleiste mit Spuren, live zur Musik aufnehmen, synchron zum Song abspielen |
+| Aufräumen | `Clear` (1× Auswahl, 2× Programmer) · `ClearAll` · `Knockout` · `Off Exec 3` · `Release Exec 3` · `Solo` · `Highlight` · `Blind` · `Oops` |
+| Pools | `Copy Phaser 3 At 5` · `Move …` · `Delete …` · `Label Macro 2 Name` – für alle Pools |
+
+**Tastatur am Mac:** `F` Fixture, `G` Group, `⇧P` Preset, `T` Thru, `@` At, `Enter` = Please, `Z` Oops, `C` Clear, `H` Highlight, `V` Blind, `O` Solo, `Q` Knockout, `Esc` bricht ab. B/W/P/S bleiben die Not-Tasten.
+
+**Ältere Shows:** Beim ersten Start von 4.0 sichert das Programm den alten Stand (Setup → Sicherung, „vor-version-4.0“, wird nie automatisch gelöscht). Dann werden die benannten Positionen zu Presets 2.x und die Farben zu Presets 4.x. Alte Cues, Effekte und Fader laufen unverändert weiter.
+
+Eine Checkliste zum Ausprobieren für alle, die grandMA3 kennen: [MA3-PROBE.md](MA3-PROBE.md).
 
 ## Die Reiter
 
 | View | Wofür |
 |---|---|
 | Show | **Live fahren:** Song-Start, Konzert-Check, **Generalprobe**, **Rückblick**, **Handy-Fernbedienung**, Bühne live, Look-Tasten 1–9, Farben, Halte-Tasten, Tap-Tempo |
-| Pult | **Programmieren wie an einem großen Pult:** Pools, Encoder, Cue-Liste, Pult-Tasten, 10 Fader pro Seite, Licht-Chat |
+| Pult | **Programmieren wie an einem Profi-Pult:** frei belegbares Fenster-Feld, View-Leiste, Befehlszeile, Encoder, 10 Executoren pro Seite (siehe oben) |
 | Live | **Zum Fahren der Show:** Cue-Liste des gewählten Faders (mit Zeit und Auslöser), großer GO-Block (Go−, Pause, GO+) mit **Takt-Punkten** (der große ist die Eins), Tempo, **Musik-Hinweis** (Drop kommt, Ansage, Applaus, Band hat aufgehört) und Schalter **„Go auf die Eins“ für alle Fader**; große Fader mit Seiten-Namen, Ton-Quelle, Profil; **Ablauf** (Jetzt, Notiz fürs Licht, Als Nächstes) und **Nachrichten an die Plätze** |
 | Ablauf | **Der Abend für alle fünf Plätze** (ab 3.2): Punkte (Song, Rede, Ansage, Pause, Umbau) mit einer Notiz pro Platz, Fader-Seite fürs Licht, Mikro-Plan (Funk 1 = Max); Weiter/Zurück, Akkus, Nachrichten |
 | Probe | Songs aufnehmen, Teile erkennen und **von Hand richtigstellen**, Lichtshow bauen, „Probe ansehen“ |
-| Setup | Patch (mit Patchplan), Profile, Katalog, DMX-Test (mit **Ein Gerät testen**), **MIDI**, **Sicherung** |
+| Setup | Patch (mit Patchplan), **Bühne** (echte Maße), Positionen, Profile, Katalog, DMX-Test (mit **Ein Gerät testen**), **MIDI**, iPad, X32, **Sicherung** |
 
 ### Pult (wie MA, nur kleiner)
 
@@ -53,12 +91,12 @@ Beim ersten Mal dauert es ein paar Minuten, danach geht der Browser von selbst a
 - **Pult-Tasten:** erst die Taste, dann das Ziel antippen.
   - **Store** → Fader: Programmer als neuer Cue (leerer Fader bekommt eine neue Sequenz). Store → Sequenz im Pool geht auch.
   - **Update** → Fader: Programmer in den laufenden Cue einarbeiten.
-  - **Assign** → Sequenz, Gruppe oder „Tempo-Fader“ → Fader.
+  - **Assign** → Sequenz, Gruppe oder Speed-Master → Fader.
   - **Delete** → Fader (wird frei), Sequenz im Pool oder Cue in der Liste.
   - **Label** → Fader: beschriften. **Edit** → Fader: Cue-Liste bearbeiten (Namen, Zeiten, Reihenfolge).
   - **Oops** nimmt den letzten Schritt zurück. **Clear**: erst Auswahl, dann Programmer leeren. **Highlight** und **Blind** wie gewohnt.
 - **Seiten mit Namen:** Doppelklick auf „Seite 2“ (iPad: lange drücken) und zum Beispiel „Band“ eintippen. Mac, iPad und MIDI zeigen dieselbe Seite; am iPad lässt sich „Eigene“ Seite einstellen (iPad als Flügel neben dem Mac).
-- **Fader:** 10 pro Seite, 4 Seiten. Ein Balken unter dem Cue zeigt, wie weit die Überblendung ist. Fader hoch startet die Sequenz, ganz runter schaltet sie aus. Go+, Go−, Flash (solange gedrückt), Aus. Fader-Arten: Sequenz, **Gruppen-Master** (Helligkeit einer Gruppe) und **Tempo** (alle Effekte langsamer oder schneller, Learn = im Takt tippen). Rechts der **Grand Master**.
+- **Fader:** 10 pro Seite, 4 Seiten. Ein Balken unter dem Cue zeigt, wie weit die Überblendung ist. Fader hoch startet die Sequenz, ganz runter schaltet sie aus. Go+, Go−, Flash (solange gedrückt), Aus. Fader-Arten: Sequenz, **Gruppen-Master** (Helligkeit einer Gruppe) und **Speed-Master** (Effekte langsamer oder schneller, Learn = im Takt tippen; Speed-Master 1 ist der frühere Tempo-Fader). Rechts der **Grand Master**.
 - **Automatik-Fader** (ab 3.0, Fader „Auto“ neben den Seiten): Die Musik-Automatik ist ein eigener Fader und startet bei 0. Je höher, desto mehr Musik-Licht liegt unter allem anderen (Strobo nur ganz oben). Der Schalter „Musik-Automatik“ fährt nur diesen Fader.
 - **Go auf die Eins** (ab 3.0): GO etwas zu früh gedrückt → der Cue startet genau auf der nächsten Eins im Takt (höchstens einen Takt später, zweites GO = sofort). Pro Fader (Rechtsklick), pro Cue (♩ in der Cue-Liste) oder ab 3.1 für alle Fader (Schalter im GO-Block unter Live, iPad: Setup). Bei Ansage, Applaus, Stille oder wenn die Band aufgehört hat, wartet nichts.
 - **Befehlszeile** (unten, immer da), deutsch oder englisch: `Group 2 At Full` · `Farbe Rot` · `Store Exec 5` · `Assign Sequence Intro At Exec 3` · `Exec 3 At 50` · `Go Exec 3` · `Off Exec 3` · `Delete Exec 3` · `Label Exec 3 Intro` · `Update` · `Page 2` · `Grandmaster At 80` · `Oops`.
@@ -134,7 +172,7 @@ Für den ersten Test mit einem neuen Gerät: Startadresse und Kanal-Anzahl (aus 
    **Setup → Positionen → „Alle zur Mitte zeigen“**: Treffen sich die Strahlen der Moving Heads in der Mitte? Wenn nicht: „Um 180° drehen“ (zeigt nach außen), „Um 90° drehen“ (seitlich daneben) oder „Links/rechts tauschen“. So können die Köpfe hängen, wie es bequem ist.
 5. **Setup → Sicherung → Show sichern** auf einen USB-Stick. Dann geht es los.
 6. Mit mehreren Leuten (ab 3.2): Reiter **Ablauf** füllen (geht schon zuhause), die Handys der Plätze koppeln
-   (siehe [Fünf Plätze](#fünf-plätze-ab-320)). Der Konzert-Check zeigt, welcher Platz noch nicht verbunden ist.
+   (siehe [Fünf Plätze](#plätze-ab-320)). Der Konzert-Check zeigt, welcher Platz noch nicht verbunden ist.
 7. Mit Netzwerkkabel am X32 (ab 3.3): Setup → X32 grün? Funkmikros mit Aufgabe „Funk“? Dann sieht der Funk-Platz die Mikros.
 
 ## Wie das Programm aufgebaut ist
@@ -152,7 +190,12 @@ Automatik (Engine) → Fader und Song → Programmer → Gruppen-Master → Halt
 | `pruefung.py`, `sicherheit.py`, `sperrzone.py` | Jeder Wert wird geprüft |
 | `pantilt.py` | Rechnung für die Moving Heads |
 | `audio/`, `engine.py` | Musik analysieren, Regeln fürs Licht; `audio/folgen.py` folgt der Band durch einen Song |
-| `pult.py` | Programmer, Effekte, Sequenzen, Fader (Seiten, Arten, Flash, Oops) |
+| `pult.py` | Programmer, Sequenzen, Executoren (Seiten, Arten, Flash, Swop, Oops), Timing, MIB |
+| `phaser.py`, `speed.py`, `matricks.py` | Effekte: Formen und Phaser, Speed-Master 1–5, MAtricks |
+| `presets.py`, `pools.py`, `makros.py`, `timecode.py` | Preset-Verweise (4.2), Pools, Macros, Timecode |
+| `ansicht.py` | Views und das frei belegbare Fenster-Feld |
+| `station.py`, `fernbedienung.py`, `kopplung.py` | zweiter Laptop, iPad und Handy-Plätze übers Netz |
+| `umstellung.py` | einmalige Umstellung älterer Shows auf 4.0 |
 | `befehle.py` | die Befehlszeile |
 | `licht_chat.py` | Licht-Chat (Claude und einfache Sätze ohne Internet) |
 | `ki.py`, `ki_show.py` | Claude: Schlüssel und Kosten, Lichtdesign aus der Probe |
@@ -205,6 +248,14 @@ Sicherung gehen nur am MacBook. Die Verbindung ist nicht verschlüsselt: nur im 
 - **Setup → Fader:** „Relativ“ (wie bisher) oder **„Absolut“**: der Fader springt nicht, er muss den echten Wert erst
   „fangen“ (gelber Strich = dein Finger, die Kappe ist gestrichelt, bis sie gefangen ist). Daneben steht der Wert in %.
 - Neben GO− und AUS gibt es **PAUSE** für den gewählten Fader (hält die Überblendung an, nochmal = weiter).
+
+**Ab 4.0:** gleiches Design und gleiche Begriffe wie am Mac. Reiter **Feld** (das frei belegbare Fenster-Feld vom Mac,
+mit größeren Tippflächen) und **Phaser** (Phaser-Editor). Der Bühnenplan geht wahlweise in **3D** (Knopf 3D/2D).
+
+**Zweiter Laptop als Station (ab 4.0):** Setup → iPad → **„Zweiten Laptop koppeln“**. Auf dem zweiten Laptop die
+angezeigte Adresse im Browser öffnen (`http://<Mac-Name>.local:8765/station/`) und die PIN eingeben. Er zeigt dann die
+volle Oberfläche mit derselben Show und demselben Programmer, wie eine zweite Pult-Station, und merkt sich sein eigenes
+Fenster-Feld. Sicherung, Update, Beenden und das Koppeln neuer Geräte gehen nur am MacBook. Entkoppeln (Setup → iPad) sperrt ihn sofort aus.
 
 Die **Handy-Fernbedienung** (Show-Seite, nur Show-Tasten) gibt es weiterhin. `./start.command --netz` macht dagegen die
 ganze Mac-Oberfläche ohne Passwort im Netz erreichbar: nur zum Entwickeln.
