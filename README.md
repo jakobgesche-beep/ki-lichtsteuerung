@@ -55,7 +55,7 @@ Wer grandMA3 kennt, soll sich hinsetzen und ohne Erklärung programmieren könne
 | Geräte wählen | `Fixture 1 Thru 4` · `Group 2` · `Fixture 1 + 5` · `Next` / `Prev` / `All` (Reihenfolge der Wahl zählt) |
 | Werte | `At 80` · `At Full` · `At 0 Thru 100` (Fächer über die Auswahl) · `Pan At -90 Thru 90` · Encoder mit **Align** |
 | Presets | **1** Dimmer · **2** Position · **3** Gobo · **4** Color · **5** Beam. `Preset 4.2` · `Store Preset 4.3 Name` · `Update Preset 4.2` (alle Cues damit ändern sich mit) |
-| Speichern | `Store` · `Store Cue 3` · `Store Cue 2.5` · `Store Exec 5` · … `Merge` / `Overwrite` / `Insert` · `Update` |
+| Speichern | `Store` · `Store Cue 3` · `Store Cue 2.5` · `Store Exec 5` · … `Merge` / `Overwrite` / `Insert` · `Update` · Schalter **Clear nach Store** (aus: der Programmer bleibt nach Store stehen) |
 | Zeiten | `Store Exec 5 Cue 3 Fade 2 Delay 1` · `Store Fade 0 Thru 3` (jedes Gerät seine Zeit) · Zeiten je Feature: Sequence Sheet, Spalte Parts · **MIB** (dunkle Köpfe fahren vor) |
 | Effekte | `Phaser 4` (aus dem Pool) · eigene Phaser: Werte setzen, `Store Step`, nächster Schritt, `Store Phaser 7` · Phaser-Editor mit Kurve und Zeitleiste · Encoder Size, Speed, Phase, Width, Wings, Richtung |
 | Speed-Master | `Speed 1 At 120` · Learn/Tap · ½× · 2× · Stopp · Speed-Master 1 folgt der Musik (der frühere Tempo-Fader) |
