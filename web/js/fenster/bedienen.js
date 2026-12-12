@@ -119,7 +119,7 @@ export const matricksFenster = {
       if (koerper.contains(document.activeElement) && document.activeElement.matches("input")) return;
       const anzahl = ctx.pult.auswahl.length;
       malen(`<div class="mx-kopf"><b>${t(ctx.pult.matricks_kurz || "keine")}</b>
-          <span class="leise">${anzahl ? `${anzahl} Geräte gewählt` : "keine Auswahl"}</span>
+          <span class="leise">${anzahl ? `${anzahl} ${anzahl === 1 ? "Gerät" : "Geräte"} gewählt` : "keine Auswahl"}</span>
           <span class="mx-knoepfe"><button class="klein" data-mx-weiter="-1" title="Prev: vorige Spalte">◀ Prev</button>
           <button class="klein" data-mx-weiter="1" title="Next: nächste Spalte (Interleave)">Next ▶</button>
           <button class="klein" data-mx-leeren title="Alles zurück">Reset</button>

@@ -124,6 +124,11 @@ DEUTSCHE_FARBEN = {"red": "rot", "green": "gruen", "grün": "gruen", "blue": "bl
 ENDE_DES_NAMENS = set(WOERTER.values()) - {"plus", "bis", "voll", "cue", "tempo", "pause", "alle", "rate"}
 
 
+
+def _geraete_gewaehlt(anzahl: int) -> str:
+    return "1 Gerät gewählt" if anzahl == 1 else f"{anzahl} Geräte gewählt"
+
+
 class BefehlsFehler(ValueError):
     pass
 
@@ -167,7 +172,7 @@ class Befehlszeile:
             if wort == "geraet":
                 nummern, i = self._nummern(teile, i + 1)
                 pult.waehlen(self._ids(nummern), "setzen")
-                antworten.append(f"{len(pult.auswahl)} Geräte gewählt")
+                antworten.append(_geraete_gewaehlt(len(pult.auswahl)))
                 continue
             if wort == "gruppe":
                 name, i = self._name_bis_befehl(teile, i + 1)
@@ -298,7 +303,7 @@ class Befehlszeile:
                     geraete = pult.executor_waehlen(nummer)
                 except ValueError as fehler:
                     raise BefehlsFehler(str(fehler)) from None
-                antworten.append(f"Fader {nummer}: {len(geraete)} Geräte gewählt")
+                antworten.append(f"Fader {nummer}: {_geraete_gewaehlt(len(geraete))}")
                 continue
             if wort == "rate":
                 nummer, i = self._optionaler_fader(teile, i + 1)
