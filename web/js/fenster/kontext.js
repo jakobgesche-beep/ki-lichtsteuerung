@@ -16,8 +16,39 @@ export const MODUS_HILFE = {
   copy: "Copy: erst den Platz antippen, dann den freien Platz, wohin die Kopie soll.",
   move: "Move: erst den Platz antippen, dann den freien Platz, wohin er soll.",
   label: "Label: Fader oder Pool-Platz antippen, dann den Namen eintippen.",
-  edit: "Edit: Fader (Cue-Liste) oder Phaser antippen (Phaser-Editor).",
+  edit: "Edit: Fader (Cue-Liste), Phaser, Macro oder Timecode antippen.",
+  clear: "Clear wie am Pult: 1× Auswahl weg (Werte bleiben), 2× Programmer leer.",
+  solo: "Solo: nur die gewählten Geräte leuchten, alle anderen sind dunkel (nochmal: aus).",
+  knockout: "Knockout: die gewählten Geräte aus dem Programmer nehmen.",
 };
+
+// Befehle, die nur die Oberfläche betreffen (das Feld kennt nur der Bildschirm). null: geht an den Server.
+const EDIT_FENSTER = { phaser: ["phaserNr", "phaser", "pe-kopf", "Phaser-Editor"],
+  macro: ["makroNr", "makro", "fx-makro", "Macro Editor"], makro: ["makroNr", "makro", "fx-makro", "Macro Editor"],
+  timecode: ["timecodeNr", "timecode", "fx-timecode", "Timecode"] };
+
+export async function feldBefehl(ctx, text) {
+  let m = text.match(/^\s*(?:store|speichern)\s+view\s+(\d{1,3})\s*(.*)$/i);
+  if (m && ctx.viewSpeichern) {
+    await ctx.viewSpeichern(Number(m[1]), m[2].trim().replace(/^["„]|["“]$/g, "") || undefined);
+    return `View ${m[1]} gespeichert`;
+  }
+  m = text.match(/^\s*view\s+(\d{1,3})\s*$/i);
+  if (m && ctx.viewLaden) {
+    const nr = Number(m[1]);
+    if (!ctx.pools?.pools?.view?.some((v) => v.nr === nr)) throw new Error(`View ${nr} ist leer.`);
+    await ctx.viewLaden(nr);
+    return `View ${nr}`;
+  }
+  m = text.match(/^\s*edit\s+(phaser|macro|makro|timecode)\s+(\d{1,3})\s*$/i);
+  if (m) {
+    const [feld, art, klasse, titel] = EDIT_FENSTER[m[1].toLowerCase()];
+    ctx[feld] = Number(m[2]);
+    ctx.melden(art);
+    return document.querySelector(`.${klasse}`) ? `${m[1]} ${m[2]} im Fenster „${titel}“` : `Fenster „${titel}“ öffnen (+ Fenster), dann ist ${m[1]} ${m[2]} dort.`;
+  }
+  return null;
+}
 
 export function kontextBauen() {
   const hoerer = new Set();
@@ -55,6 +86,8 @@ export function kontextBauen() {
       ctx.verlauf.push(eintrag);
       ctx.verlauf.splice(0, Math.max(0, ctx.verlauf.length - 200));
       try {
+        const hier = await feldBefehl(ctx, text);           // Store View, View 3, Edit Phaser 2 …: nur das Feld
+        if (hier !== null) { eintrag.antwort = hier; return { antwort: hier }; }
         const antwort = await senden("/befehl", { text, sequenz: ctx.sheetSequenz });
         eintrag.antwort = antwort.antwort ?? "";
         ctx.pultAnnehmen(antwort.status);

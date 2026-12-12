@@ -41,7 +41,7 @@ def test_store_phaser_und_abrufen_wie_am_pult(client, show):
     aktion(client, "effekt", effekt={"art": "dimmer_chase", "beats": 2})
     eintrag = aktion(client, "pool", art="phaser", aktion="speichern", nr=4, name="Schnelle Jagd")["eintrag"]
     assert eintrag == {"nr": 4, "name": "Schnelle Jagd", "art": "dimmer_chase", "beats": 2}
-    aktion(client, "leeren")
+    aktion(client, "leeren", alles=True)
     aktion(client, "auswahl", geraete=["par-2", "par-1"])
     status = aktion(client, "pool", art="phaser", aktion="abrufen", nr=4)["status"]
     assert status["programmer"]["effekte"] == [{"phaser": "4", "ziel": {"geraete": ["par-2", "par-1"]}}]

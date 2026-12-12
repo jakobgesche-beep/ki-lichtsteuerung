@@ -444,7 +444,9 @@ def test_pult_tasten_store_clear_oops(show):
     assert p.programmer.ist_leer() and "Fader 3" in m.meldung["text"]
     p.waehlen([g["id"] for g in show.patch.geraete[:1]])
     p.programmer.setzen(p.auswahl, {"helligkeit": 0.2})
-    m.verarbeiten(note(41), 1.2)                          # Clear
+    m.verarbeiten(note(41), 1.2)                          # Clear: erst die Auswahl weg …
+    assert not p.auswahl and not p.programmer.ist_leer() and "nochmal" in m.meldung["text"]
+    m.verarbeiten(note(41), 1.25)                         # … nochmal: Programmer leer
     assert p.programmer.ist_leer()
     m.verarbeiten(note(42), 1.3)                          # Oops: Programmer wieder da
     assert not p.programmer.ist_leer()

@@ -146,6 +146,11 @@ def pruefe_sequenz(sequenz: dict, patch, positionen: dict) -> list:
 
 # --- Programmer ----------------------------------------------------------------
 
+class OopsSchritt(list):
+    """Ein Oops-Schritt (Liste von Ständen vorher). text: welcher Befehl ihn gemacht hat (für die Oops-Liste)."""
+    text = ""
+
+
 class Programmer:
     def __init__(self):
         self.werte = {}        # Geräte-id -> {"helligkeit": 0.8, "farbe": "rot", ...}
@@ -547,6 +552,7 @@ class Pult:
         self.seite = 1                 # welche Fader-Seite die Oberfläche zeigt
         self.grand = 1.0               # Grand Master: Helligkeit von allem
         self.highlight = False         # gewählte Geräte hell und weiß, zum Finden auf der Bühne
+        self.solo = False              # Solo: nur die gewählten Geräte leuchten, alle anderen sind dunkel
         self.oops = []                 # Rückgängig: Schritte mit dem Stand von vorher
         self._gleitend = None          # Drehregler: Zeit der letzten Bewegung (ein Dreh = ein Oops-Schritt)
         self._speichern_ab: Optional[float] = None
@@ -1509,7 +1515,7 @@ class Pult:
         if zusammen and self.oops:
             self.oops[-1].append(eintrag)
         else:
-            self.oops.append([eintrag])
+            self.oops.append(OopsSchritt([eintrag]))
         del self.oops[:-50]
 
     def merke_sequenz(self, name: str, zusammen: bool = False) -> None:
@@ -2224,6 +2230,37 @@ class Pult:
             grund[geraet_id] = e.kopie(**felder)
         return self.effekte.vorschau(self.programmer.effekte[nummer], grund)
 
+    def oops_benennen(self, vorher: set, text: str) -> None:
+        """Die Schritte, die ein Befehl gerade gemacht hat (nicht in `vorher`), bekommen seinen Text."""
+        for schritt in self.oops:
+            if id(schritt) not in vorher and isinstance(schritt, OopsSchritt) and not schritt.text:
+                schritt.text = " ".join(str(text).split())[:80]
+
+    @staticmethod
+    def _oops_text(schritt: list) -> str:
+        if getattr(schritt, "text", ""):
+            return schritt.text
+        namen = {"belegung": "Fader-Belegung", "programmer": "Programmer"}
+        teile = [f"Sequenz {e[1]}" if e[0] == "sequenz" else f"{POOL_ARTEN.get(e[1], e[1])}-Pool" if e[0] == "pool"
+                 else namen.get(e[0], e[0]) for e in schritt]
+        return ", ".join(dict.fromkeys(teile))
+
+    def oops_liste(self, anzahl: int = 12) -> list:
+        """Die letzten Schritte, die Oops zurücknehmen kann (der neueste zuerst)."""
+        return [self._oops_text(s) for s in reversed(self.oops[-anzahl:])]
+
+    def rueckgaengig_bis(self, schritte: int) -> str:
+        """Oops-Liste: mehrere Schritte auf einmal zurück (der neueste zuerst)."""
+        if not isinstance(schritte, int) or isinstance(schritte, bool) or schritte < 1:
+            raise ValueError("Wie viele Schritte? (1 oder mehr)")
+        if schritte > len(self.oops):
+            raise ValueError(f"So viele Schritte gibt es nicht (nur {len(self.oops)}).")
+        if schritte == 1:
+            return self.rueckgaengig()
+        for _ in range(schritte):
+            self.rueckgaengig()
+        return f"Rückgängig: {schritte} Schritte"
+
     def rueckgaengig(self) -> str:
         """Oops: Macht den letzten Schritt rückgängig (Speichern, Löschen, Zuweisen, Programmer)."""
         if not self.oops:
@@ -2319,6 +2356,48 @@ class Pult:
         self._einzeln_beenden()
         self.matricks.pop("teil", None)
         return True
+
+    def clear_stufe(self) -> str:
+        """Clear wie am Pult in Stufen: Gibt es eine Auswahl und Werte, ist zuerst nur die Auswahl weg ("auswahl").
+        Der nächste Druck leert den Programmer ("alles"). "": Es war nichts zu leeren."""
+        if self.auswahl and not self.programmer.ist_leer():
+            self.auswahl_leeren()
+            return "auswahl"
+        return "alles" if self.clear() else ""
+
+    def auswahl_leeren(self) -> bool:
+        """ClearSelection: nur die Auswahl weg, die Werte im Programmer bleiben (ein Oops-Schritt)."""
+        if not self.auswahl:
+            return False
+        self.merke_programmer()
+        self.auswahl = []
+        self._einzeln_beenden()
+        self.matricks.pop("teil", None)
+        return True
+
+    def knockout(self) -> int:
+        """Knockout: Die gewählten Geräte kommen aus dem Programmer (Werte und Phaser) und aus der Auswahl."""
+        weg = set(self.auswahl)
+        if not weg:
+            raise ValueError("Zuerst die Geräte wählen, die aus dem Programmer sollen.")
+        self.merke_programmer()
+        for geraet_id in weg:
+            self.programmer.werte.pop(geraet_id, None)
+        effekte = []
+        for effekt in self.programmer.effekte:
+            ziel = effekt.get("ziel") or {}
+            ids = ([g["id"] for g in self.show.patch.in_gruppe(ziel["gruppe"])] if ziel.get("gruppe")
+                   else list(ziel.get("geraete") or []))
+            rest = [g for g in ids if g not in weg]
+            if rest == ids:
+                effekte.append(effekt)
+            elif rest:
+                effekte.append({**effekt, "ziel": {"geraete": rest}})
+        self.programmer.effekte = effekte
+        self.auswahl = []
+        self._einzeln_beenden()
+        self.matricks.pop("teil", None)
+        return len(weg)
 
     def _einzeln_beenden(self) -> None:
         """Next/Prev ohne eigenes Interleave ist vorbei (neue Auswahl, Clear): das selbst gesetzte Interleave weg."""
@@ -2525,10 +2604,18 @@ class Pult:
         return ergebnis
 
     def _hervorheben(self, zustand: dict) -> dict:
-        """Highlight: Die gewählten Geräte leuchten hell und weiß."""
-        if not self.highlight or not self.auswahl:
+        """Highlight: Die gewählten Geräte leuchten hell und weiß. Solo: Alle anderen sind dunkel."""
+        if not self.auswahl or not (self.highlight or self.solo):
             return zustand
         ergebnis = dict(zustand)
+        if self.solo:
+            gewaehlt = set(self.auswahl)
+            for geraet_id, alt in zustand.items():
+                if geraet_id not in gewaehlt and alt.helligkeit > 0:
+                    ergebnis[geraet_id] = alt.kopie(helligkeit=0.0)
+                    self.herkunft.setzen(geraet_id, "helligkeit", "Solo")
+        if not self.highlight:
+            return ergebnis
         for geraet_id in self.auswahl:
             alt = ergebnis.get(geraet_id, Eigenschaften())
             ergebnis[geraet_id] = alt.kopie(helligkeit=1.0, farbe=(1.0, 1.0, 1.0), gobo="Offen",
@@ -2828,6 +2915,7 @@ class Pult:
             "haupt_nrs": [nr_text(c.get("nr", i + 1)) for i, c in enumerate(haupt.sequenz["cues"])] if haupt.sequenz else [],
             "seite": self.seite, "seiten": SEITEN, "pro_seite": PRO_SEITE, "seiten_namen": list(self.seiten_namen),
             "grand": round(self.grand, 3), "highlight": self.highlight, "oops": len(self.oops),
+            "oops_liste": self.oops_liste(), "solo": self.solo,
             "einstellungen": dict(self.einstellungen),
             "presets": [{"nummer": i, "name": p["name"], "art": p["art"], "nr": p["nr"], "kennung": pr.kennung(p["art"], p["nr"]),
                          **({"farbe": next(iter(p["werte"].values())).get("farbe")} if p["art"] == "farbe" else {})}

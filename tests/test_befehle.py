@@ -41,15 +41,23 @@ def test_gruppe_farbe_position_gobo_effekt(zeile):
     assert zeile.show.pult.programmer.effekte[0]["art"] == "kreis"
 
 
-def test_clear_leert_alles_mit_einem_druck(zeile):
-    """Seit 3.0: Clear leert Auswahl und Programmer mit einem Druck – Oops holt beides zurück."""
+def test_clear_in_stufen_wie_am_pult(zeile):
+    """Seit 4.0 wie am Profi-Pult: 1× Clear = Auswahl weg (Werte bleiben), 2× = Programmer leer. ClearAll: beides."""
     zeile.ausfuehren("Gerät 1 auf 50")
-    zeile.ausfuehren("Clear")
-    assert zeile.show.pult.auswahl == [] and zeile.show.pult.programmer.ist_leer()
+    assert zeile.ausfuehren("Clear").startswith("Auswahl weg")
+    assert zeile.show.pult.auswahl == [] and zeile.show.pult.programmer.werte
+    assert zeile.ausfuehren("Clear") == "Auswahl und Programmer geleert"
+    assert zeile.show.pult.programmer.ist_leer()
+    assert zeile.ausfuehren("Clear") == "Nichts zu leeren"
     zeile.show.pult.rueckgaengig()
-    assert zeile.show.pult.auswahl and zeile.show.pult.programmer.werte
-    zeile.ausfuehren("Leeren")
-    assert zeile.show.pult.programmer.ist_leer() and not zeile.show.pult.clear()   # nichts mehr zu leeren
+    assert zeile.show.pult.programmer.werte and not zeile.show.pult.auswahl
+    zeile.show.pult.rueckgaengig()
+    assert zeile.show.pult.auswahl and zeile.show.pult.programmer.werte     # Oops holt die Auswahl zurück
+    zeile.ausfuehren("ClearAll")
+    assert zeile.show.pult.programmer.ist_leer() and not zeile.show.pult.auswahl
+    zeile.ausfuehren("Gerät 1 auf 50")
+    zeile.ausfuehren("Leeren Alle")                                          # Clear All = ClearAll
+    assert zeile.show.pult.programmer.ist_leer() and not zeile.show.pult.clear()
 
 
 def test_speichern_und_go(zeile):

@@ -449,3 +449,7 @@ span.sheet-mib.an { padding: 1px 5px; border-radius: 3px; background: #2b2240; c
 .hilfe-spalten p { margin: 4px 0 0; line-height: 1.45; }
 .ap-hilfe code { padding: 0 3px; font-size: 11.5px; background: #22252a; border-radius: 2px; }
 @media (max-width: 800px) { .hilfe-schritte, .hilfe-spalten { grid-template-columns: minmax(0, 1fr); } }
+.oops-liste { margin: 0; padding: 0 0 0 20px; font-size: 12px; }
+.oops-liste li { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-bottom: 1px solid var(--d-linie); }
+.oops-liste li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oops-liste li:first-child span { color: var(--d-text); font-weight: 600; }

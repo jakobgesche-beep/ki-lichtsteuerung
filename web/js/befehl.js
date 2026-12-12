@@ -1,6 +1,14 @@
 // Die Befehlszeile unten, wie am Profi-Pult. Pfeil hoch holt frühere Befehle zurück.
 import { senden } from "./api.js";
 
+// Eine Seite kann Befehle selbst erledigen (Pult: Store View, View 3, Edit Phaser 2 – das Feld kennt nur der Bildschirm).
+// Der Abfänger gibt eine Antwort zurück, oder null: dann geht der Befehl an den Server.
+let abfaenger = null;
+export function befehleAbfangen(funktion) {
+  abfaenger = funktion;
+  return () => { if (abfaenger === funktion) abfaenger = null; };
+}
+
 export function befehlszeile() {
   const eingabe = document.getElementById("befehl");
   const antwort = document.getElementById("antwort");
@@ -8,6 +16,16 @@ export function befehlszeile() {
   let stelle = 0;
 
   async function ausfuehren(text) {
+    if (abfaenger) {
+      let hier = null, fehler = false;
+      try { hier = await abfaenger(text); } catch (e) { hier = e.message || "Das hat nicht geklappt."; fehler = true; }
+      if (hier !== null) {
+        antwort.textContent = hier;
+        antwort.classList.toggle("fehler", fehler);
+        document.dispatchEvent(new CustomEvent("befehl-ausgefuehrt", { detail: { text, antwort: hier, fehler } }));
+        return;
+      }
+    }
     const sequenz = (() => { try { return localStorage.getItem("sequenz"); } catch { return null; } })();
     const roh = await fetch("/api/befehl", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, sequenz }),

@@ -7,7 +7,15 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     auf 80                   At 80                   Helligkeit 80 % für die Auswahl
     auf voll / auf aus       At Full / At 0
     Farbe Rot / Farbe 3      Color 3                 Position Mitte, Gobo 3, Effekt Kreis
-    Leeren                   Clear                   Auswahl und Programmer leeren (ein Druck)
+    Leeren                   Clear                   wie am Pult: 1× Auswahl weg, 2× Programmer leer
+    Alles leeren             ClearAll                Auswahl und Programmer auf einmal (auch: Clear All)
+                             ClearSelection          nur die Auswahl weg, die Werte bleiben
+    Rausnehmen               Knockout                gewählte Geräte aus dem Programmer nehmen
+    Solo                                             nur die gewählten Geräte leuchten (nochmal: aus)
+    Release Fader 3          Release Exec 3          wie Off
+    Speed 1 auf 120          Speed 1 At 120          Speed-Master 1 auf 120 BPM (Off: anhalten, Musik: folgt dem Takt)
+    Löschen Phaser 3         Delete Phaser 3         auch Macro, Timecode, World, Filter, MAtricks, View
+    Label Macro 2 Name       Kopieren Phaser 3 auf 5 Copy/Move für alle Pools
     auf +10 / auf -10        At +10 / At -10         Helligkeit jedes Geräts 10 % heller / dunkler
     Speichern                Store                   Programmer als neuen Cue in die gewählte Sequenz
     Speichern Cue 3          Store Cue 3             Cue 3 überschreiben
@@ -95,7 +103,12 @@ WOERTER = {
     "selfix": "selfix", "rate": "rate", "world": "world", "welt": "world", "filter": "filter",
     "phaser": "phaser", "matricks": "matricks", "macro": "makro", "makro": "makro", "record": "aufnehmen",
     "aufnehmen": "aufnehmen", "timecode": "timecode", "zeitcode": "timecode",
+    "clearall": "leeren_alles", "clearselection": "auswahl_weg", "knockout": "knockout", "rausnehmen": "knockout",
+    "solo": "solo", "release": "aus", "freigeben": "aus", "speed": "speed", "view": "view",
 }
+# Pool-Wörter für Delete, Label, Copy, Move (Wort -> Pool)
+POOL_VON_WORT = {"world": "world", "filter": "filter", "phaser": "phaser", "matricks": "matricks", "makro": "macro",
+                 "timecode": "timecode", "view": "view"}
 POOL_WOERTER = ("world", "filter", "phaser", "matricks")
 FEATURE_TEXT = {"dimmer": "Dimmer", "position": "Position", "gobo": "Gobo", "farbe": "Color", "strahl": "Beam"}
 # Werte der Attribute in der Befehlszeile: (kleinster, größter, Einheit). Prozent werden zu 0–1.
@@ -133,8 +146,10 @@ class Befehlszeile:
         if not teile:
             raise BefehlsFehler("Kein Befehl.")
         with self.show.sperre:
-            antwort = self._ausfuehren(teile)
             pult = self.show.pult
+            vorher = {id(schritt) for schritt in pult.oops}
+            antwort = self._ausfuehren(teile)
+            pult.oops_benennen(vorher, text)              # die Oops-Liste zeigt, welcher Befehl es war
             if (pult.aufnahme is not None and not self.im_makro and not self.im_timecode
                     and not makros.MAKRO_IM_MAKRO.match(text)):
                 pult.aufnahme_merken(text)             # Record Macro läuft: was geklappt hat, kommt hinein
@@ -201,11 +216,42 @@ class Befehlszeile:
                 name, i = self._name_bis_befehl(teile, i + 1)
                 antworten.append(getattr(self, "_" + wort)(name))
                 continue
+            if wort == "leeren" and i + 1 < len(teile) and self._wort(teile[i + 1]) == "alle":
+                wort, i = "leeren_alles", i + 1               # Clear All = ClearAll
             if wort == "leeren":
-                pult.clear()
-                antworten.append("Auswahl und Programmer geleert")
+                stufe = pult.clear_stufe()
+                antworten.append({"auswahl": "Auswahl weg (Programmer bleibt) – nochmal Clear: Programmer leer",
+                                  "alles": "Auswahl und Programmer geleert"}.get(stufe, "Nichts zu leeren"))
                 i += 1
                 continue
+            if wort == "leeren_alles":
+                antworten.append("Auswahl und Programmer geleert" if pult.clear() else "Nichts zu leeren")
+                i += 1
+                continue
+            if wort == "auswahl_weg":
+                antworten.append("Auswahl weg (Programmer bleibt)" if pult.auswahl_leeren() else "Nichts gewählt")
+                i += 1
+                continue
+            if wort == "knockout":
+                try:
+                    anzahl = pult.knockout()
+                except ValueError as fehler:
+                    raise BefehlsFehler(str(fehler)) from None
+                antworten.append(f"{anzahl} Geräte aus dem Programmer genommen")
+                i += 1
+                continue
+            if wort == "solo":
+                pult.solo = not pult.solo
+                antworten.append("Solo an: nur die gewählten Geräte leuchten" if pult.solo else "Solo aus")
+                i += 1
+                continue
+            if wort == "speed":
+                i, antwort = self._speed(teile, i + 1)
+                antworten.append(antwort)
+                continue
+            if wort == "view":
+                raise BefehlsFehler("Views wechselt und speichert man am Bildschirm: View 3 / Store View 3 in der "
+                                    "Befehlszeile unten im Pult.")
             if wort == "speichern":
                 i, antwort = self._speichern(teile, i + 1)
                 antworten.append(antwort)
@@ -329,6 +375,18 @@ class Befehlszeile:
                 text = " ".join(teile[i + 3:])
                 pult.seite_benennen(seite, text)
                 antworten.append(f"Seite {seite} heißt jetzt {text}" if text else f"Seite {seite} hat keinen Namen mehr")
+                i = len(teile)
+                continue
+            if wort == "label" and i + 1 < len(teile) and self._wort(teile[i + 1]) in POOL_VON_WORT:
+                art = POOL_VON_WORT[self._wort(teile[i + 1])]
+                nr, text = self._pool_nr(art, teile, i + 2), " ".join(teile[i + 3:]).strip().strip('"„“')
+                if not text:
+                    raise BefehlsFehler(f"Welcher Name? Zum Beispiel: Label {POOL_ARTEN[art]} {nr} Refrain")
+                try:
+                    eintrag = pult.pool_benennen(art, nr, text)
+                except ValueError as fehler:
+                    raise BefehlsFehler(str(fehler)) from None
+                antworten.append(f"{POOL_ARTEN[art]} {nr} heißt jetzt {eintrag['name']}")
                 i = len(teile)
                 continue
             if wort == "label" and i + 1 < len(teile) and self._wort(teile[i + 1]) == "preset":
@@ -772,6 +830,8 @@ class Befehlszeile:
         ziel = self._wort(teile[i]) if i < len(teile) else None
         if ziel in POOL_WOERTER or ziel in ("makro", "timecode"):
             return self._pool_speichern("macro" if ziel == "makro" else ziel, teile, i + 1)
+        if ziel == "view":
+            raise BefehlsFehler("Store View geht am Bildschirm: Store View 3 in der Befehlszeile unten im Pult.")
         if ziel == "preset":
             art, nr, i = self._kennung(teile, i + 1)
             name = " ".join(teile[i:]).strip().strip('"„“')    # der Rest ist der Name (wie bei Label)
@@ -850,6 +910,21 @@ class Befehlszeile:
     def _kopieren(self, teile: list, i: int, bewegen: bool) -> tuple:
         """Kopieren Cue 3 auf 5 [Überschreiben] / Bewegen Cue 3 auf 5, wahlweise mit Fader n davor."""
         pult = self.show.pult
+        ziel = self._wort(teile[i]) if i < len(teile) else None
+        if ziel in POOL_VON_WORT:                       # Copy Phaser 3 At 5 / Move Macro 2 At 7
+            art = POOL_VON_WORT[ziel]
+            von = self._pool_nr(art, teile, i + 1)
+            i += 2
+            if i < len(teile) and self._wort(teile[i]) == "auf":
+                i += 1
+            if i < len(teile) and self._wort(teile[i]) == ziel:
+                i += 1
+            nach = self._pool_nr(art, teile, i)
+            try:
+                pult.pool_kopieren(art, von, nach, verschieben=bewegen)
+            except ValueError as fehler:
+                raise BefehlsFehler(str(fehler)) from None
+            return i + 1, f"{POOL_ARTEN[art]} {von} {'ist jetzt' if bewegen else 'kopiert nach'} {POOL_ARTEN[art]} {nach}"
         beispiel = "Bewegen Cue 3 auf 5 (Move Cue 3 At 5)" if bewegen else "Kopieren Cue 3 auf 5 (Copy Cue 3 At 5)"
         nummer, i = self._optionaler_fader(teile, i)
         executor = pult.executor(nummer)
@@ -932,9 +1007,54 @@ class Befehlszeile:
         self.show.pult.zuweisen(nummer, art, ziel)
         return i, f"Fader {nummer}: {ziel or 'Tempo'}"
 
+    def _pool_nr(self, art: str, teile: list, i: int) -> int:
+        if i >= len(teile) or not teile[i].isdigit():
+            raise BefehlsFehler(f"Welche Nummer? Zum Beispiel: {POOL_ARTEN[art]} 3")
+        return int(teile[i])
+
+    def _speed(self, teile: list, i: int) -> tuple:
+        """Speed 1 At 120 (BPM), Speed 1 Off (anhalten), Speed 1 Musik (folgt dem Takt), Speed 1 Tap (tippen)."""
+        pult = self.show.pult
+        beispiel = "So geht es: Speed 1 At 120 (oder Speed 1 Off, Speed 1 Musik)"
+        if i >= len(teile) or not teile[i].isdigit() or not 1 <= int(teile[i]) <= 5:
+            raise BefehlsFehler(beispiel + " – Speed-Master 1 bis 5")
+        nr, i = int(teile[i]), i + 1
+        wort = self._wort(teile[i]) if i < len(teile) else None
+        try:
+            if wort == "auf" and i + 1 < len(teile):
+                text = teile[i + 1].replace(",", ".")
+                if self._wort(teile[i + 1]) == "aus" or text in ("0", "0.0"):
+                    pult.speed_setzen(nr, stopp=True)
+                    return i + 2, f"Speed {nr} angehalten"
+                try:
+                    bpm = float(text)
+                except ValueError:
+                    raise BefehlsFehler(beispiel) from None
+                pult.speed_setzen(nr, bpm=bpm)
+                return i + 2, f"Speed {nr}: {round(bpm, 1):g} BPM"
+            if wort == "aus":
+                pult.speed_setzen(nr, stopp=True)
+                return i + 1, f"Speed {nr} angehalten"
+            if i < len(teile) and teile[i].lower() in ("musik", "music"):
+                pult.speed_setzen(nr, quelle="musik", stopp=False)
+                return i + 1, f"Speed {nr} folgt der Musik"
+            if i < len(teile) and teile[i].lower() in ("tap", "learn", "tippen"):
+                pult.speed_tap(nr, time.monotonic())
+                return i + 1, f"Speed {nr}: Tap"
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+        raise BefehlsFehler(beispiel)
+
     def _loeschen(self, teile: list, i: int) -> tuple:
         pult = self.show.pult
         ziel = self._wort(teile[i]) if i < len(teile) else None
+        if ziel in POOL_VON_WORT:
+            art = POOL_VON_WORT[ziel]
+            nr = self._pool_nr(art, teile, i + 1)
+            if pult.pools.lesen(art, nr) is None:
+                raise BefehlsFehler(f"{POOL_ARTEN[art]} {nr} gibt es nicht.")
+            pult.pool_loeschen(art, nr)
+            return i + 2, f"{POOL_ARTEN[art]} {nr} gelöscht"
         if ziel == "fader":
             nummer, i = self._fader_nummer(teile, i + 1)
             pult.zuweisen(nummer, None)

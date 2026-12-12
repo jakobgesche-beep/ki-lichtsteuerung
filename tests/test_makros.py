@@ -34,7 +34,7 @@ def hell(show, geraet="par-1"):
 
 ZEILEN = [{"befehl": "Group PARs At 50", "warten": 2},
           {"befehl": "Group PARs At 100", "warten": "go"},
-          {"befehl": "Clear"}]
+          {"befehl": "ClearAll"}]
 
 
 def test_pruefen():

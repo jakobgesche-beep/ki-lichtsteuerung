@@ -1,7 +1,7 @@
 // Alle Fenster-Arten des frei belegbaren Felds. Der Schlüssel steht in gespeicherten Views (lichtsteuerung/ansicht.py).
 import { gruppenPool, geraetePool, presetPool, sequenzPool, phaserPool, allgemeinerPool } from "./pools.js";
 import { sequenceSheet, fixtureSheet } from "./sheets.js";
-import { executorFenster, speedFenster, matricksFenster, taktFenster, verlaufFenster } from "./bedienen.js";
+import { executorFenster, speedFenster, matricksFenster, taktFenster, verlaufFenster, oopsFenster } from "./bedienen.js";
 import { phaserEditor } from "./phaser_editor.js";
 import { dreiDFenster, layoutFenster } from "./buehne.js";
 import { chatFenster, ablaufFenster, x32Fenster } from "./mehr.js";
@@ -27,6 +27,7 @@ export const ARTEN = {
   matricks: matricksFenster,
   takt: taktFenster,
   verlauf: verlaufFenster,
+  oops: oopsFenster,
   drei_d: dreiDFenster,
   layout: layoutFenster,
   chat: chatFenster,

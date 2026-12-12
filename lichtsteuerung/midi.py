@@ -805,8 +805,8 @@ class Midi:
             pult.aktualisieren(nummer)
             self._melden(True, f"Update: Fader {nummer}")
         elif ziel == "clear":
-            pult.clear()
-            self._melden(True, "Programmer geleert")
+            stufe = pult.clear_stufe()                   # wie die Clear-Taste: erst Auswahl, dann Programmer
+            self._melden(True, "Auswahl weg – nochmal: Programmer leer" if stufe == "auswahl" else "Programmer geleert")
         elif ziel == "oops":
             self._melden(True, pult.rueckgaengig())
 

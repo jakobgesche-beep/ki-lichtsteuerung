@@ -8,7 +8,8 @@
 //
 // Wie am Pult: erst die Taste, dann das Ziel antippen (Fader, Cue, Pool-Platz, View).
 import { api, senden, t, meldung } from "./api.js";
-import { kontextBauen, MODI, MODUS_HILFE } from "./fenster/kontext.js";
+import { kontextBauen, feldBefehl, MODI, MODUS_HILFE } from "./fenster/kontext.js";
+import { befehleAbfangen } from "./befehl.js";
 import { feldBauen } from "./fenster/rahmen.js";
 import { drehreglerLeiste, FEATURE_REGLER } from "./drehregler.js";
 
@@ -16,6 +17,7 @@ const TASTEN = [
   ["store", "Store", "r"], ["update", "Update", "u"], ["assign", "Assign", "a"], ["delete", "Delete", "x"],
   ["copy", "Copy", "k"], ["move", "Move", "m"], ["label", "Label", "n"], ["edit", "Edit", "e"],
   ["oops", "Oops", "z"], ["clear", "Clear", "c"], ["highlight", "Highlight", "h"], ["blind", "Blind", "v"],
+  ["solo", "Solo", "o"], ["knockout", "Knockout", "q"],
 ];
 const FEATURES = [["dimmer", "Dimmer"], ["position", "Position"], ["gobo", "Gobo"], ["farbe", "Color"], ["strahl", "Beam"],
   ["fokus", "Focus"]];
@@ -60,7 +62,7 @@ export function arbeitsplatzSeite(wurzel) {
           Titel ziehen = verschieben, Ecke ziehen = Größe. ⚙ = Einstellungen des Fensters.
           „+ View“ speichert das Feld als Ansicht.</p></div>
         <div><b>Tasten</b><p>R Store · U Update · A Assign · X Delete · K Copy · M Move · N Label · E Edit<br>
-          Z Oops (⌘Z) · C Clear · H Highlight · V Blind · Esc bricht ab<br>
+          Z Oops (⌘Z) · C Clear (1× Auswahl, 2× Programmer) · H Highlight · V Blind · O Solo · Q Knockout · Esc bricht ab<br>
           <span class="leise">Not-Tasten immer: B Blackout · W Warmweiß · P Pause · S Strobo aus</span></p></div>
         <div><b>Befehlszeile</b> <span class="leise">(Ziffer oder Enter springt hinein)</span>
           <p><code>Group 2 At 80</code> · <code>Fixture 1 Thru 4 At Full</code><br>
@@ -268,11 +270,15 @@ export function arbeitsplatzSeite(wurzel) {
       await Promise.all([ctx.sequenzenLaden(), ctx.poolsLaden()]);
       ctx.sheetStand++; ctx.melden("sheet");
     } else if (id === "clear") {
-      await ctx.befehl("Clear");
+      const antwort = await ctx.befehl("Clear");
+      if (antwort?.antwort?.startsWith("Auswahl weg")) meldung(antwort.antwort, "ok");
     } else if (id === "highlight") {
       ctx.pultAnnehmen(await senden("/highlight", { an: !ctx.pult?.highlight }));
     } else if (id === "blind") {
       ctx.pultAnnehmen(await senden("/programmer/blind", { an: !ctx.pult?.blind }));
+    } else if (id === "solo" || id === "knockout") {
+      const antwort = await ctx.befehl(id === "solo" ? "Solo" : "Knockout");
+      if (antwort?.antwort) meldung(antwort.antwort, "ok");
     }
   }
 
@@ -285,6 +291,7 @@ export function arbeitsplatzSeite(wurzel) {
     $('[data-taste-pult="clear"]').classList.toggle("voll", voll);
     $('[data-taste-pult="highlight"]').classList.toggle("an", pult.highlight);
     $('[data-taste-pult="blind"]').classList.toggle("an", pult.blind);
+    $('[data-taste-pult="solo"]').classList.toggle("an", Boolean(pult.solo));
     $('[data-taste-pult="oops"]').disabled = !pult.oops;
     const leeren = $("[data-store-leeren]");
     if (pult.einstellungen && document.activeElement !== leeren) leeren.checked = pult.einstellungen.store_leeren;
@@ -423,6 +430,7 @@ export function arbeitsplatzSeite(wurzel) {
   const pultGeaendert = (ereignis) => { if (ereignis.detail) ctx.pultAnnehmen(ereignis.detail); };
   document.addEventListener("befehl-ausgefuehrt", nachBefehl);
   document.addEventListener("pult-geaendert", pultGeaendert);
+  const abfangenAus = befehleAbfangen((text) => feldBefehl(ctx, text));   // Store View, View 3, Edit Phaser 2
   ctx.befehlszeileSetzen = (text) => {
     const eingabe = document.getElementById("befehl");
     if (!eingabe) return;
@@ -477,6 +485,7 @@ export function arbeitsplatzSeite(wurzel) {
     document.removeEventListener("keydown", tasten);
     document.removeEventListener("befehl-ausgefuehrt", nachBefehl);
     document.removeEventListener("pult-geaendert", pultGeaendert);
+    abfangenAus();
     document.body.classList.remove("mit-pult");
     const zeile = document.getElementById("modus-hinweis");
     if (zeile) zeile.textContent = "";

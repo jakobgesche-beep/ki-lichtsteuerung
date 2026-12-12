@@ -399,8 +399,11 @@ def align(show, d, sitzung):
 
 
 def leeren(show, d, sitzung):
+    """Clear-Taste wie am Pult: 1× Auswahl weg, 2× Programmer leer. {"alles": true}: beides auf einmal."""
     with show.sperre:
-        show.pult.clear()
+        if d.get("alles"):
+            return {"stufe": "alles" if show.pult.clear() else ""}
+        return {"stufe": show.pult.clear_stufe()}
 
 
 def blind(show, d, sitzung):
@@ -414,7 +417,10 @@ def highlight(show, d, sitzung):
 
 
 def oops(show, d, sitzung):
+    """Oops: {} nimmt den letzten Schritt zurück, {"schritte": 3} die letzten drei (Oops-Liste)."""
     with show.sperre:
+        if d.get("schritte") is not None:
+            return {"text": show.pult.rueckgaengig_bis(int(_zahl(d, "schritte", 1, 50)))}
         return {"text": show.pult.rueckgaengig()}
 
 

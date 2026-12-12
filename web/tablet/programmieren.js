@@ -99,7 +99,7 @@ function tastenfeld(zeile, nachStore) {
     zielTaste("Label", "Label: Executor antippen", "label"),
     zielTaste("Delete", "Delete: Executor antippen (wird frei)", "frei"),
     ["Oops", () => befehl("oops").then((e) => meldung(e?.text || "Rückgängig", "ok")).catch(() => {})],
-    ["Clear", () => befehl("leeren").catch(() => {})],
+    ["Clear", () => befehl("leeren").then((e) => { if (e?.stufe === "auswahl") meldung("Auswahl weg – nochmal Clear: Programmer leer", "ok"); }).catch(() => {})],
     ["Highlt", () => befehl("highlight", { an: !stand.z.prog?.highlight }).catch(() => {})],
     ["Blind", () => befehl("blind", { an: !stand.z.prog?.blind }).catch(() => {})],
     ["Fixture", () => dazu("Fixture ")], ["Group", () => dazu("Group ")], ["Sequ", () => dazu("Sequenz ")], ["Exec", () => dazu("Fader ")],

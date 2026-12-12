@@ -260,3 +260,33 @@ export const verlaufFenster = {
     return { aktualisieren: (art) => { if (art === "verlauf") zeigen(); } };
   },
 };
+
+// Oops-Liste: die letzten Schritte, die Oops zurücknehmen kann (oben der neueste). „↶ bis hier“ nimmt alle bis dahin zurück.
+export const oopsFenster = {
+  kategorie: "Bedienen", titel: () => "Oops-Liste", hilfe: "Die letzten Schritte – bis zu einem bestimmten Schritt zurück",
+  standard: { w: 5, h: 3 },
+  baue(koerper, ctx) {
+    const malen = zeichner(koerper);
+    function zeigen() {
+      const liste = ctx.pult?.oops_liste ?? [];
+      malen(liste.length ? `<ol class="oops-liste">${liste.map((text, i) => `<li><span>${t(text)}</span>
+          <button class="klein" data-oops="${i + 1}" title="${i ? `Diesen und die ${i} neueren Schritte zurücknehmen` : "Nur den neuesten Schritt zurücknehmen"}">↶${i ? " bis hier" : ""}</button></li>`).join("")}</ol>`
+        : `<p class="leise">Noch nichts, was Oops zurücknehmen könnte.</p>`);
+    }
+    koerper.addEventListener("click", async (e) => {
+      const knopf = e.target.closest("[data-oops]");
+      if (!knopf) return;
+      const schritte = Number(knopf.dataset.oops);
+      if (schritte > 1 && !confirm(`${schritte} Schritte zurücknehmen?`)) return;
+      try {
+        const antwort = await ctx.aktion("oops", { schritte });
+        meldung(antwort.text, "ok");
+        await Promise.all([ctx.sequenzenLaden(), ctx.poolsLaden()]);
+        ctx.sheetStand = (ctx.sheetStand ?? 0) + 1;
+        ctx.melden("sheet");
+      } catch { /* Meldung kam schon */ }
+    });
+    zeigen();
+    return { aktualisieren: (art) => { if (art === "pult" || art === "live") zeigen(); } };
+  },
+};
