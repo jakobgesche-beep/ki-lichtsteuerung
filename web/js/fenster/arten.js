@@ -6,6 +6,7 @@ import { phaserEditor } from "./phaser_editor.js";
 import { dreiDFenster, layoutFenster } from "./buehne.js";
 import { chatFenster, ablaufFenster, x32Fenster } from "./mehr.js";
 import { makroEditor } from "./makro.js";
+import { timecodeFenster } from "./timecode.js";
 
 export const KATEGORIEN = ["Pools", "Sheets", "Bedienen", "Bühne", "Mehr"];
 
@@ -17,6 +18,7 @@ export const ARTEN = {
   phaser: phaserPool,
   pool: allgemeinerPool,
   makro_editor: makroEditor,
+  timecode: timecodeFenster,
   sequence_sheet: sequenceSheet,
   fixture_sheet: fixtureSheet,
   executor: executorFenster,

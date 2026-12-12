@@ -57,7 +57,11 @@ export async function poolModus(ctx, art, nr, eintrag, { abrufen }) {
       ctx.makroNr = nr;
       ctx.melden("makro");
       if (!document.querySelector(".fx-makro")) meldung("Macro bearbeiten: Fenster „Macro Editor“ öffnen (+ Fenster).");
-    } else meldung("Edit geht hier auf Phaser, Macros und Fader.");
+    } else if (art === "timecode") {
+      ctx.timecodeNr = nr;
+      ctx.melden("timecode");
+      if (!document.querySelector(".fx-timecode")) meldung("Timecode bearbeiten: Fenster „Timecode“ öffnen (+ Fenster).");
+    } else meldung("Edit geht hier auf Phaser, Macros, Timecodes und Fader.");
   } else if (modus === "assign") {
     meldung("Assign: erst eine Sequenz, Gruppe oder einen Speed-Master antippen, dann den Fader.");
   }
@@ -380,8 +384,11 @@ export const phaserPool = {
 
 // --- MAtricks-, View-, World- und Filter-Pool ------------------------------------------------------------------
 
-const POOL_NAMEN = { matricks: "MAtricks Pool", view: "View Pool", world: "World Pool", filter: "Filter Pool", macro: "Macro Pool" };
+const POOL_NAMEN = { matricks: "MAtricks Pool", view: "View Pool", world: "World Pool", filter: "Filter Pool", macro: "Macro Pool",
+  timecode: "Timecode Pool" };
 const FILTER_FEATURES = [["dimmer", "Dimmer"], ["position", "Position"], ["gobo", "Gobo"], ["farbe", "Color"], ["strahl", "Beam"]];
+
+const tcZeit = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 
 // Unter den Kacheln: Was die aktive World / der aktive Filter gerade macht (Filter: Features zum Anklicken)
 function poolFuss(art, ctx) {
@@ -395,6 +402,15 @@ function poolFuss(art, ctx) {
       ${m.wartet_go ? `<button class="klein haupt" data-makro-go="${m.nr}">Go</button>` : ""}<button class="klein" data-makro-stopp>Stopp</button></div>`;
     return `<div class="pool-fuss eine-zeile"><button class="klein" data-makro-aufnahme>● Aufnehmen</button>
       <span class="pool-fuss-text">Antippen = abspielen · Edit = bearbeiten</span></div>`;
+  }
+  if (art === "timecode") {
+    const l = ctx.pult?.timecode;
+    if (l?.aufnahme) return `<div class="pool-fuss eine-zeile aufnahme"><span class="pool-fuss-text">● Aufnahme Timecode ${l.nr} · ${l.neu} neu</span>
+      <button class="klein" data-tc-ende>Speichern</button><button class="klein" data-tc-stopp title="Stopp (speichert)">■</button></div>`;
+    if (l) return `<div class="pool-fuss eine-zeile"><span class="pool-fuss-text" title="${t(l.name)}">${l.pause ? "⏸" : "▶"} Timecode ${l.nr} · ${tcZeit(l.stelle)}${
+      l.takt === "intern" ? "" : " · mit Song"}</span><button class="klein" data-tc-stopp>Stopp</button></div>`;
+    return `<div class="pool-fuss eine-zeile"><button class="klein" data-tc-aufnahme>● Aufnehmen</button>
+      <span class="pool-fuss-text">Antippen = abspielen · Edit = Zeitleiste</span></div>`;
   }
   if (art === "world") {
     const w = ctx.pult?.world;
@@ -412,7 +428,7 @@ function poolFuss(art, ctx) {
 
 export const allgemeinerPool = {
   kategorie: "Pools", titel: (e) => POOL_NAMEN[e.art ?? "matricks"],
-  hilfe: "MAtricks, Views, Worlds (wählbare Geräte) oder Filter (was Store nimmt) speichern und abrufen",
+  hilfe: "MAtricks, Views, Worlds (wählbare Geräte), Filter (was Store nimmt), Macros oder Timecodes speichern und abrufen",
   standard: { w: 6, h: 2 }, standardEinst: { art: "matricks" },
   einstellungen: [{ name: "art", titel: "Pool", standard: "matricks", werte: () => POOL_NAMEN }, kachelEinstellung],
   baue(koerper, ctx, einst) {
@@ -421,7 +437,13 @@ export const allgemeinerPool = {
     function zeigen() {
       if (!ctx.pools) return;
       const aktiv = (nr) => (art === "view" && ctx.viewNr === nr) || (art === "world" && ctx.pult?.world?.nr === nr)
-        || (art === "filter" && ctx.pult?.filter?.nr === nr) || (art === "macro" && ctx.pult?.makro?.nr === nr);
+        || (art === "filter" && ctx.pult?.filter?.nr === nr) || (art === "macro" && ctx.pult?.makro?.nr === nr)
+        || (art === "timecode" && ctx.pult?.timecode?.nr === nr);
+      const tcText = (nr, e) => {
+        const l = ctx.pult?.timecode;
+        if (l?.nr === nr) return `${l.aufnahme ? "●" : l.pause ? "⏸" : "▶"} ${tcZeit(l.stelle)}`;
+        return `${e.song ? "♪ " : ""}${e.ereignisse?.length ?? 0} Ereignisse`;
+      };
       const makroText = (nr, e) => {
         const m = ctx.pult?.makro;
         if (m?.nr === nr) return m.wartet_go ? "⏸ wartet auf Go" : `▶ ${m.zeile}/${m.von}`;
@@ -430,7 +452,7 @@ export const allgemeinerPool = {
       malen(`<div class="${kachelKlasse(einst)}">${plaetze(ctx.pools.pools[art] ?? [], 6).map(([nr, e]) => kachel({
         nr, text: e?.name ?? "", daten: { nr }, unten: !e ? "" : art === "world" ? `${e.geraete?.length ?? 0} Geräte`
           : art === "filter" ? t(FILTER_FEATURES.filter(([k]) => e.features?.includes(k)).map(([, n]) => n).join(" · "))
-          : art === "macro" ? makroText(nr, e) : "",
+          : art === "macro" ? makroText(nr, e) : art === "timecode" ? tcText(nr, e) : "",
         klasse: `${e ? "" : "leer"} ${aktiv(nr) ? "aktiv" : ""}
           ${ctx.modusQuelle?.art === art && ctx.modusQuelle.nr === nr ? "quelle" : ""}`,
       })).join("")}</div>${poolFuss(art, ctx)}`);
@@ -449,6 +471,19 @@ export const allgemeinerPool = {
         const daten = d.makroGo !== undefined ? { nr: Number(d.makroGo) } : d.makroEnde !== undefined ? { aufnahme_ende: true }
           : d.makroVerwerfen !== undefined ? { aufnahme_verwerfen: true } : { stopp: true };
         return ctx.aktion("makro", daten).then(() => ctx.poolsLaden()).catch(() => {});
+      }
+      const tcKnopf = e.target.closest("[data-tc-ende], [data-tc-stopp], [data-tc-aufnahme]");
+      if (tcKnopf) {
+        const d = tcKnopf.dataset;
+        if (d.tcAufnahme !== undefined) {
+          const frei = Math.max(0, ...(ctx.pools.pools.timecode ?? []).map((x) => x.nr)) + 1;
+          const titel = prompt(`Aufnahme in Timecode ${frei}. Name:`, "");
+          if (titel === null) return;
+          return ctx.aktion("timecode", { aufnahme: frei, name: titel.trim() || undefined })
+            .then(() => meldung(`Aufnahme läuft: Go und Off auf den Fadern kommen in Timecode ${frei}.`, "ok")).catch(() => {});
+        }
+        return ctx.aktion("timecode", d.tcEnde !== undefined ? { aufnahme_ende: true } : { stopp: true })
+          .then(() => ctx.poolsLaden()).catch(() => {});
       }
       const feature = e.target.closest("[data-filter-feature]");
       if (feature) {
@@ -471,6 +506,6 @@ export const allgemeinerPool = {
       } catch { /* Meldung kam schon */ }
     });
     zeigen();
-    return { aktualisieren: (a) => { if ((a !== "live" || art === "macro") && a !== "verlauf") zeigen(); } };
+    return { aktualisieren: (a) => { if ((a !== "live" || art === "macro" || art === "timecode") && a !== "verlauf") zeigen(); } };
   },
 };

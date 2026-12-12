@@ -335,6 +335,29 @@ def makro(show, d, sitzung):
         return {"makro": pult.makro_starten(int(_zahl(d, "nr", 1, 999)), time.monotonic())}
 
 
+
+def timecode(show, d, sitzung):
+    """Timecode: {"nr", "ab_s"} abspielen, {"aufnahme": nr, "name", "ab_s"} aufnehmen, {"aufnahme_ende": true}
+    (Record Off: speichern, läuft weiter), {"pause": true}, {"setzen": Sekunden} (springen),
+    {"stopp": true} (nimmt er auf: speichern), {"stopp": true, "verwerfen": true}."""
+    jetzt = time.monotonic()
+    with show.sperre:
+        pult = show.pult
+        if d.get("stopp"):
+            eintrag = pult.timecode_stoppen(jetzt, speichern=not d.get("verwerfen"))
+            return {"eintrag": eintrag} if eintrag else {}
+        if d.get("pause"):
+            return {"pause": pult.timecode_pause(jetzt)}
+        if d.get("setzen") is not None:
+            pult.timecode_setzen(_zahl(d, "setzen", 0, 3 * 3600), jetzt)
+            return {"timecode": pult.timecode.info()}
+        if d.get("aufnahme_ende"):
+            return {"eintrag": pult.timecode_aufnahme_beenden(jetzt)}
+        ab = _zahl(d, "ab_s", 0, 3 * 3600) if d.get("ab_s") is not None else 0.0
+        if d.get("aufnahme") is not None:
+            return {"timecode": pult.timecode_aufnahme(int(_zahl(d, "aufnahme", 1, 999)), jetzt, d.get("name"), ab)}
+        return {"timecode": pult.timecode_starten(int(_zahl(d, "nr", 1, 999)), jetzt, ab)}
+
 def speed(show, d, sitzung):
     """Speed-Master: {"nr", "bpm"|"quelle"|"faktor"|"stopp"|"name"} oder {"nr", "tap": true} oder halb/doppelt."""
     nr = int(_zahl(d, "nr", 1, 5))
@@ -662,7 +685,7 @@ AKTIONEN: dict = {
     "haupt_pause": haupt_pause, "haupt_waehlen": haupt_waehlen, "override": override,
     # Programmieren
     "auswahl": auswahl, "werte": werte, "encoder": encoder, "xy": xy, "punkt": punkt, "effekt": effekt,
-    "effekt_weg": effekt_weg, "effekt_aendern": effekt_aendern, "pool": pool, "makro": makro, "speed": speed, "matricks": matricks, "align": align,
+    "effekt_weg": effekt_weg, "effekt_aendern": effekt_aendern, "pool": pool, "makro": makro, "timecode": timecode, "speed": speed, "matricks": matricks, "align": align,
     "leeren": leeren, "blind": blind, "highlight": highlight, "oops": oops,
     "preset": preset, "preset_speichern": preset_speichern, "kommando": kommando,
     "speichern": speichern, "cue_aendern": cue_aendern, "update": update, "zuweisen": zuweisen, "label": label, "tasten": tasten,

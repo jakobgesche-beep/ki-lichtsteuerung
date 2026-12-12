@@ -1124,6 +1124,14 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
         show.proben.weitere.loeschen(name, datei)
         return {"weitere": len(show.proben.weitere.liste(name))}
 
+    @app.get("/api/proben/{name}/ton")
+    def probe_ton(name: str):
+        """Die Aufnahme selbst (für das Timecode-Fenster: beim Programmieren mithören)."""
+        pfad = show.proben.ton_pfad(name)
+        if name not in show.proben.namen() or not pfad.exists():
+            raise ValueError("Zu dieser Probe gibt es keine Aufnahme.")
+        return FileResponse(pfad, media_type="audio/wav")
+
     @app.get("/api/proben/{name}/welle")
     def probe_welle(name: str):
         """Lautstärke über den Song für die Zeitleiste."""

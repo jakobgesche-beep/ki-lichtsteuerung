@@ -306,7 +306,7 @@ def test_katalog_hat_gruppen_und_arten(show):
     assert not any(k.startswith("gesang:") for k in schluessel)          # Gesang gibt es seit 4.0 nicht mehr
     assert "spot:Rednerpult" in schluessel and schluessel["grand"]["art"] == "regler"
     assert {a["gruppe"] for a in katalog} == {"Looks", "Halten und Not", "Show", "Cue-Tasten", "Programmieren",
-                                              "Moving Heads", "Farben", "Fader", "Macros"}
+                                              "Moving Heads", "Farben", "Fader", "Macros", "Timecode"}
 
 
 def test_belegen_ueber_den_server(show):

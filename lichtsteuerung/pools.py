@@ -1,4 +1,4 @@
-"""Pools wie am Profi-Pult: nummerierte Plätze für Phaser, MAtricks, Macros, Worlds, Filter und Views.
+"""Pools wie am Profi-Pult: nummerierte Plätze für Phaser, MAtricks, Macros, Worlds, Filter, Views und Timecodes.
 
 Alles steht in einer Datei (pools.json) neben der Fader-Belegung:
     {"phaser": [{"nr": 1, "name": "Kreis groß", "art": "kreis", "groesse": 0.8}, ...],
@@ -16,7 +16,7 @@ from typing import Callable, Optional
 from . import daten
 
 POOL_ARTEN = {"phaser": "Phaser", "matricks": "MAtricks", "macro": "Macro", "world": "World", "filter": "Filter",
-              "view": "View"}
+              "view": "View", "timecode": "Timecode"}
 MAX_NR = 999
 NAME_MAX = 32
 

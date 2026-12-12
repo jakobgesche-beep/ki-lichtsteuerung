@@ -50,6 +50,10 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Speichern World 2 Name   Store World 2 Name      Auswahl als World (Filter, Phaser, MAtricks genauso)
     Macro 3 / Macro Off                              Macro abspielen (wartet es auf Go: weiter) / anhalten
     Aufnehmen Macro 3 Name   Record Macro 3 Name     jeder Befehl danach kommt ins Macro – Record Off speichert
+    Timecode 1 / Go Timecode 1                       Timecode abspielen (folgt seinem Song, wenn der läuft)
+    Pause Timecode / Off Timecode                    eigene Uhr anhalten / Timecode stoppen
+    Aufnehmen Timecode 1     Record Timecode 1       jedes Go/Off auf den Fadern kommt mit der Zeit hinein
+    Speichern Timecode 2 Name  Store Timecode 2 Name leerer Timecode (Ereignisse im Fenster „Timecode“)
 """
 from __future__ import annotations
 
@@ -90,7 +94,7 @@ WOERTER = {
     "zoom": "attr_zoom", "focus": "attr_fokus", "fokus": "attr_fokus", "iris": "attr_iris", "frost": "attr_frost",
     "selfix": "selfix", "rate": "rate", "world": "world", "welt": "world", "filter": "filter",
     "phaser": "phaser", "matricks": "matricks", "macro": "makro", "makro": "makro", "record": "aufnehmen",
-    "aufnehmen": "aufnehmen",
+    "aufnehmen": "aufnehmen", "timecode": "timecode", "zeitcode": "timecode",
 }
 POOL_WOERTER = ("world", "filter", "phaser", "matricks")
 FEATURE_TEXT = {"dimmer": "Dimmer", "position": "Position", "gobo": "Gobo", "farbe": "Color", "strahl": "Beam"}
@@ -121,6 +125,7 @@ class Befehlszeile:
         self.sequenz: Optional[str] = None      # setzt die Oberfläche: dahin speichert "Speichern"
         self._weiter_bei = 0                    # wo es nach einem Wert mit „bis“ weitergeht
         self.im_makro = False                   # Befehlszeile eines laufenden Macros: nimmt nichts auf
+        self.im_timecode = False                # Befehlszeile eines laufenden Timecodes: nimmt nichts auf
 
     def ausfuehren(self, text: str) -> str:
         """Führt einen Befehl aus und gibt eine kurze Antwort zurück."""
@@ -130,7 +135,8 @@ class Befehlszeile:
         with self.show.sperre:
             antwort = self._ausfuehren(teile)
             pult = self.show.pult
-            if pult.aufnahme is not None and not self.im_makro and not makros.MAKRO_IM_MAKRO.match(text):
+            if (pult.aufnahme is not None and not self.im_makro and not self.im_timecode
+                    and not makros.MAKRO_IM_MAKRO.match(text)):
                 pult.aufnahme_merken(text)             # Record Macro läuft: was geklappt hat, kommt hinein
             return antwort
 
@@ -261,10 +267,18 @@ class Befehlszeile:
                 i += 2
                 antworten.append(f"Fader {nummer}: Rate {rate:g}×")
                 continue
-            if wort == "pause":
+            if wort == "pause" and not (i + 1 < len(teile) and self._wort(teile[i + 1]) == "timecode"):
                 nummer, i = self._optionaler_fader(teile, i + 1)
                 pausiert = pult.pause(nummer, time.monotonic())
                 antworten.append(f"Fader {nummer}: " + ("Pause" if pausiert else "läuft weiter"))
+                continue
+            if wort in ("go", "aus", "pause") and i + 1 < len(teile) and self._wort(teile[i + 1]) == "timecode":
+                i, antwort = self._timecode(teile, i + 2, wort)      # Go Timecode 1, Off Timecode, Pause Timecode
+                antworten.append(antwort)
+                continue
+            if wort == "timecode":
+                i, antwort = self._timecode(teile, i + 1, None)
+                antworten.append(antwort)
                 continue
             if wort in ("go", "zurueck", "aus"):
                 nummer, i = self._optionaler_fader(teile, i + 1)
@@ -636,8 +650,13 @@ class Befehlszeile:
         pult = self.show.pult
         if self.im_makro:
             raise BefehlsFehler("Ein Macro kann nichts aufnehmen.")
+        if i < len(teile) and self._wort(teile[i]) == "timecode":
+            return self._timecode_aufnehmen(teile, i + 1)
         if i < len(teile) and self._wort(teile[i]) == "makro":
             i += 1
+        elif (pult.aufnahme is None and pult.timecode is not None and pult.timecode.aufnahme
+              and not (i < len(teile) and teile[i].isdigit())):
+            return self._timecode_aufnehmen(teile, i)               # Record Off, während ein Timecode aufnimmt
         if i < len(teile) and teile[i].isdigit():
             name = " ".join(teile[i + 1:]).strip().strip('"„“')
             try:
@@ -652,6 +671,56 @@ class Befehlszeile:
         except ValueError as fehler:
             raise BefehlsFehler(str(fehler)) from None
         return i, f"Macro {eintrag['nr']} „{eintrag['name']}“ gespeichert ({len(eintrag['zeilen'])} Zeilen)"
+
+    def _timecode(self, teile: list, i: int, befehl: Optional[str]) -> tuple:
+        """Timecode 1 / Go Timecode 1 (abspielen, angehalten: weiter), Off Timecode / Timecode Off, Pause Timecode."""
+        pult, jetzt = self.show.pult, time.monotonic()
+        if self.im_timecode:
+            raise BefehlsFehler("Ein Timecode startet keinen Timecode.")
+        nr = None
+        if i < len(teile) and teile[i].isdigit():
+            nr, i = int(teile[i]), i + 1
+        if befehl is None and i < len(teile) and self._wort(teile[i]) in ("aus", "pause"):
+            befehl, i = self._wort(teile[i]), i + 1                  # Timecode Off / Timecode 1 Pause
+        lauf = pult.timecode
+        try:
+            if befehl == "aus":
+                if lauf is None or (nr is not None and lauf.nr != nr):
+                    return i, "Es läuft kein Timecode." if lauf is None else f"Timecode {nr} läuft nicht."
+                eintrag = pult.timecode_stoppen(jetzt)
+                return i, f"Timecode {lauf.nr} gestoppt" + (f", Aufnahme gespeichert ({len(eintrag['ereignisse'])} Ereignisse)"
+                                                            if eintrag else "")
+            if befehl == "pause":
+                steht = pult.timecode_pause(jetzt)
+                return i, f"Timecode {pult.timecode.nr}: " + ("angehalten" if steht else "läuft weiter")
+            if nr is None:
+                raise BefehlsFehler("So geht es: Timecode 1 (abspielen), Off Timecode, Record Timecode 1")
+            if lauf is not None and lauf.nr == nr and lauf.pause_bei is not None:
+                lauf.pause(jetzt)
+                return i, f"Timecode {nr}: läuft weiter"
+            info = pult.timecode_starten(nr, jetzt)
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+        takt = {"song": f" mit dem Song „{info['song']}“", "probe": f" mit der Probe „{info['song']}“"}.get(info["takt"], "")
+        return i, f"Timecode {nr} „{info['name']}“ läuft{takt}"
+
+    def _timecode_aufnehmen(self, teile: list, i: int) -> tuple:
+        """Record Timecode 1 Name (Aufnahme an) und Record Off / Record Timecode Off (Aufnahme speichern, läuft weiter)."""
+        pult, jetzt = self.show.pult, time.monotonic()
+        if self.im_timecode:
+            raise BefehlsFehler("Ein Timecode nimmt nichts auf.")
+        try:
+            if i < len(teile) and teile[i].isdigit():
+                name = " ".join(teile[i + 1:]).strip().strip('"„“')
+                info = pult.timecode_aufnahme(int(teile[i]), jetzt, name or None)
+                return len(teile), (f"Aufnahme Timecode {info['nr']} „{info['name']}“: Go und Off auf den Fadern "
+                                    "kommen mit der Zeit hinein, Record Off speichert")
+            if i < len(teile) and self._wort(teile[i]) == "aus":
+                i += 1
+            eintrag = pult.timecode_aufnahme_beenden(jetzt)
+        except ValueError as fehler:
+            raise BefehlsFehler(str(fehler)) from None
+        return i, f"Timecode {eintrag['nr']} „{eintrag['name']}“ gespeichert ({len(eintrag['ereignisse'])} Ereignisse)"
 
     def _pool_abrufen(self, art: str, teile: list, i: int) -> tuple:
         """World 2, World Off, Filter 3, Filter Off, Phaser 4, MAtricks 2."""
@@ -701,7 +770,7 @@ class Befehlszeile:
         Gibt es den Cue schon und steht keine Art dabei, wird er überschrieben."""
         pult = self.show.pult
         ziel = self._wort(teile[i]) if i < len(teile) else None
-        if ziel in POOL_WOERTER or ziel == "makro":
+        if ziel in POOL_WOERTER or ziel in ("makro", "timecode"):
             return self._pool_speichern("macro" if ziel == "makro" else ziel, teile, i + 1)
         if ziel == "preset":
             art, nr, i = self._kennung(teile, i + 1)

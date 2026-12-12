@@ -86,6 +86,53 @@ body.mit-pult .quellen { display: none; }
 .makro-warten { white-space: nowrap; font-size: 11px; color: var(--d-leise); }
 .fx .makro-warten input[type=number] { width: 48px; }
 .makro-zeilen tr.dran td { background: color-mix(in srgb, var(--gruen) 18%, transparent); }
+
+/* Timecode-Fenster: Zeitleiste mit Spuren */
+.fx-timecode { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.tc-kopf, .tc-transport, .tc-ereignis { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; }
+.fx-timecode label { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--d-leise); font-size: 12px; }
+.fx-timecode label input:not([type=checkbox]), .fx-timecode label select { display: inline-block; width: 64px; margin: 0; }
+.fx-timecode input, .fx-timecode select { padding: 2px 4px; font-size: 12px; }
+.tc-kopf select { max-width: 180px; }
+.tc-kopf input[type="number"] { width: 64px; }
+.tc-transport .tc-zeit { font-family: var(--d-zahl); font-size: 13px; min-width: 116px; padding: 0 4px; }
+.tc-transport .tc-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%; }
+.tc-transport .tc-luecke { flex: 1; }
+.tc-transport button.an { border-color: var(--d-laeuft); color: var(--d-laeuft); }
+.tc-transport .tc-rec { color: var(--d-gefahr); }
+.tc-transport .tc-rec.an { background: var(--d-gefahr); color: #fff; border-color: var(--d-gefahr); }
+.tc-feld { flex: 1; min-height: 90px; overflow: auto; background: var(--d-feld); border: 1px solid var(--d-linie);
+  border-radius: var(--d-radius); outline: none; }
+.tc-feld:focus-visible { border-color: var(--d-linie-hell); }
+.tc-innen { position: relative; min-height: 100%; }
+.tc-lineal { position: relative; height: 18px; border-bottom: 1px solid var(--d-linie); cursor: pointer;
+  font-family: var(--d-zahl); font-size: 10px; color: var(--d-leise); }
+.tc-lineal span { position: absolute; top: 2px; padding-left: 3px; border-left: 1px solid var(--d-linie-hell); height: 14px; }
+.tc-teile { position: relative; height: 18px; cursor: pointer; }
+.tc-teile span { position: absolute; top: 2px; height: 14px; border-radius: 2px; font-size: 10px; color: #fff; padding: 0 3px;
+  overflow: hidden; white-space: nowrap; background: #3d6a94; }
+.tc-teile .ruhig { background: #2f4a63; } .tc-teile .stark { background: #8a5a1c; } .tc-teile .hoehepunkt { background: #a33a30; }
+.tc-welle { display: block; height: 32px; cursor: pointer; }
+.tc-welle polygon { fill: color-mix(in srgb, var(--d-laeuft) 35%, transparent); }
+.tc-spur { position: relative; border-bottom: 1px solid var(--d-linie); cursor: crosshair; }
+.tc-spur:nth-child(odd) { background: color-mix(in srgb, var(--d-kachel) 35%, transparent); }
+.tc-spurname { position: sticky; left: 0; display: inline-block; padding: 1px 6px; height: 13px; line-height: 12px;
+  font-size: 10px; color: var(--d-leise); pointer-events: none; max-width: 200px;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tc-e { position: absolute; top: 3px; height: 19px; line-height: 19px; padding: 0 6px; border-radius: 3px; font-size: 11px;
+  white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: grab; touch-action: none; z-index: 1;
+  background: color-mix(in srgb, var(--d-laeuft) 30%, var(--d-kachel)); border-left: 2px solid var(--d-laeuft); }
+.tc-e.aus { background: var(--d-kachel); border-left-color: var(--d-getrackt); color: var(--d-leise); }
+.tc-e.befehl { background: color-mix(in srgb, var(--d-fokus) 28%, var(--d-kachel)); border-left-color: var(--d-fokus);
+  font-family: var(--d-zahl); }
+.tc-e.gewaehlt { outline: 2px solid var(--d-auswahl); z-index: 3; }
+.tc-ende { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--d-schwach); pointer-events: none; }
+.tc-marke { position: absolute; top: 0; bottom: 0; left: 0; width: 0; border-left: 2px solid var(--d-programmer);
+  pointer-events: none; z-index: 4; }
+.tc-tipp { padding: 8px; }
+.tc-ereignis { min-height: 26px; }
+.tc-ereignis .tc-befehl { flex: 1; min-width: 140px; width: auto; font-family: var(--d-zahl); }
+.tc-leer { padding: 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; font-size: 12px; }
 .fx .kachel { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   padding: 13px 4px 5px; min-height: 52px; background: var(--d-kachel); border: 1px solid var(--d-linie); border-radius: 3px;
   color: var(--d-text); font-size: 12px; line-height: 1.15; overflow: hidden; }

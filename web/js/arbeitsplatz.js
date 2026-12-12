@@ -110,7 +110,7 @@ export function arbeitsplatzSeite(wurzel) {
       if (name === null) return;
       return ctx.viewSpeichern(nr, name.trim() || undefined);
     }
-    const POOL_TEXT = { phaser: "Phaser", matricks: "MAtricks", world: "World", filter: "Filter" };
+    const POOL_TEXT = { phaser: "Phaser", matricks: "MAtricks", world: "World", filter: "Filter", timecode: "Timecode" };
     if (POOL_TEXT[art]) {
       // World: die Auswahl wird die World. Filter: die Features, die im Programmer stehen.
       const name = eintrag?.name ?? prompt(`Name für ${POOL_TEXT[art]} ${nr}:`, "");

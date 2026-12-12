@@ -25,7 +25,7 @@ from collections import deque
 from pathlib import Path
 from typing import Optional
 
-from . import ansicht as ansicht_mod, daten, makros, matricks as mx, presets as pr, showtasten
+from . import ansicht as ansicht_mod, daten, makros, matricks as mx, presets as pr, showtasten, timecode as tc
 from .cues import Sequenzen, index_von_nr, ist_nr, naechste_nr, nr_dazwischen, nr_text, nr_wert, nummern_ordnen
 from .herkunft import Herkunft
 from .phaser import (BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, Effekte, ebene_von, effekt_sorte,  # noqa: F401 (für andere Module)
@@ -293,6 +293,8 @@ def _ziel_loser_pruefer(art: str):
             return pr.pruefe_features(eintrag.get("features"))
         if art == "macro":
             return makros.pruefe(eintrag)
+        if art == "timecode":
+            return tc.pruefe(eintrag)
         return []
     return pruefen
 
@@ -534,6 +536,10 @@ class Pult:
         self.makro: Optional[makros.Lauf] = None   # Macro, das gerade läuft
         self.aufnahme: Optional[dict] = None       # Record Macro: {"nr", "name", "zeilen"}
         self._makro_zeile = None                   # eigene Befehlszeile für Macros (zeichnet nichts auf)
+        self.timecode: Optional[tc.Lauf] = None    # Timecode, der gerade läuft (oder aufnimmt)
+        self._tc_bekannt: dict = {}                # beim Aufnehmen: Fader -> (Sequenz, Cue) beim letzten Bild
+        self._tc_zeile = None                      # eigene Befehlszeile für Befehle im Timecode
+        self._tc_auto: Optional[tuple] = None      # (Song, Folger/Tondatei): für diesen Start lief der Timecode schon
         self.auswahl = []              # gewählte Geräte, wie die gelbe Auswahl bei grandMA
         self.executoren = [Executor(n, STANDARD_MISCHUNG) for n in range(1, ANZAHL_EXECUTOREN + 1)]
         self.song_platz = Executor(SONG_NUMMER)
@@ -1672,6 +1678,11 @@ class Pult:
             elif art == "macro":
                 raise ValueError("Macros nimmt man auf: Record Macro 3, dann die Befehle, dann Record Off. "
                                  "Oder Zeilen im Fenster „Macro Editor“ eintragen.")
+            elif art == "timecode":
+                if nr not in (None, "") and self.pools.lesen("timecode", nr) is not None:
+                    raise ValueError(f"Timecode {nr} gibt es schon. Ändern im Fenster „Timecode“, "
+                                     f"dazu aufnehmen mit Record Timecode {nr}.")
+                inhalt = {"dauer_s": tc.STANDARD_DAUER_S, "ereignisse": []}
             elif art == "filter":
                 da = {pr.FEATURE_VON[k] for werte in self.programmer.werte.values() for k in werte if k in pr.FEATURE_VON}
                 da |= {pr.PHASER_FEATURE.get(f, f) for e in self.programmer.effekte
@@ -1709,6 +1720,14 @@ class Pult:
             self.filter_setzen(None if self.filter == eintrag["nr"] else eintrag["nr"])
         elif art == "macro":
             self.makro_starten(eintrag["nr"], time.monotonic())
+        elif art == "timecode":
+            jetzt = time.monotonic()
+            if self.timecode is not None and self.timecode.nr == eintrag["nr"] and self.timecode.takt == "intern":
+                self.timecode.pause(jetzt)              # nochmal antippen: anhalten / weiter
+            elif self.timecode is not None and self.timecode.nr == eintrag["nr"]:
+                self.timecode_stoppen(jetzt)
+            else:
+                self.timecode_starten(eintrag["nr"], jetzt)
         return eintrag
 
     # --- Macros ---------------------------------------------------------------------------------------------
@@ -1782,6 +1801,251 @@ class Pult:
     def aufnahme_info(self) -> Optional[dict]:
         a = self.aufnahme
         return {"nr": a["nr"], "name": a["name"], "zeilen": len(a["zeilen"])} if a else None
+
+    # --- Timecode -----------------------------------------------------------------------------------------
+
+    def _tc_befehlszeile(self):
+        if self._tc_zeile is None:
+            from .befehle import Befehlszeile
+            self._tc_zeile = Befehlszeile(self.show)
+            self._tc_zeile.im_timecode = True
+        return self._tc_zeile
+
+    def _tc_eintrag(self, nr) -> Optional[dict]:
+        """Der Pool-Eintrag, wie er gerade ist (kein Abzug: Änderungen im Fenster wirken sofort)."""
+        return self.pools.nach_nr("timecode").get(str(nr))
+
+    def _tc_takt(self, song: Optional[str]) -> str:
+        """Woher die Uhr kommt: Läuft gerade der Song (Song-Start oder Probe ansehen), von dort. Sonst eigene Uhr."""
+        if song:
+            spieler = getattr(self.show, "song", None)
+            if spieler is not None and spieler.folger is not None and spieler.name == song:
+                return "song"
+            audio = getattr(self.show, "audio", None)
+            if audio is not None and getattr(audio, "name", None) == f"Probe: {song}":
+                return "probe"
+        return "intern"
+
+    def _tc_stelle(self, lauf: tc.Lauf, jetzt: float) -> Optional[float]:
+        """Wo die Uhr steht. None: Der Song, dem der Timecode folgt, läuft nicht mehr."""
+        if lauf.takt == "song":
+            spieler = getattr(self.show, "song", None)
+            if spieler is None or spieler.folger is None or spieler.name != lauf.song:
+                return None
+            return float(spieler.folger.stelle)
+        if lauf.takt == "probe":
+            audio = self.show.audio
+            return audio.position_s() if getattr(audio, "name", None) == f"Probe: {lauf.song}" else None
+        return lauf.intern(jetzt)
+
+    def timecode_starten(self, nr, jetzt: float, ab_s: float = 0.0, aufnahme: bool = False,
+                         name: Optional[str] = None, takt: Optional[str] = None) -> dict:
+        """Timecode abspielen (oder aufnehmen). Läuft sein Song gerade, folgt er dem Song, sonst der eigenen Uhr."""
+        eintrag = self.pools.lesen("timecode", nr)
+        if eintrag is None and not aufnahme:
+            raise ValueError(f"Timecode {nr} ist leer. Aufnehmen: Record Timecode {nr}.")
+        if eintrag is None:
+            if not isinstance(nr, int) or isinstance(nr, bool) or not 1 <= nr <= 999:
+                raise ValueError("Timecode-Nummern gehen von 1 bis 999.")
+            spieler = getattr(self.show, "song", None)
+            song = spieler.name if spieler is not None and spieler.folger is not None else None
+            eintrag = {"nr": nr, "name": " ".join(str(name or "").split())[:32] or f"Timecode {nr}",
+                       "dauer_s": tc.STANDARD_DAUER_S, "ereignisse": [], **({"song": song} if song else {})}
+        elif name:
+            eintrag["name"] = " ".join(str(name).split())[:32]
+        if self.timecode is not None:
+            self.timecode_stoppen(jetzt)
+        lauf = tc.Lauf(eintrag, jetzt, ab_s, takt or self._tc_takt(eintrag.get("song")), aufnahme)
+        self.timecode = lauf
+        if aufnahme:
+            self._tc_stand_merken()
+        return lauf.info()
+
+    def timecode_aufnahme(self, nr, jetzt: float, name: Optional[str] = None, ab_s: float = 0.0) -> dict:
+        """Record Timecode 3: läuft er schon, nimmt er ab jetzt auf. Sonst startet er (bei ab_s) und nimmt auf."""
+        lauf = self.timecode
+        if lauf is not None and lauf.nr == nr:
+            lauf.aufnahme = True
+            if name:
+                lauf.name = " ".join(str(name).split())[:32]
+            self._tc_stand_merken()
+            return lauf.info()
+        return self.timecode_starten(nr, jetzt, ab_s, aufnahme=True, name=name)
+
+    def timecode_pause(self, jetzt: float) -> bool:
+        lauf = self.timecode
+        if lauf is None:
+            raise ValueError("Es läuft kein Timecode.")
+        if lauf.takt != "intern":
+            raise ValueError("Dieser Timecode folgt dem Song: Anhalten geht dort (Song stoppen).")
+        return lauf.pause(jetzt)
+
+    def timecode_setzen(self, stelle: float, jetzt: float) -> None:
+        """In der Zeitleiste klicken: dorthin springen. Folgt er dem Song, springt der Song mit."""
+        lauf = self.timecode
+        if lauf is None:
+            raise ValueError("Es läuft kein Timecode.")
+        stelle = max(0.0, float(stelle))
+        if lauf.takt == "song":
+            self.show.song.folger.setzen(stelle)
+        elif lauf.takt == "probe":
+            quelle = self.show.audio.quelle
+            if quelle is not None and hasattr(quelle, "stelle"):
+                quelle.stelle = int(stelle * 44100) % max(1, len(quelle.ton))
+        lauf.setzen(stelle, jetzt)
+
+    def _tc_aufnahme_speichern(self, lauf: tc.Lauf) -> Optional[dict]:
+        """Das Aufgenommene in den Pool (ein Oops-Schritt). Der Timecode wird länger, wenn nötig."""
+        neu, lauf.neu, lauf.aufnahme = lauf.neu, [], False
+        if not neu:
+            return None
+        alt = self.pools.lesen("timecode", lauf.nr)
+        ereignisse = tc.zusammenfuehren((alt or {}).get("ereignisse", []), neu)
+        inhalt = {k: v for k, v in (alt or {}).items() if k not in ("nr", "name")}
+        inhalt["ereignisse"] = ereignisse
+        inhalt["dauer_s"] = round(min(tc.MAX_DAUER_S, max(inhalt.get("dauer_s", tc.STANDARD_DAUER_S),
+                                                          ereignisse[-1]["t"] + 5.0)), 1)
+        if lauf.song and "song" not in inhalt:
+            inhalt["song"] = lauf.song
+        return self.pool_speichern("timecode", lauf.nr, lauf.name, inhalt)
+
+    def timecode_aufnahme_beenden(self, jetzt: float) -> dict:
+        """Record Off: Das Aufgenommene speichern, der Timecode läuft weiter."""
+        lauf = self.timecode
+        if lauf is None or not lauf.aufnahme:
+            raise ValueError("Es läuft keine Timecode-Aufnahme. Starten: Record Timecode 1.")
+        if not lauf.neu:
+            lauf.aufnahme = False
+            raise ValueError(f"Nichts aufgenommen: Timecode {lauf.nr} bleibt, wie er war.")
+        return self._tc_aufnahme_speichern(lauf)
+
+    def timecode_stoppen(self, jetzt: float, speichern: bool = True) -> Optional[dict]:
+        """Stopp. Hat er aufgenommen, kommt das Neue in den Pool (ein Oops-Schritt). „Am Ende aus“: seine Fader aus."""
+        lauf, self.timecode = self.timecode, None
+        if lauf is None:
+            return None
+        eintrag = self._tc_aufnahme_speichern(lauf) if lauf.aufnahme and speichern else None
+        quelle = eintrag or self._tc_eintrag(lauf.nr)
+        if lauf.ende_aus and quelle:
+            for nummer in tc.executoren(quelle.get("ereignisse", [])):
+                executor = self._tc_executor(nummer)
+                if executor is not None and executor.index >= 0:
+                    executor.aus(jetzt)
+        return eintrag
+
+    def _tc_executor(self, nummer: int) -> Optional[Executor]:
+        """Ein Fader, den der Timecode steuern darf (Sequenz, nicht gerade vom Song gesteuert)."""
+        if not 1 <= nummer <= ANZAHL_EXECUTOREN:
+            return None
+        executor = self.executoren[nummer - 1]
+        return executor if executor.art == "sequenz" and not executor.zeitcode else None
+
+    def _tc_stand_merken(self) -> None:
+        self._tc_bekannt = {e.nummer: (e.sequenz["name"] if e.sequenz else None, e.index) for e in self.executoren}
+
+    def _tc_hand(self, lauf: tc.Lauf) -> None:
+        """Aufnahme: Was hat sich seit dem letzten Bild an den Fadern geändert? (Go, Go−, Goto, Off, Flash …)"""
+        for executor in self.executoren:
+            stand = (executor.sequenz["name"] if executor.sequenz else None, executor.index)
+            if self._tc_bekannt.get(executor.nummer, stand) == stand or self._tc_executor(executor.nummer) is None:
+                continue
+            if executor.index < 0:
+                lauf.merken({"executor": executor.nummer, "aktion": "aus"})
+            else:
+                cue = executor.sequenz["cues"][executor.index]
+                lauf.merken({"executor": executor.nummer, "aktion": "cue", "cue": cue.get("nr", executor.index + 1)})
+
+    def _tc_ausloesen(self, lauf: tc.Lauf, ereignis: dict, jetzt: float) -> None:
+        wann = tc.zeit_text(ereignis["t"])
+        if ereignis["aktion"] == "befehl":
+            try:
+                self._tc_befehlszeile().ausfuehren(ereignis["befehl"])
+            except Exception as fehler:            # ein kaputtes Ereignis darf nie die Show anhalten
+                self.hinweis(f"Timecode {lauf.nr} bei {wann} („{ereignis['befehl']}“): {fehler}", jetzt)
+            return
+        nummer = ereignis["executor"]
+        executor = self._tc_executor(nummer)
+        if executor is None:
+            self.hinweis(f"Timecode {lauf.nr} bei {wann}: Auf Fader {nummer} liegt keine Sequenz.", jetzt)
+            return
+        if ereignis["aktion"] == "aus":
+            if executor.index >= 0:
+                executor.aus(jetzt)
+            return
+        index = index_von_nr(executor.sequenz, ereignis["cue"])
+        if index is None:
+            self.hinweis(f"Timecode {lauf.nr} bei {wann}: Fader {nummer} hat keinen Cue {nr_text(ereignis['cue'])}.",
+                         jetzt)
+        elif executor.index != index:
+            self._fader_hoch(executor, nummer, jetzt)     # wie Goto, aber der Haupt-Fader bleibt, wie er war
+            executor.gehe_zu(index, jetzt)
+            self.zaehler += 1
+            executor.reihenfolge = self.zaehler
+
+    def _tc_stellen(self, lauf: tc.Lauf, ereignisse: list, stelle: float, jetzt: float) -> None:
+        """Nach einem Sprung: jeden Fader des Timecodes so, wie er an dieser Stelle steht."""
+        for nummer, ereignis in tc.stand_bei(ereignisse, stelle).items():
+            executor = self._tc_executor(nummer)
+            if executor is None:
+                continue
+            if ereignis is None or ereignis["aktion"] == "aus":
+                if executor.index >= 0:
+                    executor.aus(jetzt)
+            else:
+                self._tc_ausloesen(lauf, ereignis, jetzt)
+
+    def _tc_song_start(self) -> None:
+        """Song-Start und Probe ansehen: Gehört ein Timecode zu diesem Song, läuft er von selbst mit (einmal pro Start).
+        _tc_auto hält den Folger (oder die Tondatei) dieses Starts fest: ein neuer Start ist ein neues Objekt."""
+        spieler, audio = getattr(self.show, "song", None), getattr(self.show, "audio", None)
+        if spieler is not None and spieler.folger is not None and spieler.name:
+            song, start, takt = spieler.name, spieler.folger, "song"
+        elif audio is not None and str(getattr(audio, "name", "")).startswith("Probe: ") and audio.quelle is not None:
+            song, start, takt = audio.name[len("Probe: "):], audio.quelle, "probe"
+        else:
+            self._tc_auto = None
+            return
+        if self._tc_auto is not None and self._tc_auto[1] is start:
+            return
+        self._tc_auto = (song, start)
+        if self.timecode is not None and (self.timecode.aufnahme or self.timecode.song == song):
+            if self.timecode.song == song:
+                self.timecode.takt = takt              # lief schon von Hand: ab jetzt im Takt des Songs
+            return
+        passend = [e for e in self.pools.liste("timecode") if e.get("song") == song]
+        if passend:
+            self.timecode_starten(passend[0]["nr"], time.monotonic(), takt=takt)
+
+    def _timecode_weiter(self, jetzt: float) -> None:
+        """Jedes Bild: Uhr weiter, fällige Ereignisse auslösen (nach einem Sprung: alle Fader neu stellen)."""
+        self._tc_song_start()
+        lauf = self.timecode
+        if lauf is None:
+            return
+        eintrag = self._tc_eintrag(lauf.nr)
+        if eintrag is None and not lauf.aufnahme:
+            self.timecode = None                  # im Pool gelöscht
+            return
+        ereignisse = (eintrag or {}).get("ereignisse", [])
+        if eintrag is not None:
+            lauf.dauer, lauf.ende_aus = float(eintrag.get("dauer_s", lauf.dauer)), bool(eintrag.get("ende_aus", True))
+        stelle = self._tc_stelle(lauf, jetzt)
+        if stelle is None:                       # der Song ist vorbei (oder gestoppt)
+            self.timecode_stoppen(jetzt)
+            return
+        sprung, faellig = lauf.weiter(stelle, ereignisse)
+        if lauf.aufnahme and not sprung:
+            self._tc_hand(lauf)
+        if sprung:
+            self._tc_stellen(lauf, ereignisse, stelle, jetzt)
+        for ereignis in faellig:
+            self._tc_ausloesen(lauf, ereignis, jetzt)
+            if self.timecode is not lauf:        # ein Befehl hat ihn gestoppt
+                return
+        if lauf.aufnahme:
+            self._tc_stand_merken()
+        if lauf.am_ende:
+            self.timecode_stoppen(jetzt)
 
     # --- World und Filter ---------------------------------------------------------------------------------
 
@@ -2184,6 +2448,7 @@ class Pult:
         self.effekte.takt(dauer, musik_bpm, beat, eins, takt_stelle)
         self._makro_weiter(jetzt)
         self._vorgemerkte(jetzt)
+        self._timecode_weiter(jetzt)
         self.meldungen = []
         for executor in self.executoren + [self.automatik_platz]:
             if executor.flash_seit is not None and jetzt - executor.flash_seit > FLASH_MAX_S:
@@ -2236,6 +2501,8 @@ class Pult:
                 self.belegung_speichern()
             except OSError:
                 self._speichern_ab = jetzt + 5.0
+        if self.timecode is not None and self.timecode.aufnahme:
+            self._tc_stand_merken()              # was jetzt (auch durch Folgen) passiert ist, war nicht die Hand
         return zustand
 
     def _swop(self, swop: list, automatik: dict, zustand: dict, jetzt: float) -> dict:
@@ -2569,6 +2836,7 @@ class Pult:
             "speed": self.speed_info(), "matricks": dict(self.matricks), "matricks_kurz": mx.kurz(self.matricks),
             "ziel": self.ziel_geraete(), "align": self.align, "world": self.world_info(), "filter": self.filter_info(),
             "makro": self.makro.info() if self.makro is not None else None, "aufnahme": self.aufnahme_info(),
+            "timecode": self.timecode.info() if self.timecode is not None else None,
             "tasten": {"look": self.look if self.tasten.index >= 0 else None, "farbe_1": self.farbe_1,
                        "farbe_2": self.farbe_2, "halten": {a: s is not None for a, s in self.halten.items()},
                        "tempo_quelle": self.tempo_quelle,
