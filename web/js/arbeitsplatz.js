@@ -9,7 +9,7 @@
 // Wie am Pult: erst die Taste, dann das Ziel antippen (Fader, Cue, Pool-Platz, View).
 import { api, senden, t, meldung } from "./api.js";
 import { kontextBauen, feldBefehl, MODI, MODUS_HILFE } from "./fenster/kontext.js";
-import { befehleAbfangen } from "./befehl.js";
+import { befehleAbfangen, befehlBitte, befehlText, befehlTextSetzen } from "./befehl.js";
 import { feldBauen } from "./fenster/rahmen.js";
 import { drehreglerLeiste, FEATURE_REGLER } from "./drehregler.js";
 
@@ -63,8 +63,9 @@ export function arbeitsplatzSeite(wurzel) {
           „+ View“ speichert das Feld als Ansicht.</p></div>
         <div><b>Tasten</b><p>R Store · U Update · A Assign · X Delete · K Copy · M Move · N Label · E Edit<br>
           Z Oops (⌘Z) · C Clear (1× Auswahl, 2× Programmer) · H Highlight · V Blind · O Solo · Q Knockout · Esc bricht ab<br>
+          F Fixture · G Group · ⇧P Preset · T Thru · @ At · Ziffern · Enter = Please · ⌫ löscht<br>
           <span class="leise">Not-Tasten immer: B Blackout · W Warmweiß · P Pause · S Strobo aus</span></p></div>
-        <div><b>Befehlszeile</b> <span class="leise">(Ziffer oder Enter springt hinein)</span>
+        <div><b>Befehlszeile</b> <span class="leise">(einfach lostippen: F 1 T 4 @ 80 Enter)</span>
           <p><code>Group 2 At 80</code> · <code>Fixture 1 Thru 4 At Full</code><br>
             <code>Store Exec 5 Cue 2.5 Fade 3</code> · <code>Copy Cue 3 At 5</code></p></div>
       </div>
@@ -416,6 +417,34 @@ export function arbeitsplatzSeite(wurzel) {
   };
   document.addEventListener("keydown", tasten);
 
+  // Tippen wie am Pult, ohne in die Zeile zu klicken: F 1 T 4 @ 80 Enter = „Fixture 1 Thru 4 At 80“.
+  // Läuft vor den Not-Tasten (tasten.js), damit ⇧P „Preset“ schreibt statt Pause; P allein bleibt Pause.
+  const WORT_TASTEN = { f: "Fixture", g: "Group", t: "Thru", "@": "At", "+": "+", "-": "-" };
+  const zeileTippen = (ereignis) => {
+    if (ereignis.target.closest?.("input, textarea, select, [contenteditable]") || ereignis.metaKey || ereignis.ctrlKey) return;
+    if (document.querySelector(".fx-auswahl, .fx-einst") || !$(".ap-hilfe").hidden) return;
+    const k = ereignis.key;
+    if (ereignis.altKey && k !== "@") return;
+    let text = befehlText();
+    const wort = k.toLowerCase() === "p" ? (ereignis.shiftKey ? "Preset" : undefined)        // Feststelltaste: P bleibt Pause
+      : WORT_TASTEN[k] ?? (k.length === 1 ? WORT_TASTEN[k.toLowerCase()] : undefined);
+    if (wort && !ereignis.repeat) {
+      text = text.replace(/\s+$/, "");
+      befehlTextSetzen((text ? text + " " : "") + wort + " ");
+    } else if (/^[0-9.]$/.test(k)) {
+      befehlTextSetzen(text + k);
+    } else if (k === "Enter" && text.trim()) {
+      befehlBitte();
+    } else if (k === "Backspace" && text) {
+      befehlTextSetzen(/\s$/.test(text) ? text.replace(/\S+\s+$/, "") : text.slice(0, -1));
+    } else if (k === "Escape" && text && !ctx.modus && leiste.hidden) {
+      befehlTextSetzen("");
+    } else return;
+    ereignis.preventDefault();
+    ereignis.stopPropagation();
+  };
+  document.addEventListener("keydown", zeileTippen, true);
+
   // Befehlszeile unten (befehl.js): Verlauf und neuer Stand
   const nachBefehl = (ereignis) => {
     const { text, antwort, fehler } = ereignis.detail ?? {};
@@ -483,6 +512,7 @@ export function arbeitsplatzSeite(wurzel) {
     ctx.abmelden();
     feld.abbauen();
     document.removeEventListener("keydown", tasten);
+    document.removeEventListener("keydown", zeileTippen, true);
     document.removeEventListener("befehl-ausgefuehrt", nachBefehl);
     document.removeEventListener("pult-geaendert", pultGeaendert);
     abfangenAus();

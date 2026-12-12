@@ -9,6 +9,12 @@ export function befehleAbfangen(funktion) {
   return () => { if (abfaenger === funktion) abfaenger = null; };
 }
 
+// Tippen ohne Klick in die Zeile (Pult-Tastatur: F 1 T 4 @ 80 Enter).
+let zeile = null;
+export function befehlBitte() { return zeile ? zeile.bitte() : false; }      // Please: ausführen, was drinsteht
+export function befehlText() { return zeile ? zeile.eingabe.value : ""; }
+export function befehlTextSetzen(text) { if (zeile) zeile.eingabe.value = text; }
+
 export function befehlszeile() {
   const eingabe = document.getElementById("befehl");
   const antwort = document.getElementById("antwort");
@@ -38,12 +44,22 @@ export function befehlszeile() {
       { detail: { text, antwort: daten.antwort ?? daten.fehler, fehler: !roh.ok } }));
   }
 
+  function bitte() {
+    if (!eingabe.value.trim()) return false;
+    verlauf.push(eingabe.value);
+    stelle = verlauf.length;
+    ausfuehren(eingabe.value).catch(() => {
+      antwort.textContent = "Keine Verbindung zum Programm.";
+      antwort.classList.add("fehler");
+    });
+    eingabe.value = "";
+    return true;
+  }
+  zeile = { bitte, eingabe };
+
   eingabe.addEventListener("keydown", (ereignis) => {
     if (ereignis.key === "Enter" && eingabe.value.trim()) {
-      verlauf.push(eingabe.value);
-      stelle = verlauf.length;
-      ausfuehren(eingabe.value);
-      eingabe.value = "";
+      bitte();
     } else if (ereignis.key === "ArrowUp" && verlauf.length) {
       stelle = Math.max(0, stelle - 1);
       eingabe.value = verlauf[stelle];
