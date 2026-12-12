@@ -12,6 +12,35 @@ from .pruefung import STANDARD_KEGEL_GRAD, bereich_von, hz_von
 from .render import geraet_kanaele
 
 
+def geraete_art(eintrag: dict) -> str:
+    """Welches Modell die 3D-Vorschau zeichnet: kopf (Moving Head), par, strobo, leiste, blinder oder nebel."""
+    typen, kategorien = eintrag["typen"], set(eintrag.get("kategorien") or [])
+    if "nebel" in typen or kategorien & {"Smoke", "Hazer"}:
+        return "nebel"
+    if "pan" in typen or "tilt" in typen:
+        return "kopf"
+    if kategorien & {"Pixel Bar", "Matrix"}:
+        return "leiste"
+    if "Blinder" in kategorien:
+        return "blinder"
+    farbe = any(t in FARB_TYPEN or t == "farbrad" for t in typen)
+    if "Strobe" in kategorien and not farbe:
+        return "strobo"
+    return "par"
+
+
+def zoom_bereich(eintrag: dict) -> tuple:
+    """Kegel ganz eng und ganz weit (Grad). Ohne Zoom-Kanal beides der feste Kegel; ohne Angabe im Katalog
+    die Hälfte bis anderthalbfach."""
+    kegel = float(eintrag["kegel"])
+    if "zoom" not in eintrag["typen"]:
+        return kegel, kegel
+    bereich = eintrag.get("zoom_grad")
+    if isinstance(bereich, (list, tuple)) and len(bereich) == 2 and all(isinstance(w, (int, float)) for w in bereich):
+        return float(min(bereich)), float(max(bereich))
+    return round(max(2.0, kegel * 0.5), 1), round(min(90.0, kegel * 1.5), 1)
+
+
 class Simulator:
     def __init__(self, patch, buehne):
         self.geraete = []
@@ -26,6 +55,8 @@ class Simulator:
                 "geraet": geraet, "typen": nach_typ, "ort": ort, "kanaele": kanaele,
                 "montage": Montage.aus_buehne(ort) if ort else None,
                 "kegel": typ.daten.get("physik", {}).get("abstrahlwinkel_grad") or STANDARD_KEGEL_GRAD,
+                "zoom_grad": typ.daten.get("physik", {}).get("zoom_grad"),
+                "kategorien": list(typ.daten.get("kategorien") or []),
             })
 
     def aufbau(self) -> list:
@@ -34,11 +65,14 @@ class Simulator:
         for eintrag in self.geraete:
             if eintrag["ort"] is None:
                 continue
+            kegel_min, kegel_max = zoom_bereich(eintrag)
             ergebnis.append({
                 "id": eintrag["geraet"]["id"], "name": eintrag["geraet"]["name"],
                 "ort": eintrag["ort"], "kegel": eintrag["kegel"],
                 "beweglich": "pan" in eintrag["typen"] or "tilt" in eintrag["typen"],
                 "leuchtet": "nebel" not in eintrag["typen"],
+                "art": geraete_art(eintrag), "montage": eintrag["ort"].get("montage", "stehend"),
+                "kegel_min": kegel_min, "kegel_max": kegel_max,
             })
         return ergebnis
 
@@ -67,6 +101,7 @@ class Simulator:
             "richtung": [round(w, 4) for w in self._richtung(eintrag, bild)], "strobo_hz": round(hz, 2),
             "gobo": self._gobo(typen, bild), "gobo_drehung": drehung,
             **self._strahl(typen, bild),
+            **({"nebel": round(bild[typen["nebel"][0]] / 255, 3)} if "nebel" in typen else {}),
         }
 
     @staticmethod

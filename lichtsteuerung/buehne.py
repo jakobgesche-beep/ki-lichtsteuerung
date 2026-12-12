@@ -26,6 +26,22 @@ class Buehne:
     def traverse(self) -> dict:
         return self.daten["traverse"]
 
+    @property
+    def raum(self) -> dict:
+        """Die Halle für die 3D-Vorschau (Wände, Decke). Ohne Angabe in stage.json passt sie um Bühne und Publikum:
+        breite_m (Mitte bei x = 0), hoehe_m, hinten_m (Rückwand hinter der Bühne, y), vorne_m (Wand hinter dem
+        Publikum, y negativ)."""
+        b, p, t = self.daten["buehne"], self.publikum, self.traverse
+        standard = {
+            "breite_m": round(max(b["breite_m"], 2 * max(abs(p["x_von_m"]), abs(p["x_bis_m"]))) + 4.0, 1),
+            "hoehe_m": round(max(6.0, t["hoehe_m"] + 2.5), 1),
+            "hinten_m": round(b["tiefe_m"] + 1.0, 1),
+            "vorne_m": round(p["y_von_m"] - 3.0, 1),
+        }
+        eigen = self.daten.get("raum") or {}
+        return {k: float(eigen[k]) if isinstance(eigen.get(k), (int, float)) and not isinstance(eigen.get(k), bool)
+                else v for k, v in standard.items()}
+
     def geraet(self, geraet_id: str) -> Optional[dict]:
         return self.daten.get("geraete", {}).get(geraet_id)
 

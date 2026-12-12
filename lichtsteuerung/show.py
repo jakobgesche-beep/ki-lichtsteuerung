@@ -888,7 +888,7 @@ class Show:
 
     def buehnen_aufbau(self) -> dict:
         return {"buehne": self.buehne.daten["buehne"], "publikum": self.buehne.publikum,
-                "traverse": self.buehne.traverse, "geraete": self.simulator.aufbau(),
+                "traverse": self.buehne.traverse, "raum": self.buehne.raum, "geraete": self.simulator.aufbau(),
                 "positionen": self.positionen}
 
     # --- Die Schleife -----------------------------------------------------

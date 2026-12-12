@@ -75,3 +75,44 @@ def test_show_sendet_laufend_40_bilder(pfade):
     show.stopp()
     # Nach oben genau, nach unten großzügig: Testrechner können langsam sein.
     assert 5 <= len(zaehler) <= 21
+
+
+# --- 3D-Vorschau 4.0: Modell, Aufhängung, Zoom, Halle ---------------------------------------------------
+
+def test_aufbau_kennt_modell_aufhaengung_und_kegel(aufbau):
+    _, _, _, simulator = aufbau
+    par, kopf = simulator.aufbau()
+    assert par["art"] == "par" and kopf["art"] == "kopf"
+    assert par["montage"] == "haengend"
+    assert par["kegel_min"] == par["kegel_max"] == par["kegel"]          # ohne Zoom-Kanal: fester Kegel
+
+
+def test_geraete_art_und_zoom_bereich():
+    from lichtsteuerung.simulator import geraete_art, zoom_bereich
+    assert geraete_art({"typen": {"nebel": 0}}) == "nebel"
+    assert geraete_art({"typen": {"dimmer": 0}, "kategorien": ["Hazer"]}) == "nebel"
+    assert geraete_art({"typen": {"dimmer": 0, "strobo": 0}, "kategorien": ["Strobe"]}) == "strobo"
+    assert geraete_art({"typen": {"rot": 0, "strobo": 0}, "kategorien": ["Strobe", "Color Changer"]}) == "par"
+    assert geraete_art({"typen": {"rot": 0}, "kategorien": ["Pixel Bar"]}) == "leiste"
+    assert geraete_art({"typen": {"dimmer": 0}, "kategorien": ["Blinder"]}) == "blinder"
+    assert zoom_bereich({"kegel": 20, "typen": {"zoom": 0}}) == (10.0, 30.0)
+    assert zoom_bereich({"kegel": 20, "typen": {"zoom": 0}, "zoom_grad": [40, 6]}) == (6.0, 40.0)
+    assert zoom_bereich({"kegel": 20, "typen": {}}) == (20.0, 20.0)
+
+
+def test_halle_passt_um_buehne_und_publikum(pfade):
+    buehne = Buehne(pfade.stage)
+    raum = buehne.raum
+    b, p = buehne.daten["buehne"], buehne.publikum
+    assert raum["hinten_m"] > b["tiefe_m"] and raum["vorne_m"] < p["y_von_m"]
+    assert raum["breite_m"] / 2 > max(abs(p["x_von_m"]), abs(p["x_bis_m"]), b["breite_m"] / 2)
+    assert raum["hoehe_m"] > buehne.traverse["hoehe_m"]
+    buehne.daten["raum"] = {"hoehe_m": 9, "breite_m": "falsch"}
+    assert buehne.raum["hoehe_m"] == 9.0 and buehne.raum["breite_m"] == raum["breite_m"]
+
+
+def test_api_buehne_hat_die_halle(pfade, katalog):
+    show = Show(pfade)
+    with TestClient(erstelle_app(show)) as client:
+        daten = client.get("/api/buehne").json()
+    assert set(daten["raum"]) == {"breite_m", "hoehe_m", "hinten_m", "vorne_m"}
