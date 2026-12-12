@@ -558,3 +558,22 @@ dialog.kanalfinder h2 { margin: 0 0 8px; font-size: 16px; }
 .x32-pegel i.an:nth-child(n+10) { background: #e0a800; }
 .x32-pegel i.an:nth-child(12) { background: #e5372b; }
 .x32-sperre { border: 1px solid #a33; background: #3a1210; color: #ffb3ab; padding: 8px; border-radius: 3px; }
+
+/* Setup → Bühne: Maße eintragen, rechts die Draufsicht (bleibt beim Scrollen stehen) */
+.spalten.masse { grid-template-columns: minmax(380px, 520px) minmax(0, 1fr); }
+.spalten.masse > div:last-child { position: sticky; top: 8px; }
+.masse-felder { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.masse-felder label { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: start; gap: 2px 6px; }
+.masse-felder label > span { grid-column: 1 / -1; color: #c5c8cc; }
+.masse-felder input { width: 100%; }
+.masse-felder small { grid-column: 1 / -1; line-height: 1.25; }
+.masse-felder input:disabled { opacity: .45; }
+.masse-bild { width: 100%; max-height: calc(100vh - 220px); aspect-ratio: 1; display: block; background: #070708; }
+.masse-bild rect { stroke-width: .3; }
+.masse-bild .halle { fill: none; stroke: #4a4e54; stroke-dasharray: 1 .8; }
+.masse-bild .buehne { fill: #2a2c30; stroke: #5b5f66; }
+.masse-bild .abstand { fill: none; stroke: var(--rot); stroke-dasharray: .8 .8; opacity: .6; }
+.masse-bild .publikum { fill: rgba(220, 60, 50, .22); stroke: var(--rot); }
+.masse-bild .traverse { stroke: var(--gelb); stroke-width: .9; stroke-linecap: round; }
+.masse-bild .nullpunkt { fill: #e3e3e3; }
+.masse-bild text { fill: #8d9196; font-size: 2.6px; text-anchor: middle; }

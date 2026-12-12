@@ -12,6 +12,7 @@ import { dmxTestSeite } from "./dmxtest.js";
 import { sicherungSeite } from "./sicherung.js";
 import { midiSeite } from "./midi.js";
 import { positionenSeite } from "./positionen.js";
+import { buehneMasseSeite } from "./buehne_masse.js";
 import { ipadSeite } from "./ipad.js";
 import { x32Seite } from "./x32.js";
 import { tastenLeiste } from "./tasten.js";
@@ -26,7 +27,7 @@ const views = [
   ["Live", liveSeite],
   ["Ablauf", ablaufSeite],
   ["Probe", probeSeite],
-  ["Setup", null, [["Patch", patchSeite], ["Positionen", positionenSeite], ["Profile", profileSeite], ["Katalog", katalogSeite], ["DMX-Test", dmxTestSeite], ["MIDI", midiSeite], ["iPad", ipadSeite], ["X32", x32Seite], ["Sicherung", sicherungSeite]]],
+  ["Setup", null, [["Patch", patchSeite], ["Bühne", buehneMasseSeite], ["Positionen", positionenSeite], ["Profile", profileSeite], ["Katalog", katalogSeite], ["DMX-Test", dmxTestSeite], ["MIDI", midiSeite], ["iPad", ipadSeite], ["X32", x32Seite], ["Sicherung", sicherungSeite]]],
 ];
 
 const inhalt = document.getElementById("inhalt");

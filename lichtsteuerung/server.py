@@ -1441,6 +1441,19 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     def buehne_lesen():
         return show.buehnen_aufbau()
 
+    @app.get("/api/buehne/masse")
+    def buehne_masse():
+        return show.buehne.masse()
+
+    @app.post("/api/buehne/masse")
+    def buehne_masse_setzen(auftrag: dict = Body(...)):
+        """Setup → Bühne: echte Maße speichern. Bewegungen, Sperrzone und 3D rechnen sofort damit."""
+        with show.sperre:
+            show.buehne.masse_setzen(auftrag)
+            show.buehne.speichern()
+        logging.info("Bühnenmaße geändert: Bühne %s, Publikum %s", show.buehne.daten["buehne"], show.buehne.publikum)
+        return show.buehne.masse()
+
     @app.websocket("/api/live")
     async def live(verbindung: WebSocket):
         await verbindung.accept()
