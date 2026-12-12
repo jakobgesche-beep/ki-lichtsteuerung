@@ -1618,6 +1618,25 @@ class Pult:
             self.programmer.setzen([geraet_id], {"presets": {art: nr}})
         return preset
 
+    def preset_eintragen(self, name: str, art: str, werte: dict, nr: Optional[int] = None) -> dict:
+        """Ein Preset mit fertigen Werten (ohne Programmer), z. B. bei der Umstellung auf 4.0. Ohne Nummer: der
+        nächste freie Platz im Pool des Features. Ein belegter Platz wird nicht überschrieben."""
+        if art not in PRESET_ARTEN:
+            raise ValueError(f"Preset-Feature {art!r} gibt es nicht.")
+        if not isinstance(werte, dict) or not werte:
+            raise ValueError("Ein Preset braucht Werte für mindestens ein Gerät.")
+        nr = pr.naechste_nr(self.presets, art) if nr is None else nr
+        if not (isinstance(nr, int) and 1 <= nr <= pr.MAX_NR):
+            raise ValueError(f"Preset-Nummern gehen von 1 bis {pr.MAX_NR}.")
+        if self.preset_finden(art, nr) is not None:
+            raise ValueError(f"Preset {pr.kennung(art, nr)} ist schon belegt.")
+        preset = {"name": str(name).strip() or f"{PRESET_NAMEN[art].split(' ')[0]} {nr}", "art": art, "nr": nr,
+                  "werte": copy.deepcopy(werte)}
+        self.presets.append(preset)
+        self.presets.sort(key=lambda p: (pr.FEATURE_NR[p["art"]], p["nr"]))
+        self._presets_speichern()
+        return preset
+
     def preset_update(self, art: str, nr: int) -> dict:
         """Update Preset: die Werte aus dem Programmer kommen dazu (andere Geräte im Preset bleiben).
         Alle Cues, die das Preset benutzen, sehen danach so aus."""

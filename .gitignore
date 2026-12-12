@@ -16,3 +16,5 @@ dist/
 sicherungen/
 daten/show_beim_start_laden.zip
 
+# Merker: Umstellung auf 4.0 ist erledigt (wird beim ersten Start geschrieben)
+daten/umstellung.json

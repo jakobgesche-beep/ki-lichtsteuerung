@@ -149,20 +149,28 @@ def main() -> None:
     parser.add_argument("--selbsttest", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
+    pfade = daten.standard_pfade()
     if daten.ALS_APP:
-        pfade = daten.standard_pfade()
         from lichtsteuerung import logdrossel
         logdrossel.einrichten(pfade.wurzel / "logbuch.txt")      # höchstens 3 × 5 MB, keine Flut gleicher Meldungen
         for laut in ("httpx", "httpcore", "anthropic"):
             logging.getLogger(laut).setLevel(logging.WARNING)   # sonst eine Zeile pro Claude-Anfrage
-    show = Show()
+    from lichtsteuerung import sicherung, umstellung
+    if not args.selbsttest and not umstellung.erledigt(pfade.wurzel):
+        # Vor dem Laden: Beim Laden richten sich alte Daten schon auf 4.0 ein. So bleibt der alte Stand unverändert
+        # in sicherungen/vor-version-4.0-….zip (wird nie automatisch gelöscht).
+        _sicher(sicherung.vor_umstellung_sichern, pfade.wurzel, umstellung.VERSION)
+    show = Show(pfade)
     if not args.selbsttest:
+        try:
+            meldung = umstellung.umstellen(show)
+            if meldung:
+                daten.START_MELDUNGEN.append(meldung)
+        except Exception:
+            logging.exception("Umstellung auf %s", umstellung.VERSION)    # darf den Start nie verhindern
         # Bei jedem Start eine kleine Sicherung der Show (die letzten 10 bleiben, ohne Aufnahmen)
-        from lichtsteuerung import sicherung
-        def sichern():
-            _sicher(sicherung.vor_umstellung_sichern, show.pfade.wurzel)    # einmal, bleibt für immer
-            _sicher(sicherung.automatisch_sichern, show.pfade.wurzel)
-        threading.Thread(target=sichern, name="Sicherung", daemon=True).start()
+        threading.Thread(target=_sicher, args=(sicherung.automatisch_sichern, show.pfade.wurzel),
+                         name="Sicherung", daemon=True).start()
     port = freier_port(args.port)
     adresse = f"http://localhost:{port}"
     server = starte_server(show, "0.0.0.0" if args.netz else "127.0.0.1", port)
