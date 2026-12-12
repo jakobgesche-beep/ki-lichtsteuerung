@@ -31,6 +31,10 @@ def main() -> None:
     if not (ordner / "fixtures.json").exists():
         daten.einrichten(ordner)
     show = Show(daten.Pfade(ordner, daten.PROJEKT / "catalog"))
+    # Nie von selbst einschalten (eine Datenkopie mit „beim Start an“ hätte ihn sonst auf Port 8765 für das ganze
+    # WLAN gestartet) – nur mit --netz-port und dann nur auf 127.0.0.1.
+    show.fernbedienung.host = "127.0.0.1"
+    show.fernbedienung.automatisch_starten = lambda: None
     app = erstelle_app(show)
     if a.x32_port:
         show.x32.port = a.x32_port
