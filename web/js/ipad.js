@@ -1,6 +1,7 @@
-// Setup → iPad: das iPad-Pult und die Handys der anderen Plätze koppeln (QR-Code und PIN), Geräte verwalten.
-// Das iPad bedient dann übers WLAN alles wie ein Pult. Patch, Profile bearbeiten, Ton, Schlüssel und
-// Sicherung bleiben beim MacBook. Ton, Monitor und Funk sehen auf dem Handy nur Ablauf und Nachrichten.
+// Setup → iPad: das iPad-Pult, den zweiten Laptop und die Handys der anderen Plätze koppeln (QR-Code und PIN),
+// Geräte verwalten. Das iPad bedient dann übers WLAN alles wie ein Pult, der zweite Laptop bekommt die volle
+// Oberfläche (Station). Sicherung, Update, Koppeln und der Claude-Schlüssel bleiben beim MacBook. Ton, Monitor und
+// Funk sehen auf dem Handy nur Ablauf und Nachrichten.
 import { api, senden, t, meldung } from "./api.js";
 
 export function ipadSeite(wurzel) {
@@ -13,6 +14,11 @@ export function ipadSeite(wurzel) {
             Dann in Safari <b>Teilen → „Zum Home-Bildschirm“</b>, das neue Symbol „Lichtpult“ öffnen und <b>dort</b> die PIN
             eingeben (Safari und das Symbol merken sich die Kopplung getrennt). Die PIN gilt 5 Minuten und für genau ein iPad.</p>
           <p><button id="koppeln" class="haupt">iPad koppeln</button> <button id="zu" hidden>Abbrechen</button></p>
+          <h3>Zweiter Laptop</h3>
+          <p class="leise">Ein zweiter Rechner im selben WLAN bekommt die volle Oberfläche wie hier (wie eine zweite Station am
+            Pult): gleiche Show, gleicher Programmer, eigenes Fenster-Feld. Knopf drücken, auf dem Laptop die Adresse im Browser
+            öffnen und die PIN eingeben. Sicherung, Update, Beenden und Koppeln gehen nur hier am MacBook.</p>
+          <p class="zeile" id="station"><button data-rolle="station">Zweiten Laptop koppeln</button></p>
           <h3>Handys für die anderen Plätze</h3>
           <p class="leise">Sie sehen den Ablauf mit ihrer Notiz und können Kurznachrichten schicken – das Licht fassen sie nicht an.
             „Funk + Ablauf“ drückt dazu „Weiter“ und hakt Akkus ab.</p>
@@ -46,7 +52,7 @@ export function ipadSeite(wurzel) {
   function zeigen(z) {
     feld("status").textContent = z.an ? `an (Port ${z.port}), ${z.verbunden} Gerät${z.verbunden === 1 ? "" : "e"} verbunden` : "aus";
     if (!feld("plaetze").childElementCount && z.rollen) {
-      feld("plaetze").innerHTML = Object.entries(z.rollen).filter(([id]) => id !== "ipad")
+      feld("plaetze").innerHTML = Object.entries(z.rollen).filter(([id]) => id !== "ipad" && id !== "station")
         .map(([id, name]) => `<button data-rolle="${id}">${t(name)} koppeln</button>`).join(" ");
     }
     feld("beim-start").checked = z.beim_start;
@@ -77,14 +83,17 @@ export function ipadSeite(wurzel) {
   async function laden() { try { zeigen(await api("/netz")); } catch {} }
 
   feld("koppeln").onclick = async () => { try { zeigen(await senden("/netz/koppeln", { rolle: "ipad" })); meldung("Kopplungsfenster offen: QR-Code mit dem iPad scannen.", "ok"); } catch {} };
-  feld("plaetze").onclick = async (ereignis) => {
+  const rolleKoppeln = async (ereignis) => {
     const knopf = ereignis.target.closest("[data-rolle]");
     if (!knopf) return;
     try {
       zeigen(await senden("/netz/koppeln", { rolle: knopf.dataset.rolle }));
-      meldung(`Kopplungsfenster offen für ${knopf.textContent.replace(" koppeln", "")}: QR-Code mit dem Handy scannen.`, "ok");
+      meldung(knopf.dataset.rolle === "station" ? "Kopplungsfenster offen: Adresse auf dem Laptop öffnen, PIN eingeben."
+        : `Kopplungsfenster offen für ${knopf.textContent.replace(" koppeln", "")}: QR-Code mit dem Handy scannen.`, "ok");
     } catch {}
   };
+  feld("plaetze").onclick = rolleKoppeln;
+  feld("station").onclick = rolleKoppeln;
   feld("zu").onclick = async () => zeigen(await senden("/netz/fenster_zu"));
   feld("beim-start").onchange = async () => zeigen(await senden("/netz/beim_start", { an: feld("beim-start").checked }));
   feld("an").onclick = async () => zeigen(await senden("/netz/an"));

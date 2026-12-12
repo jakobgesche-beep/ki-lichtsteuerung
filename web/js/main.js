@@ -19,7 +19,7 @@ import { tastenLeiste } from "./tasten.js";
 import { befehlszeile } from "./befehl.js";
 import { abonnieren } from "./verbindung.js";
 import { nachrichtenBand } from "./nachrichten.js";
-import { t } from "./api.js";
+import { t, IST_STATION, FINGER, NUR_PULT } from "./api.js";
 
 const views = [
   ["Pult", arbeitsplatzSeite],
@@ -29,6 +29,17 @@ const views = [
   ["Probe", probeSeite],
   ["Setup", null, [["Patch", patchSeite], ["Bühne", buehneMasseSeite], ["Positionen", positionenSeite], ["Profile", profileSeite], ["Katalog", katalogSeite], ["DMX-Test", dmxTestSeite], ["MIDI", midiSeite], ["iPad", ipadSeite], ["X32", x32Seite], ["Sicherung", sicherungSeite]]],
 ];
+
+// Station (zweiter Laptop, iPad-Feld): Was nur das MacBook selbst betrifft, gibt es dort nicht.
+if (IST_STATION) {
+  const setup = views.find(([name]) => name === "Setup")[2];
+  for (const name of ["Sicherung", "iPad"]) setup.splice(setup.findIndex(([n]) => n === name), 1);
+  document.title = "Lichtsteuerung – Station";
+  document.querySelector(".kopf .marke").textContent = "Station";
+}
+// iPad-Feld: größere Flächen zum Tippen; nur das Pult (Kopfleiste, Not-Tasten und Master hat das iPad selbst)
+document.body.classList.toggle("finger", FINGER);
+document.body.classList.toggle("nur-pult", NUR_PULT);
 
 const inhalt = document.getElementById("inhalt");
 const reiter = document.getElementById("reiter");
@@ -98,7 +109,7 @@ abonnieren((live) => {
   if (rechner.textContent !== warnung) { rechner.textContent = warnung; rechner.hidden = !warnung; }
 });
 
-zeige(Math.max(0, views.findIndex(([n]) => n === erinnern("view"))));
+zeige(NUR_PULT ? 0 : Math.max(0, views.findIndex(([n]) => n === erinnern("view"))));
 
 // Fehler vom Programm zeigt api.js schon als Meldung an. Hier nicht noch einmal melden.
 window.addEventListener("unhandledrejection", (ereignis) => ereignis.preventDefault());

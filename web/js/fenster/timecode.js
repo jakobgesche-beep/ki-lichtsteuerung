@@ -2,7 +2,7 @@
 // Ereignis ziehen = verschieben, Doppelklick in eine Spur = neues Ereignis, Klick auf das Lineal = dorthin springen.
 // Uhr: ▶ startet die eigene Uhr (gehört ein Song dazu, spielt hier dessen Aufnahme mit). Beim Song-Start
 // (oder „Probe ansehen“) läuft der Timecode von selbst mit dem Song.
-import { api, t, meldung } from "../api.js";
+import { api, t, meldung, BASIS } from "../api.js";
 
 const ZOOM = [4, 8, 15, 30, 60, 120];           // Pixel pro Sekunde
 const ZEILE_H = 22;                             // eine Zeile in der Spur (nahe Ereignisse kommen untereinander)
@@ -237,7 +237,7 @@ export const timecodeFenster = {
       if (!soll) { if (!ton.paused) ton.pause(); return; }
       if (tonSong !== e.song) {
         tonSong = e.song;
-        ton.src = `/api/proben/${encodeURIComponent(e.song)}/ton`;
+        ton.src = `${BASIS}/api/proben/${encodeURIComponent(e.song)}/ton`;
       }
       if (ton.paused) {
         if (ton.readyState >= 1) ton.currentTime = stelle;

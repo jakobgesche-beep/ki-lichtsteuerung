@@ -1,5 +1,5 @@
 // Patch-Assistent: Ablauf wie bei grandMA3, in fünf Schritten.
-import { api, senden, t } from "./api.js";
+import { api, senden, t, BASIS, IST_STATION } from "./api.js";
 import { dipHtml, STANDARD } from "../gemeinsam/dip.js";
 
 export function patchSeite(wurzel) {
@@ -134,13 +134,14 @@ export function patchSeite(wurzel) {
     const plan = feld("plan");
     plan.hidden = !plan.hidden;
     if (plan.hidden) return;
-    const html = await (await fetch("/patchplan")).text();
+    const html = await (await fetch(BASIS + "/patchplan")).text();
     const dokument = new DOMParser().parseFromString(html, "text/html");
     plan.innerHTML = `<div class="patchplan">${dokument.querySelector("style").outerHTML}${dokument.body.innerHTML}</div>`;
     plan.querySelector(".nicht-drucken")?.remove();
   };
   // In der App gibt es keinen Druckdialog, deshalb öffnet sich der Plan im Browser.
-  feld("plan-drucken").onclick = () => senden("/patchplan/oeffnen");
+  // An der Station öffnet der eigene Browser den Plan (dort gibt es einen Druckdialog).
+  feld("plan-drucken").onclick = () => (IST_STATION ? window.open(BASIS + "/patchplan") : senden("/patchplan/oeffnen"));
 
   feld("suche").oninput = suchen;
   feld("start").oninput = startDip;

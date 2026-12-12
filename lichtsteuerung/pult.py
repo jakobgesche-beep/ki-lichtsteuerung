@@ -595,6 +595,10 @@ class Pult:
         self.grand = max(0.0, min(1.0, float(roh.get("grand", 1.0))))
         ansicht = roh.get("ansicht")
         self.ansicht = ansicht_mod.bereinigt(ansicht) if ansicht and not ansicht_mod.pruefe(ansicht) else None
+        # Weitere Bildschirme (zweiter Laptop „station“, iPad-Feld „ipad“ …) haben je ein eigenes Fenster-Feld
+        andere = roh.get("ansichten") if isinstance(roh.get("ansichten"), dict) else {}
+        self.ansichten = {name: ansicht_mod.bereinigt(a) for name, a in list(andere.items())[:ansicht_mod.MAX_BILDSCHIRME]
+                          if ansicht_mod.bildschirm_ok(name) and name != "mac" and a and not ansicht_mod.pruefe(a)}
         einstellungen = roh.get("einstellungen") if isinstance(roh.get("einstellungen"), dict) else {}
         self.einstellungen = {k: einstellungen[k] if isinstance(einstellungen.get(k), type(v)) else v
                               for k, v in STANDARD_EINSTELLUNGEN.items()}
@@ -670,16 +674,31 @@ class Pult:
         daten.schreibe_json(self.belegung_pfad, {"executoren": [e.eintrag() for e in self.executoren],
                                                  "grand": round(self.grand, 3), "einstellungen": self.einstellungen,
                                                  "seiten_namen": self.seiten_namen, "speed": self.speed.eintraege(),
-                                                 **({"ansicht": self.ansicht} if self.ansicht else {})})
+                                                 **({"ansicht": self.ansicht} if self.ansicht else {}),
+                                                 **({"ansichten": self.ansichten} if self.ansichten else {})})
 
-    def ansicht_setzen(self, ansicht: dict) -> dict:
-        """Das Fenster-Feld der Oberfläche, wie es gerade ist (nicht der View-Pool)."""
+    def ansicht_von(self, bildschirm: str = "mac") -> Optional[dict]:
+        """Das Fenster-Feld eines Bildschirms, wie es zuletzt war (None: dort noch nie eingerichtet)."""
+        if not ansicht_mod.bildschirm_ok(bildschirm):
+            raise ValueError("Unbekannter Bildschirm.")
+        return self.ansicht if bildschirm == "mac" else self.ansichten.get(bildschirm)
+
+    def ansicht_setzen(self, ansicht: dict, bildschirm: str = "mac") -> dict:
+        """Das Fenster-Feld der Oberfläche, wie es gerade ist (nicht der View-Pool). Jeder Bildschirm hat sein
+        eigenes: das MacBook „mac“, der zweite Laptop „station“, das iPad „ipad“."""
+        if not ansicht_mod.bildschirm_ok(bildschirm):
+            raise ValueError("Unbekannter Bildschirm.")
         fehler = ansicht_mod.pruefe(ansicht)
         if fehler:
             raise ValueError(" ".join(fehler))
-        self.ansicht = ansicht_mod.bereinigt(ansicht)
+        if bildschirm == "mac":
+            self.ansicht = ansicht_mod.bereinigt(ansicht)
+        else:
+            if bildschirm not in self.ansichten and len(self.ansichten) >= ansicht_mod.MAX_BILDSCHIRME:
+                raise ValueError(f"Höchstens {ansicht_mod.MAX_BILDSCHIRME} weitere Bildschirme.")
+            self.ansichten[bildschirm] = ansicht_mod.bereinigt(ansicht)
         self.belegung_speichern()
-        return self.ansicht
+        return self.ansicht_von(bildschirm)
 
     def einstellung_setzen(self, **werte) -> None:
         """Pult-Einstellungen, zum Beispiel store_leeren (Programmer nach Store leeren)."""

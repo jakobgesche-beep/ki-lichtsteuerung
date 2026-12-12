@@ -19,6 +19,12 @@ MAX_FENSTER = 60
 TEXT_MAX = 40
 EINST_MAX_ZEICHEN = 2000          # alle Einstellungen eines Fensters zusammen (als JSON)
 _NAME = re.compile(r"^[a-z0-9_\-]{1,40}$")
+_BILDSCHIRM = re.compile(r"^[a-z_]{1,20}$")
+MAX_BILDSCHIRME = 8              # außer dem MacBook (zweiter Laptop, iPad-Feld, iPad-Phaser …)
+
+
+def bildschirm_ok(name) -> bool:
+    return isinstance(name, str) and bool(_BILDSCHIRM.match(name))
 
 
 def _ganz(wert) -> bool:

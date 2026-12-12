@@ -1,6 +1,6 @@
 // Setup → Sicherung: die ganze Show als eine Datei. So kommt sie vom MacBook auf den Windows-Laptop
 // (und zurück). Der Claude-Schlüssel und die Ton-Einstellung bleiben auf jedem Rechner für sich.
-import { api, senden, t, meldung } from "./api.js";
+import { api, senden, t, meldung, BASIS } from "./api.js";
 
 export function sicherungSeite(wurzel) {
   wurzel.innerHTML = `
@@ -65,7 +65,7 @@ export function sicherungSeite(wurzel) {
     const datei = feld("datei").files[0];
     if (!datei) return;
     meldung(`Lade „${datei.name}“ hoch …`, "ok");
-    const antwort = await fetch("/api/sicherung/import", { method: "POST", body: datei });
+    const antwort = await fetch(BASIS + "/api/sicherung/import", { method: "POST", body: datei });
     const inhalt = await antwort.json();
     feld("datei").value = "";
     if (!antwort.ok) return meldung(inhalt.fehler ?? "Das hat nicht geklappt.");

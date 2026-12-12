@@ -78,6 +78,7 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
     befehlszeile = Befehlszeile(show)
     app = FastAPI(title="Lichtsteuerung Technik-AG")
     app.state.show = show
+    show.fernbedienung.station_app = app          # zweiter Laptop / iPad-Feld: dieselbe Oberfläche über den Netz-Port
     app.router.add_event_handler("startup", show.start)
     app.router.add_event_handler("shutdown", show.stopp)
 
@@ -599,15 +600,16 @@ def erstelle_app(show: Optional[Show] = None) -> FastAPI:
                     "richtungen": RICHTUNGEN, "uebergaenge": UEBERGAENGE, "speed": show.pult.speed_info()}
 
     @app.get("/api/ansicht")
-    def ansicht_lesen():
-        """Das Fenster-Feld am Mac, wie es zuletzt war (None: noch nie eingerichtet)."""
+    def ansicht_lesen(bildschirm: str = "mac"):
+        """Das Fenster-Feld eines Bildschirms, wie es zuletzt war (None: noch nie eingerichtet). „mac“ = MacBook,
+        „station“ = zweiter Laptop, „ipad“ = Reiter Feld am iPad."""
         with show.sperre:
-            return {"ansicht": show.pult.ansicht}
+            return {"ansicht": show.pult.ansicht_von(bildschirm)}
 
     @app.post("/api/ansicht")
-    def ansicht_speichern(auftrag: dict = Body(...)):
+    def ansicht_speichern(auftrag: dict = Body(...), bildschirm: str = "mac"):
         with show.sperre:
-            return {"ansicht": show.pult.ansicht_setzen(auftrag)}
+            return {"ansicht": show.pult.ansicht_setzen(auftrag, bildschirm)}
 
     @app.get("/api/phaser/vorschau/{nummer}")
     def phaser_vorschau(nummer: int):

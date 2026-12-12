@@ -35,8 +35,10 @@ ZULETZT_SPEICHERN_S = 60.0     # „zuletzt gesehen“ höchstens einmal pro Min
 ARTEN = {"symbol": "Symbol", "safari": "Safari", "browser": "Browser"}
 # Welcher Platz ein Gerät ist – das legt das MacBook beim Öffnen des Fensters fest, nicht das Gerät selbst.
 # „ipad“ = Lichtpult (darf alles), die anderen sehen den Ablauf und Nachrichten (Funk schaltet den Ablauf weiter).
-ROLLEN = {"ipad": "Lichtpult", "ton": "Ton FOH", "monitor": "Monitor", "funk": "Funk + Ablauf"}
-PLATZ_VON_ROLLE = {"ipad": "licht", "handy": "licht", "ton": "ton", "monitor": "monitor", "funk": "funk"}
+# „station“ = zweiter Laptop mit der vollen Oberfläche vom MacBook (station.py); er darf auch alles wie das iPad.
+ROLLEN = {"ipad": "Lichtpult", "station": "Zweiter Laptop", "ton": "Ton FOH", "monitor": "Monitor", "funk": "Funk + Ablauf"}
+PLATZ_VON_ROLLE = {"ipad": "licht", "handy": "licht", "station": "licht", "ton": "ton", "monitor": "monitor",
+                   "funk": "funk"}
 # Bis 3.4 gab es den Platz „Gesang“ (Gesang-Programm). Seit 4.0 ist er weg: Solche Geräte sehen nur noch zu (wie Ton FOH)
 # und werden nie zum Lichtpult.
 ALTE_ROLLEN = {"gesang": "ton"}

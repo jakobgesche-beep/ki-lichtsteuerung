@@ -1,6 +1,6 @@
 // View "Live" zum Fahren der Show: 3D-Bühne, Cue-Liste des gewählten Faders mit großem GO (Go−, Pause, GO+),
 // Ton und Profil, unten die Fader-Leiste (Seiten mit Namen, Fortschritt der Überblendung, Grand).
-import { api, senden, t } from "./api.js";
+import { api, senden, t, BASIS } from "./api.js";
 import { Buehne3D } from "./buehne3d.js";
 import { abonnieren } from "./verbindung.js";
 import { executorLeiste } from "./executoren.js";
@@ -89,7 +89,7 @@ export function liveSeite(wurzel) {
   async function dateiHochladen() {
     const datei = feld("datei").files[0];
     if (!datei) return;
-    await fetch("/api/audio/hochladen?name=" + encodeURIComponent(datei.name), { method: "POST", body: datei });
+    await fetch(BASIS + "/api/audio/hochladen?name=" + encodeURIComponent(datei.name), { method: "POST", body: datei });
     await quellenLaden();
     feld("quelle").value = "datei:" + datei.name;
     quelleWaehlen();

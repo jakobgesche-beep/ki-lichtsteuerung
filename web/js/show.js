@@ -1,7 +1,7 @@
 // View "Show": Hier wird live gefahren.
 //   Oben: Song-Start. Einmal drücken, wenn die Band anfängt, dann läuft der ganze Song.
 //   Darunter: Look-Tasten, Farben, Halte-Tasten und Tap-Tempo. Die gehen immer, auch ohne Ton.
-import { api, senden, t } from "./api.js";
+import { api, senden, t, BASIS, IST_STATION } from "./api.js";
 import { Buehne3D } from "./buehne3d.js";
 import { abonnieren } from "./verbindung.js";
 
@@ -327,7 +327,9 @@ export function showSeite(wurzel) {
   feld("check-knopf").onclick = () => { feld("check-liste").hidden = !feld("check-liste").hidden; checkLaden(); };
   feld("check-liste").addEventListener("click", async (ereignis) => {
     if (ereignis.target.dataset.check === "dmx_ein") { await senden("/dmx/ein").catch(() => {}); checkLaden(); }
-    if (ereignis.target.dataset.check === "checkliste") senden("/checkliste/oeffnen").catch(() => {});
+    if (ereignis.target.dataset.check === "checkliste") {
+      if (IST_STATION) window.open(BASIS + "/checkliste"); else senden("/checkliste/oeffnen").catch(() => {});
+    }
   });
   checkLaden();
   const checkUhr = setInterval(checkLaden, 3000);

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lichtsteuerung – Station koppeln</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0d0e10; color: #e3e3e3;
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { width: min(440px, 92vw); background: #17181b; border: 1px solid #2a2c30; border-radius: 4px; padding: 22px 24px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p { margin: 6px 0; }
+  .leise { color: #8d9196; font-size: 13px; }
+  label { display: block; margin: 12px 0 4px; color: #c5c8cc; font-size: 13px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; background: #0d0e10; color: #e3e3e3;
+          border: 1px solid #34373b; border-radius: 3px; font-size: 16px; }
+  input.pin { letter-spacing: .3em; font-size: 22px; text-align: center; }
+  button { margin-top: 16px; width: 100%; padding: 10px; border: 1px solid #2f8f4e; background: #1f6e3a; color: #fff;
+           border-radius: 3px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  #fehler { color: #ff9a92; min-height: 1.4em; }
+  ol { padding-left: 20px; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Station koppeln</h1>
+  <p class="leise">Dieser Rechner bekommt dieselbe Oberfläche wie das MacBook: gleiche Show, gleicher Programmer,
+    gleiche Executoren.</p>
+  <ol class="leise">
+    <li>Am MacBook: Setup → iPad → <b>„Zweiter Laptop koppeln“</b>.</li>
+    <li>Die 6-stellige PIN hier eingeben.</li>
+  </ol>
+  <form id="formular">
+    <label for="pin">PIN vom MacBook</label>
+    <input id="pin" class="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456">
+    <label for="name">Name dieses Rechners</label>
+    <input id="name" maxlength="40" value="Laptop 2">
+    <button id="los" type="submit">Koppeln</button>
+  </form>
+  <p id="fehler"></p>
+</main>
+<script>
+  // Der Schlüssel liegt wie beim iPad im Browser-Speicher (gleiche Adresse wie /pult/). Das Cookie für /station
+  // setzt der MacBook-Server nach der Anmeldung (HttpOnly).
+  const SCHLUESSEL = "pult-token";
+  const fehler = document.getElementById("fehler");
+  const merken = (wert) => { try { localStorage.setItem(SCHLUESSEL, JSON.stringify(wert)); } catch {} };
+  const erinnern = () => { try { return JSON.parse(localStorage.getItem(SCHLUESSEL) || "null"); } catch { return null; } };
+  async function post(pfad, daten) {
+    const antwort = await fetch(pfad, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(daten) });
+    const inhalt = await antwort.json().catch(() => ({}));
+    if (!antwort.ok) throw Object.assign(new Error(inhalt.fehler || "Das hat nicht geklappt."), { status: antwort.status });
+    return inhalt;
+  }
+  async function anmelden(token) {
+    await post("/station/anmelden", { token });
+    location.replace("/station/" + location.search.replace(/([?&])pin=\d*&?/, "$1").replace(/[?&]$/, ""));
+  }
+  const pin = new URLSearchParams(location.search).get("pin");
+  if (pin) document.getElementById("pin").value = pin;
+  try { const name = localStorage.getItem("station-name"); if (name) document.getElementById("name").value = name; } catch {}
+  const gemerkt = erinnern();
+  if (gemerkt && !pin) anmelden(gemerkt).catch((e) => { fehler.textContent = e.status === 403 ? e.message : ""; });
+  document.getElementById("formular").addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    const knopf = document.getElementById("los");
+    knopf.disabled = true;
+    fehler.textContent = "";
+    try {
+      const name = document.getElementById("name").value.trim() || "Laptop 2";
+      try { localStorage.setItem("station-name", name); } catch {}
+      const antwort = await post("/pult/koppeln", { pin: document.getElementById("pin").value.trim(), name, art: "browser" });
+      merken(antwort.token);
+      if (antwort.platz !== "licht") { location.replace(antwort.ziel || "/platz/"); return; }
+      await anmelden(antwort.token);
+    } catch (e) {
+      fehler.textContent = e.message;
+    } finally {
+      knopf.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

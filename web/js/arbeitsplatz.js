@@ -7,11 +7,14 @@
 //   unten         Encoder-Leiste: Feature wählen (Dimmer, Position, Gobo, Color, Beam, Focus), darunter die Encoder
 //
 // Wie am Pult: erst die Taste, dann das Ziel antippen (Fader, Cue, Pool-Platz, View).
-import { api, senden, t, meldung } from "./api.js";
+import { api, senden, t, meldung, BILDSCHIRM, START_VIEW } from "./api.js";
 import { kontextBauen, feldBefehl, MODI, MODUS_HILFE } from "./fenster/kontext.js";
 import { befehleAbfangen, befehlBitte, befehlText, befehlTextSetzen } from "./befehl.js";
 import { feldBauen } from "./fenster/rahmen.js";
 import { drehreglerLeiste, FEATURE_REGLER } from "./drehregler.js";
+
+// Jeder Bildschirm (MacBook, zweiter Laptop, iPad-Feld) merkt sich sein eigenes Fenster-Feld im Programm.
+const ANSICHT = "/ansicht?bildschirm=" + BILDSCHIRM;
 
 const TASTEN = [
   ["store", "Store", "r"], ["update", "Update", "u"], ["assign", "Assign", "a"], ["delete", "Delete", "x"],
@@ -85,7 +88,7 @@ export function arbeitsplatzSeite(wurzel) {
     clearTimeout(speichernUhr);
     speichernUhr = setTimeout(() => {
       speichernUhr = null;
-      senden("/ansicht", { fenster: feld.stand(), nr: ctx.viewNr }).catch(() => {});
+      senden(ANSICHT, { fenster: feld.stand(), nr: ctx.viewNr }).catch(() => {});
     }, 500);
   }
   const feld = feldBauen($(".ap-feld"), ctx, { beiAenderung: () => { ansichtMerken(); viewsZeigen(); } });
@@ -493,13 +496,15 @@ export function arbeitsplatzSeite(wurzel) {
   (async () => {
     await Promise.all([ctx.infoLaden(), ctx.poolsLaden(), ctx.sequenzenLaden()]);
     if (beendet) return;
-    const { ansicht } = await api("/ansicht");
+    const { ansicht } = await api(ANSICHT);
     if (beendet) return;
     if (ansicht?.fenster) {
       ctx.viewNr = ansicht.nr ?? null;
       feld.laden(ansicht.fenster);
     } else {
-      const erste = (ctx.pools?.pools?.view ?? [])[0];
+      // Neuer Bildschirm: die View aus ?start=… (zum Beispiel „Phaser“ am iPad), sonst die erste aus dem Pool
+      const views = ctx.pools?.pools?.view ?? [];
+      const erste = views.find((v) => START_VIEW && v.name.toLowerCase() === START_VIEW.toLowerCase()) ?? views[0];
       if (erste) await ctx.viewLaden(erste.nr);
     }
     viewsZeigen();
@@ -508,7 +513,7 @@ export function arbeitsplatzSeite(wurzel) {
 
   return () => {
     beendet = true;
-    if (speichernUhr) { clearTimeout(speichernUhr); senden("/ansicht", { fenster: feld.stand(), nr: ctx.viewNr }).catch(() => {}); }
+    if (speichernUhr) { clearTimeout(speichernUhr); senden(ANSICHT, { fenster: feld.stand(), nr: ctx.viewNr }).catch(() => {}); }
     abmelden();
     ctx.abmelden();
     feld.abbauen();

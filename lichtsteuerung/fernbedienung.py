@@ -8,7 +8,9 @@ Handy scannt, kommt auf eine eigene, kleine Seite mit großen Knöpfen:
 
 Sicherheit:
     Die Fernbedienung ist ein eigener Zugang (eigener Port) und kann nur diese Knöpfe. Patch, Profile,
-    Einstellungen, Sicherung und der Claude-Schlüssel sind von dort nie erreichbar.
+    Einstellungen, Sicherung und der Claude-Schlüssel sind von dort nie erreichbar. Die volle Oberfläche gibt es
+    über denselben Port nur für gekoppelte Lichtpult-Geräte (station.py, ohne Sicherung, Update, Beenden,
+    Koppeln und Claude-Schlüssel).
     Ohne die 6-stellige PIN geht nichts. Nach 5 falschen PINs muss das Handy 30 s warten; nach 30 falschen
     insgesamt nimmt die Fernbedienung 5 Minuten lang gar keine PIN an (und der Laptop zeigt das).
     Sie ist nach jedem Programmstart aus. "Neue PIN" meldet alle Handys ab.
@@ -29,10 +31,11 @@ import time
 from typing import Optional
 
 from fastapi import Body, FastAPI, Header, Request, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import daten, showtasten
 from .kopplung import ROLLEN, Kopplung, platz_von
+from .station import PRAEFIX as STATION, StationTor
 from .tablet import Hub
 from .version import VERSION
 
@@ -51,6 +54,13 @@ DREI_D = daten.PROJEKT / "web" / "js" / "buehne3d.js"
 MEDIEN = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png",
           ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json",
           ".html": "text/html; charset=utf-8"}
+
+
+def ziel_von(rolle: Optional[str]) -> str:
+    """Wohin ein Gerät nach dem Koppeln geht: zweiter Laptop → volle Oberfläche, Lichtpult → iPad-Pult, sonst Platz."""
+    if rolle == "station":
+        return STATION + "/"
+    return "/pult/" if platz_von(rolle) == "licht" else "/platz/"
 
 
 def rechnername() -> Optional[str]:
@@ -187,6 +197,7 @@ class Fernbedienung:
         self.hub = Hub(show, self.kopplung)
         self.einstellung_pfad = show.pfade.wurzel / "daten" / "netz.json"
         self._name = None
+        self.station_app = None                    # die Oberfläche des Hauptprogramms (setzt server.erstelle_app)
         self.app = self._app_bauen()
 
     # --- Ein und aus (vom Laptop aus) ------------------------------------------------
@@ -292,7 +303,7 @@ class Fernbedienung:
             return []
         if self._name is None:
             self._name = rechnername() or ""
-        pfad = "/pult/" if platz_von(rolle) == "licht" else "/platz/"
+        pfad = ziel_von(rolle)
         frage = f"?pin={pin}" if pin else ""
         links = []
         if self._name:
@@ -404,7 +415,7 @@ class Fernbedienung:
         async def keine_speicherung(anfrage: Request, weiter):
             antwort = await weiter(anfrage)
             antwort.headers["Cache-Control"] = "no-store"
-            antwort.headers["X-Frame-Options"] = "DENY"
+            antwort.headers["X-Frame-Options"] = "SAMEORIGIN"     # das iPad zeigt die Station im Reiter „Feld“
             return antwort
 
         @app.get("/")
@@ -482,7 +493,7 @@ class Fernbedienung:
             geraet = fern.kopplung.pruefen(token) or {}
             platz = platz_von(geraet.get("rolle"))
             fern.show.rueckblick.ereignis("fernbedienung", handy=f"{ROLLEN.get(geraet.get('rolle', 'ipad'), 'iPad')} gekoppelt")
-            return {"token": token, "platz": platz}
+            return {"token": token, "platz": platz, "ziel": ziel_von(geraet.get("rolle"))}
 
         @app.websocket("/pult/ws")
         async def pult_ws(websocket: WebSocket):
@@ -569,4 +580,10 @@ class Fernbedienung:
                 raise ValueError("Unbekannte Aktion.")
             return fern.status()
 
+        # Volle Oberfläche für den zweiten Laptop und das iPad-Feld (Anmeldung, Prüfung und Weiterreichen: station.py)
+        @app.get(STATION)
+        def station_ohne_schraegstrich():
+            return RedirectResponse(STATION + "/")
+
+        app.mount(STATION, StationTor(fern))
         return app

@@ -1,8 +1,9 @@
 // Eine einzige Live-Verbindung zum Programm. Jede Seite kann sich dranhängen.
+import { BASIS } from "./api.js";
 const hoerer = new Set();
 
 function verbinden() {
-  const adresse = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/live`;
+  const adresse = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${BASIS}/api/live`;
   const leitung = new WebSocket(adresse);
   leitung.onmessage = (nachricht) => {
     const live = JSON.parse(nachricht.data);
