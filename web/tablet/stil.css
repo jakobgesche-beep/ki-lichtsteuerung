@@ -178,6 +178,12 @@ button { font: inherit; color: inherit; }
 .buehne2d { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 .buehne2d-schild { position: absolute; top: 6px; right: 8px; color: var(--auswahl); font-weight: 800; font-size: 0.8em; }
 .buehne2d-huelle.vorschau { box-shadow: inset 0 0 0 2px var(--auswahl); }
+.buehne2d-drei { position: absolute; inset: 0; overflow: hidden; background: #07080a; }
+.buehne2d-drei canvas { display: block; touch-action: none; }
+.buehne2d-knopf { position: absolute; left: 6px; bottom: 6px; min-width: 44px; min-height: 36px; padding: 0 10px; border-radius: 6px;
+  background: rgba(12, 13, 15, 0.78); border: 1px solid var(--linie); color: var(--text, #e4e6e9); font-weight: 700; font-size: 0.85em; z-index: 2; }
+.buehne2d-knopf.kamera { left: 56px; display: none; }
+.buehne2d-huelle.mit-3d .buehne2d-knopf.kamera { display: block; }
 .buehne-gross { height: 100%; }
 
 /* --- Programmieren --- */

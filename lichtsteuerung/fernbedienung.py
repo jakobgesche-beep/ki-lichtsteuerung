@@ -46,6 +46,8 @@ MAX_HANDYS = 10
 AKTIV_S = 10.0                 # so lange nach der letzten Anfrage zählt ein Handy als verbunden
 TABLET = daten.PROJEKT / "web" / "tablet"
 GEMEINSAM = daten.PROJEKT / "web" / "gemeinsam"
+VENDOR = daten.PROJEKT / "web" / "vendor"                 # three.js (MIT) für die 3D-Bühne am iPad
+DREI_D = daten.PROJEKT / "web" / "js" / "buehne3d.js"
 MEDIEN = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png",
           ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json",
           ".html": "text/html; charset=utf-8"}
@@ -440,6 +442,19 @@ class Fernbedienung:
             except FileNotFoundError:
                 return JSONResponse({"fehler": "Gibt es nicht."}, status_code=404)
             return Response(ziel.read_bytes(), media_type=MEDIEN.get(ziel.suffix, "application/octet-stream"))
+
+        # 3D-Bühne fürs iPad (wahlweise statt 2D-Plan): three.js und dieselbe Bühne wie am Mac
+        @app.get("/pult/vendor/{pfad:path}")
+        def pult_vendor(pfad: str):
+            try:
+                ziel = _datei_aus(VENDOR, pfad)
+            except FileNotFoundError:
+                return JSONResponse({"fehler": "Gibt es nicht."}, status_code=404)
+            return Response(ziel.read_bytes(), media_type=MEDIEN.get(ziel.suffix, "application/octet-stream"))
+
+        @app.get("/pult/3d/buehne3d.js")
+        def pult_drei_d():
+            return Response(DREI_D.read_bytes(), media_type=MEDIEN[".js"])
 
         @app.get("/gemeinsam/{pfad:path}")
         def gemeinsame_datei(pfad: str):

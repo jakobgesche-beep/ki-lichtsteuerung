@@ -56,6 +56,22 @@ def _r(wert, stellen=3):
     return round(float(wert), stellen) if isinstance(wert, (int, float)) else wert
 
 
+
+def _buehnen_wert(g: dict) -> dict:
+    """Ein Gerät für den Bühnenplan am iPad: knapp (WLAN), Strahl-Werte nur, wenn sie etwas zeigen (3D)."""
+    wert = {"id": g["id"], "hell": _r(g["hell"], 2), "farbe": [_r(f, 2) for f in g["farbe"]],
+            "richtung": [_r(r, 2) for r in g["richtung"]] if g.get("richtung") else None}
+    if g.get("strobo_hz"):
+        wert["strobo_hz"] = _r(g["strobo_hz"], 1)
+    if g.get("gobo"):
+        wert["gobo"] = g["gobo"]
+    if g.get("prisma"):
+        wert["prisma"] = True
+    for feld in ("zoom", "nebel"):
+        if g.get(feld) is not None:
+            wert[feld] = _r(g[feld], 2)
+    return wert
+
 def fest(show) -> dict:
     """Was sich selten ändert: Geräte (mit Adresse und DIP), Gruppen, Presets, Looks, Bühne."""
     with show.sperre:
@@ -131,14 +147,9 @@ def stand(show, mit_buehne: bool) -> dict:
         "meld": sorted(set(show.meldungen))[:8] + pult.aktuelle_hinweise(),
     }
     if mit_buehne:
-        geraete = show.simulator.lies(show.letztes_bild)
-        ergebnis["buehne"] = [{"id": g["id"], "hell": _r(g["hell"], 2), "farbe": [_r(f, 2) for f in g["farbe"]],
-                               "richtung": [_r(r, 2) for r in g["richtung"]] if g.get("richtung") else None}
-                              for g in geraete]
+        ergebnis["buehne"] = [_buehnen_wert(g) for g in show.simulator.lies(show.letztes_bild)]
         vorschau = show.chat_vorschau_geraete if show.chat.entwurf else None
-        ergebnis["vorschau"] = ([{"id": g["id"], "hell": _r(g["hell"], 2), "farbe": [_r(f, 2) for f in g["farbe"]],
-                                  "richtung": [_r(r, 2) for r in g["richtung"]] if g.get("richtung") else None}
-                                 for g in vorschau] if vorschau else None)
+        ergebnis["vorschau"] = [_buehnen_wert(g) for g in vorschau] if vorschau else None
     return ergebnis
 
 

@@ -1,11 +1,18 @@
 // Bühne von oben (Draufsicht): wo die Lichter hängen, wohin sie leuchten, in welcher Farbe und wie hell.
-// Leicht genug fürs iPad (kein 3D). x nach rechts, y nach hinten in die Bühne, Publikum unten.
-import { el } from "./hilfe.js";
+// Leicht genug fürs iPad. x nach rechts, y nach hinten in die Bühne, Publikum unten.
+// Knopf „3D“: dieselbe 3D-Bühne wie am Mac (wird erst dann geladen; die Wahl merkt sich das iPad).
+import { el, erinnern, merken } from "./hilfe.js";
 
 export function buehne2d({ vorschau = false, beiTipp = null } = {}) {
   const leinwand = el("canvas.buehne2d");
   const huelle = el("div.buehne2d-huelle", {}, leinwand, el("div.buehne2d-schild"));
   const schild = huelle.lastChild;
+  const KAMERA_FOLGE = ["buehne_nah", "foh", "oben", "seite", "buehne"];
+  const knopf3d = el("button.buehne2d-knopf", { title: "3D-Ansicht der Bühne" }, "3D");
+  const knopfKamera = el("button.buehne2d-knopf.kamera", { title: "Nächste Kamera" }, "🎥");
+  huelle.append(knopf3d, knopfKamera);
+  let drei = null, dreiHuelle = null, kameraNr = 0;
+  let mit3d = Boolean(erinnern("3d", false));
   let aufbau = null, geraete = [], vorschauGeraete = null, zeigeVorschau = false, punkt = null;
   let bereich = { x0: -6, x1: 6, y0: -4, y1: 6 };
 
@@ -105,6 +112,47 @@ export function buehne2d({ vorschau = false, beiTipp = null } = {}) {
   const beobachter = new ResizeObserver(() => zeichnen());
   beobachter.observe(leinwand);
 
+  const dreiWerte = () => (zeigeVorschau && vorschauGeraete ? vorschauGeraete : geraete);
+  async function dreiStarten() {
+    if (drei || dreiHuelle || !aufbau) return;
+    dreiHuelle = el("div.buehne2d-drei");
+    huelle.insertBefore(dreiHuelle, knopf3d);
+    try {
+      const { Buehne3D } = await import("/pult/3d/buehne3d.js");
+      if (!mit3d || !dreiHuelle) return;
+      drei = new Buehne3D(dreiHuelle, aufbau, { nah: true, einst: { glanz: false, namen: false } });
+      drei.setzeWerte(dreiWerte());
+    } catch (fehler) {
+      console.error(fehler);
+      mit3d = false;
+      modusZeigen();
+    }
+  }
+  function dreiStoppen() {
+    drei?.beenden();
+    drei = null;
+    dreiHuelle?.remove();
+    dreiHuelle = null;
+  }
+  function modusZeigen() {
+    knopf3d.textContent = mit3d ? "2D" : "3D";
+    huelle.classList.toggle("mit-3d", mit3d);
+    if (mit3d) dreiStarten(); else dreiStoppen();
+  }
+  knopf3d.addEventListener("click", (e) => {
+    e.stopPropagation();
+    mit3d = !mit3d;
+    merken("3d", mit3d);
+    modusZeigen();
+  });
+  knopfKamera.addEventListener("click", (e) => {
+    e.stopPropagation();
+    kameraNr = (kameraNr + 1) % KAMERA_FOLGE.length;
+    drei?.kameraSetzen(KAMERA_FOLGE[kameraNr]);
+  });
+
+  modusZeigen();
+
   return {
     element: huelle,
     aufbauSetzen(neu) {
@@ -115,14 +163,15 @@ export function buehne2d({ vorschau = false, beiTipp = null } = {}) {
         bereich = { x0: Math.min(-breite / 2 - 1, ...xs.map((x) => x - 1)), x1: Math.max(breite / 2 + 1, ...xs.map((x) => x + 1)), y0: -4, y1: tiefe + 1 };
       }
       zeichnen();
+      if (mit3d) { dreiStoppen(); dreiStarten(); }
     },
     setzen(neueGeraete, neueVorschau, mitVorschau) {
       geraete = neueGeraete || geraete;
       vorschauGeraete = neueVorschau;
       zeigeVorschau = Boolean(mitVorschau);
-      zeichnen();
+      if (drei) drei.setzeWerte(dreiWerte()); else zeichnen();
     },
     punktZeigen(p) { punkt = p; zeichnen(); },
-    ende() { beobachter.disconnect(); },
+    ende() { beobachter.disconnect(); dreiStoppen(); },
   };
 }

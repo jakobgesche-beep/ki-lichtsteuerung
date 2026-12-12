@@ -103,6 +103,13 @@ def test_seite_dateien_und_kein_ausbruch(show):
     assert client.get("/pult/static/../../lichtsteuerung/ki.py").status_code == 404
     assert client.get("/pult/static/%2e%2e/%2e%2e/lokal.json").status_code == 404
     assert client.get("/pult/manifest.webmanifest").json()["display"] == "standalone"
+    # 3D am iPad: three.js und die Bühne vom Mac, nichts darüber hinaus
+    assert client.get("/pult/vendor/three.module.min.js").headers["content-type"].startswith("text/javascript")
+    assert client.get("/pult/vendor/postprocessing/UnrealBloomPass.js").status_code == 200
+    assert "class Buehne3D" in client.get("/pult/3d/buehne3d.js").text
+    assert client.get("/pult/vendor/../js/api.js").status_code == 404
+    assert client.get("/pult/vendor/%2e%2e/%2e%2e/lokal.json").status_code == 404
+    assert '"three": "/pult/vendor/three.module.min.js"' in seite.text
 
 
 # --- Live-Verbindung ---------------------------------------------------------------------------------
