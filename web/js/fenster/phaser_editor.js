@@ -26,6 +26,7 @@ const weich = (u) => 0.5 - 0.5 * Math.cos(Math.PI * u);
 const uebergang = (art, u) => (art === "sprung" ? 0 : art === "linear" ? u : weich(u));
 
 function effektName(ctx, e) {
+  if (e.aufnahme) return `● Aufnahme · ${e.schritte?.length ?? 0} Steps`;
   if (e.art) return ctx.pools?.form_namen?.[e.art] ?? e.art;
   if (e.phaser !== undefined) {
     const eintrag = ctx.pools?.pools?.phaser?.find((p) => String(p.nr) === String(e.phaser));
@@ -51,6 +52,7 @@ export const phaserEditor = {
       <div class="pe-kopf"><span class="pe-reiter"></span><span class="pe-knoepfe">
         <select class="pe-neu" title="Neuen Phaser auf die Auswahl legen"><option value="">+ Neu …</option>
           ${Object.entries(STARTER).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join("")}</select>
+        <button class="klein" data-pe-step title="Store Step: die Werte im Programmer werden der nächste Schritt (eigener Phaser wie am Pult)">Store Step</button>
         <button class="klein" data-pe-store title="Store Phaser: in den Phaser-Pool">Store Phaser</button></span></div>
       <div class="pe-mitte">
         <div class="pe-bild"><span class="pe-bild-wahl"><button class="klein" data-pe-bild="form">Form</button><button class="klein" data-pe-bild="geraete">Geräte</button></span>
@@ -63,6 +65,7 @@ export const phaserEditor = {
     const $ = (s) => koerper.querySelector(s);
     const leinwand = $(".pe-leinwand");
     let nummer = null;            // welcher Effekt im Programmer
+    let aufnahmeLaenge = 0;       // Schritte der Store-Step-Aufnahme beim letzten Zeigen
     let bildArt = null;           // "form" | "geraete" (null: passend zum Effekt)
     let schritt = 0;              // gewählter Schritt
     let vorschau = null;          // vom Programm: Kurven je Gerät
@@ -119,6 +122,9 @@ export const phaserEditor = {
       nummerWaehlen();
       const liste = effekte();
       const e = effekt();
+      const laenge = e?.aufnahme ? e.schritte?.length ?? 0 : 0;     // Store Step: der neue Schritt ist gewählt
+      if (laenge && laenge !== aufnahmeLaenge) schritt = laenge - 1;
+      aufnahmeLaenge = laenge;
       const neueSig = JSON.stringify([liste, nummer, ctx.pools?.pools?.phaser, ctx.phaserNr, schritt, bildArt]);
       if (!neu && neueSig === sig) return;
       if (koerper.contains(document.activeElement) && document.activeElement.matches("input, select") && !neu) return;
@@ -188,6 +194,7 @@ export const phaserEditor = {
       const s = schritte[schritt] ?? {};
       const relativ = new Set(a.relativ ?? ["pan", "tilt"]);
       const felder = [];
+      if (s.je_geraet) felder.push(`<span class="leise" title="Aus Store Step mit verschiedenen Werten (zum Beispiel einem Fächer)">+ eigene Werte für ${Object.keys(s.je_geraet).length} Geräte</span>`);
       const feld = (name, titel, wert, extra = "") => felder.push(`<label>${titel}<input type="number" data-pe-feld="${name}" value="${wert ?? ""}" ${extra}></label>`);
       if ("pan" in s || "tilt" in s || !Object.keys(s).length) {
         feld("pan", `Pan${relativ.has("pan") ? " ±" : ""}`, s.pan, `step="1" min="-270" max="270"`);
@@ -293,7 +300,9 @@ export const phaserEditor = {
       const liste = (vorschau?.geraete ?? []).filter((g) => g.kurve.some((p) => p && p[0] !== null));
       if (!liste.length) {
         c.fillStyle = "#5c636c"; c.font = "12px -apple-system, sans-serif";
-        c.fillText(vorschau ? "Dieser Effekt bewegt nichts – siehe Zeitleiste unten." : "…", 12, 20);
+        c.textAlign = "center";
+        c.fillText(vorschau ? "Dieser Effekt bewegt nichts – siehe Zeitleiste unten." : "…", b / 2, h / 2);
+        c.textAlign = "start";
         return;
       }
       // Jedes Gerät um seine eigene Mitte: So liegen die Wege übereinander und man sieht den Versatz (Phase).
@@ -402,6 +411,12 @@ export const phaserEditor = {
         if (d.peBild) { bildArt = d.peBild; return zeigen(true); }
         if (d.peAbrufen) return await ctx.aktion("pool", { art: "phaser", aktion: "abrufen", nr: Number(d.peAbrufen) });
         if (d.peStore !== undefined) return store();
+        if (d.peStep !== undefined) {
+          try { meldung((await ctx.befehl("Store Step")).antwort, "ok"); } catch { return; /* Meldung kam schon */ }
+          const i = effekte().findIndex((x) => x.aufnahme);
+          nummer = i >= 0 ? i : null; ctx.phaserNr = null; schritt = Number.MAX_SAFE_INTEGER;
+          return zeigen(true);
+        }
         const e = effekt();
         if (!e) return;
         const a = aufgeloest(ctx, e);

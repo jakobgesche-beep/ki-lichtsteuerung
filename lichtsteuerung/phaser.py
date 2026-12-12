@@ -85,6 +85,28 @@ SCHALT_ATTRIBUTE = ("gobo", "prisma", "farbrad")
 RELATIV_ERLAUBT = {"pan", "tilt", "helligkeit", "zoom", "fokus", "iris", "frost"}
 STANDARD_RELATIV = ("pan", "tilt")
 SCHRITT_FELDER = set(ZAHL_ATTRIBUTE) | set(SCHALT_ATTRIBUTE) | {"farbe", "punkt", "position", "uebergang"}
+JE_GERAET = "je_geraet"     # Schritt-Werte nur für ein Gerät (Store Step mit verschiedenen Werten, z. B. Fächer-Position)
+
+
+def schritt_felder(schritt: dict) -> set:
+    """Alle Attribute eines Schritts, auch die nur für einzelne Geräte."""
+    felder = set(schritt) - {JE_GERAET}
+    for werte in (schritt.get(JE_GERAET) or {}).values():
+        if isinstance(werte, dict):
+            felder |= set(werte)
+    return felder
+
+
+def schritt_fuer(schritt: dict, geraet_id: str) -> dict:
+    """Der Schritt so, wie ihn ein Gerät fährt: gemeinsame Werte plus seine eigenen."""
+    eigen = (schritt.get(JE_GERAET) or {}).get(geraet_id)
+    ergebnis = {k: v for k, v in schritt.items() if k != JE_GERAET}
+    if isinstance(eigen, dict):
+        if set(eigen) & {"position", "punkt"}:
+            for alt in ("pan", "tilt", "position", "punkt"):
+                ergebnis.pop(alt, None)
+        ergebnis.update(eigen)
+    return ergebnis
 # Features (wie am Pult): welche Attribute zusammengehören. Ein neuer Effekt ersetzt alte mit gleichem Feature.
 FEATURES = {
     "bewegung": {"pan", "tilt", "punkt", "position"}, "helligkeit": {"helligkeit"}, "farbe": {"farbe", "farbrad"},
@@ -134,7 +156,7 @@ def effekt_sorten(effekt: dict, pool: Optional[dict] = None) -> set:
     if "art" in effekt:
         return {effekt_sorte(effekt["art"])}
     if "schritte" in effekt:
-        felder = {f for schritt in effekt["schritte"] if isinstance(schritt, dict) for f in schritt}
+        felder = {f for schritt in effekt["schritte"] if isinstance(schritt, dict) for f in schritt_felder(schritt)}
         return {name for name, attribute in FEATURES.items() if felder & attribute} or {"leer"}
     return {f"phaser:{effekt.get('phaser')}"}
 
@@ -164,16 +186,26 @@ def pruefe_schritte(schritte, relativ=STANDARD_RELATIV) -> list:
         if not isinstance(schritt, dict) or not schritt:
             fehler.append(f"Schritt {nummer} ist leer.")
             continue
-        fremd = set(schritt) - SCHRITT_FELDER
-        if fremd:
-            fehler.append(f"Schritt {nummer}: {', '.join(sorted(fremd))} gibt es im Phaser nicht.")
         if "uebergang" in schritt and schritt["uebergang"] not in UEBERGAENGE:
             fehler.append(f"Schritt {nummer}: Übergang ist weich, linear oder sprung.")
-        werte = {k: v for k, v in schritt.items() if k not in ("uebergang",) and k not in relativ}
-        fehler += [f"Schritt {nummer}: {f}" for f in pruefe_werte([{"gruppe": "-", **werte}])]
-        for feld in relativ:
-            if feld in schritt and not (_zahl(schritt[feld]) and -360 <= schritt[feld] <= 360):
-                fehler.append(f"Schritt {nummer}: {feld} relativ muss eine Zahl sein.")
+        je = schritt.get(JE_GERAET, {})
+        if not (isinstance(je, dict) and all(isinstance(g, str) and isinstance(w, dict) and w for g, w in je.items())):
+            fehler.append(f"Schritt {nummer}: je_geraet ist {{Gerät: Werte}}.")
+            je = {}
+        for werte in [{k: v for k, v in schritt.items() if k not in ("uebergang", JE_GERAET)}, *je.values()]:
+            fehler += [f"Schritt {nummer}: {f}" for f in _pruefe_schritt_werte(werte, relativ)]
+    return fehler
+
+
+def _pruefe_schritt_werte(werte: dict, relativ) -> list:
+    fehler = []
+    fremd = set(werte) - (SCHRITT_FELDER - {"uebergang"})
+    if fremd:
+        fehler.append(f"{', '.join(sorted(fremd))} gibt es im Phaser nicht.")
+    fehler += pruefe_werte([{"gruppe": "-", **{k: v for k, v in werte.items() if k not in relativ}}])
+    for feld in relativ:
+        if feld in werte and not (_zahl(werte[feld]) and -360 <= werte[feld] <= 360):
+            fehler.append(f"{feld} relativ muss eine Zahl sein.")
     return fehler
 
 
@@ -568,7 +600,7 @@ class Effekte:
                 aktiv: bool) -> Eigenschaften:
         """phase ist schon in Richtung gedreht. Pendel: hin und zurück über die Schritte (ohne den Weg vom letzten
         zum ersten), sonst im Kreis (nach dem letzten Schritt geht es zum ersten)."""
-        schritte = [s for s in effekt["schritte"] if isinstance(s, dict)]
+        schritte = [schritt_fuer(s, geraet["id"]) for s in effekt["schritte"] if isinstance(s, dict)]
         if not schritte:
             return e
         n = len(schritte)
@@ -615,7 +647,12 @@ class Effekte:
         e = e.kopie(**aenderung)
         if ("punkt" in felder or "position" in felder) and bereiche_von(self.patch, geraet) is not None:
             punkte = [self._schritt_punkt(s) for s in schritte]
-            if punkte[k] is not None and punkte[k2] is not None:
+            if punkte[k] is None or punkte[k2] is None:
+                # Gemischt (Position-Preset, dann Pan/Tilt): beide Schritte als Pan/Tilt dieses Geräts
+                a, b = (self._pan_tilt(geraet, schritte[i], punkte[i], e, relativ) for i in (k, k2))
+                if a is not None and b is not None:
+                    e = e.kopie(pan=_mix(a[0], b[0], u), tilt=_mix(a[1], b[1], u))
+            elif punkte[k] is not None and punkte[k2] is not None:
                 bekannt = [p for p in punkte if p is not None]
                 mitte = tuple(sum(p[i] for p in bekannt) / len(bekannt) for i in range(3))
                 p = _mix(punkte[k], punkte[k2], u)
@@ -624,6 +661,21 @@ class Effekte:
                 if p is not None:
                     e = self._zielen(geraet, p, e)
         return e
+
+    def _pan_tilt(self, geraet: dict, schritt: dict, punkt: Optional[tuple], e: Eigenschaften,
+                  relativ: set) -> Optional[tuple]:
+        if punkt is not None:
+            sicher = self._sicherer_punkt(geraet, punkt)
+            if sicher is None:
+                return None
+            ziel = self._zielen(geraet, sicher, e)
+            return (ziel.pan, ziel.tilt) if ziel.pan is not None and ziel.tilt is not None else None
+        pan, tilt = e.pan or 0.0, e.tilt or 0.0
+        if "pan" in schritt:
+            pan = pan + schritt["pan"] if "pan" in relativ else schritt["pan"]
+        if "tilt" in schritt:
+            tilt = tilt + schritt["tilt"] if "tilt" in relativ else schritt["tilt"]
+        return pan, tilt
 
     def _schritt_punkt(self, schritt: dict) -> Optional[tuple]:
         punkt = schritt.get("punkt")

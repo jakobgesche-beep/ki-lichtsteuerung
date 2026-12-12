@@ -67,7 +67,8 @@ export function arbeitsplatzSeite(wurzel) {
           <span class="leise">Not-Tasten immer: B Blackout · W Warmweiß · P Pause · S Strobo aus</span></p></div>
         <div><b>Befehlszeile</b> <span class="leise">(einfach lostippen: F 1 T 4 @ 80 Enter)</span>
           <p><code>Group 2 At 80</code> · <code>Fixture 1 Thru 4 At Full</code><br>
-            <code>Store Exec 5 Cue 2.5 Fade 3</code> · <code>Copy Cue 3 At 5</code></p></div>
+            <code>Store Exec 5 Cue 2.5 Fade 3</code> · <code>Copy Cue 3 At 5</code><br>
+            Eigener Phaser: Werte setzen, <code>Store Step</code>, nächste Werte, <code>Store Step</code> … <code>Store Phaser 7</code></p></div>
       </div>
     </section>`;
 

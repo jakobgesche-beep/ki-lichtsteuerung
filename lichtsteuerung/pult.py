@@ -31,6 +31,7 @@ from .herkunft import Herkunft
 from .phaser import (BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, Effekte, ebene_von, effekt_sorte,  # noqa: F401 (für andere Module)
                      effekt_sorten, effekte_zusammenfuehren, faecher_von, pruefe_effekt)
 from .phaser import pruefe_effekt as _pruefe_phaser
+from .phaser import JE_GERAET, MAX_SCHRITTE, SCHRITT_FELDER, schritt_felder
 from .pools import POOL_ARTEN, Pools
 from .presets import PRESET_ARTEN, PRESET_NAMEN  # noqa: F401 (für andere Module)
 from .render import ZEIT_FEATURES, Eigenschaften, mischen, mischen_je, ueberlagern
@@ -151,6 +152,9 @@ class OopsSchritt(list):
     text = ""
 
 
+ORT_FELDER = {"pan", "tilt", "position", "punkt"}     # gehören zusammen: eine neue Position ersetzt Pan/Tilt
+
+
 class Programmer:
     def __init__(self):
         self.werte = {}        # Geräte-id -> {"helligkeit": 0.8, "farbe": "rot", ...}
@@ -200,7 +204,7 @@ class Programmer:
         """Ohne Effekte im Programmer bekommt der Cue keinen „effekte“-Eintrag: Laufende Effekte bleiben.
         features: Filter – nur Werte und Phaser dieser Features kommen in den Cue."""
         werte = [{"geraet": geraet_id, **eintrag} for geraet_id, eintrag in self.werte.items() if eintrag]
-        effekte = [dict(e) for e in self.effekte]
+        effekte = [{k: v for k, v in e.items() if k != "aufnahme"} for e in self.effekte]
         if features is not None:
             werte = [w for w in (pr.nur_features(w, features) for w in werte) if w]
             effekte = [e for e in effekte
@@ -224,8 +228,22 @@ class Programmer:
         werte = [{"geraet": geraet_id, **eintrag} for geraet_id, eintrag in self.werte.items()]
         ergebnis, meldungen = loese_auf(werte, patch, buehne, positionen, zustand, presets)
         for effekt in self.effekte:
+            if effekt.get("aufnahme") and self.aufnahme_verdeckt(effekt):
+                continue
             ergebnis = effekte.anwenden(effekt, ergebnis)
         return ergebnis, meldungen
+
+    def aufnahme_verdeckt(self, effekt: dict) -> bool:
+        """Store Step: Stehen im Programmer schon Werte für den nächsten Schritt, zeigt das Licht diese Werte
+        (wie am Pult beim Bearbeiten eines Schritts), nicht den Phaser."""
+        felder = {f for s in effekt.get("schritte", []) if isinstance(s, dict) for f in schritt_felder(s)} - {"uebergang"}
+        if felder & ORT_FELDER:
+            felder |= ORT_FELDER
+        return any(felder & set(self.werte.get(g) or {}) for g in (effekt.get("ziel") or {}).get("geraete", []))
+
+    def aufnahme(self) -> Optional[int]:
+        """Nummer des Phasers, der gerade Schritt für Schritt entsteht (Store Step), sonst None."""
+        return next((i for i, e in enumerate(self.effekte) if e.get("aufnahme")), None)
 
 
 # --- Sequenzen und Executoren ------------------------------------------------------
@@ -1667,8 +1685,10 @@ class Pult:
                     raise ValueError("Im Programmer läuft kein Effekt. Erst eine Form oder Schritte setzen, dann Store Phaser.")
                 if effekt is not None and not 0 <= int(effekt) < len(self.programmer.effekte):
                     raise ValueError("Diesen Effekt gibt es im Programmer nicht.")
+                if effekt is None and self.programmer.aufnahme() is not None:
+                    effekt = self.programmer.aufnahme()                  # Store Step … dann Store Phaser
                 quelle = self.programmer.effekte[-1 if effekt is None else int(effekt)]
-                inhalt = {k: v for k, v in quelle.items() if k != "ziel"}
+                inhalt = {k: v for k, v in quelle.items() if k not in ("ziel", "aufnahme")}
                 if "phaser" in inhalt:                          # Verweis: den Phaser selbst mit den Änderungen
                     vorlage = self.pools.lesen("phaser", inhalt["phaser"]) or {}
                     inhalt = {**{k: v for k, v in vorlage.items() if k not in ("nr", "name")},
@@ -1701,7 +1721,93 @@ class Pult:
             else:
                 raise ValueError(f"Was soll in den {POOL_ARTEN.get(art, art)}-Pool?")
         self.merke_pool(art)
-        return self.pools.speichern(art, nr, inhalt, name)
+        gespeichert = self.pools.speichern(art, nr, inhalt, name)
+        if art == "phaser" and self.programmer.aufnahme() is not None:
+            self._merken(("programmer", copy.deepcopy(self.programmer.werte), copy.deepcopy(self.programmer.effekte),
+                          list(self.auswahl), dict(self.matricks)), zusammen=True)
+            for e in self.programmer.effekte:                         # gespeichert: die Aufnahme ist fertig
+                e.pop("aufnahme", None)
+        return gespeichert
+
+    # --- Eigene Phaser Schritt für Schritt (Store Step) ------------------------------------------------
+
+    def schritt_speichern(self) -> str:
+        """Store Step wie am Pult: Die Werte im Programmer (Position, Dimmer, Farbe, Gobo, Zoom …) werden der nächste
+        Schritt eines Phasers auf diesen Geräten. Danach neue Werte setzen und wieder Store Step; am Ende
+        Store Phaser 7. Zwischen den Schritten läuft der Phaser schon; neue Werte zeigt das Licht sofort."""
+        ids = [g for g in self.auswahl if self.programmer.werte.get(g)]
+        if not ids:
+            ids = [g for g, w in self.programmer.werte.items() if w]
+        if not ids:
+            raise ValueError("Erst Geräte wählen und Werte setzen (zum Beispiel Preset 2.1 oder At 80), dann Store Step.")
+        je = {g: {k: v for k, v in self.programmer.werte[g].items() if k in SCHRITT_FELDER and k != "uebergang"}
+              for g in ids}
+        je = {g: w for g, w in je.items() if w}
+        ids = list(je)
+        schritt = {}
+        if je:                                   # gleich auf allen Geräten: gemeinsam, sonst je Gerät (wie ein Fächer)
+            erste = je[ids[0]]
+            schritt = {k: copy.deepcopy(v) for k, v in erste.items() if all(w.get(k, object()) == v for w in je.values())}
+            eigen = {g: {k: copy.deepcopy(v) for k, v in w.items() if k not in schritt} for g, w in je.items()}
+            eigen = {g: w for g, w in eigen.items() if w}
+            if eigen:
+                schritt[JE_GERAET] = eigen
+        if not schritt:
+            raise ValueError("Diese Werte kann ein Phaser-Schritt nicht: Dimmer, Farbe, Position, Pan/Tilt, Gobo, "
+                             "Zoom, Fokus, Iris, Prisma oder Frost setzen.")
+        nummer = self.programmer.aufnahme()
+        alt = self.programmer.effekte[nummer] if nummer is not None else None
+        if alt is not None and len(alt["schritte"]) >= MAX_SCHRITTE:
+            raise ValueError(f"Ein Phaser hat höchstens {MAX_SCHRITTE} Schritte. Jetzt Store Phaser.")
+        self.merke_programmer()
+        if alt is None:
+            effekt = {"schritte": [schritt], "ziel": {"geraete": ids}, "relativ": [], "phase": [0, 0],
+                      "beats": 2, "aufnahme": True}
+            if not mx.leer(self.matricks):
+                effekt["matricks"] = dict(self.matricks)
+            self.programmer.effekt_dazu(effekt)
+        else:
+            n = len(alt["schritte"])
+            geraete = list(dict.fromkeys([*alt["ziel"].get("geraete", []), *ids]))
+            effekt = {**alt, "schritte": [*alt["schritte"], schritt], "ziel": {"geraete": geraete},
+                      "beats": min(64, max(0.25, alt.get("beats", 2 * n) * (n + 1) / n))}
+            self.programmer.effekte[nummer] = effekt
+        felder = schritt_felder(schritt)
+        felder |= ORT_FELDER if felder & ORT_FELDER else set()
+        for geraet_id in effekt["ziel"]["geraete"]:              # die Werte stecken jetzt im Phaser: Licht zeigt ihn
+            eintrag = self.programmer.werte.get(geraet_id)
+            if not eintrag:
+                continue
+            for feld in felder:
+                eintrag.pop(feld, None)
+            verweise = {a: n for a, n in (eintrag.get("presets") or {}).items()
+                        if not any(pr.FEATURE_VON.get(f) == a for f in felder)}
+            if verweise:
+                eintrag["presets"] = verweise
+            else:
+                eintrag.pop("presets", None)
+            if not eintrag:
+                del self.programmer.werte[geraet_id]
+        anzahl = len(effekt["schritte"])
+        weiter = "Jetzt die Werte für den nächsten Schritt setzen und wieder Store Step"
+        return (f"Step {anzahl} gespeichert. {weiter}." if anzahl < 2
+                else f"Step {anzahl} gespeichert, der Phaser läuft. {weiter} – oder Store Phaser "
+                     f"{self.pools.naechste_nr('phaser')} zum Behalten.")
+
+    def schritt_loeschen(self) -> str:
+        """Delete Step: den letzten Schritt der Aufnahme wieder weg."""
+        nummer = self.programmer.aufnahme()
+        if nummer is None:
+            raise ValueError("Gerade entsteht kein Phaser mit Store Step.")
+        self.merke_programmer()
+        effekt = self.programmer.effekte[nummer]
+        if len(effekt["schritte"]) <= 1:
+            del self.programmer.effekte[nummer]
+            return "Letzter Step weg – die Aufnahme ist leer."
+        n = len(effekt["schritte"])
+        self.programmer.effekte[nummer] = {**effekt, "schritte": effekt["schritte"][:-1],
+                                          "beats": min(64, max(0.25, effekt.get("beats", 2 * n) * (n - 1) / n))}
+        return f"Step {n} weg, {n - 1} bleiben."
 
     def pool_abrufen(self, art: str, nr) -> dict:
         """Ein Pool-Platz antippen: Phaser läuft auf der Auswahl (mit den MAtricks des Programmers),
@@ -2916,6 +3022,8 @@ class Pult:
             "seite": self.seite, "seiten": SEITEN, "pro_seite": PRO_SEITE, "seiten_namen": list(self.seiten_namen),
             "grand": round(self.grand, 3), "highlight": self.highlight, "oops": len(self.oops),
             "oops_liste": self.oops_liste(), "solo": self.solo,
+            "aufnahme_schritte": (len(self.programmer.effekte[self.programmer.aufnahme()]["schritte"])
+                                  if self.programmer.aufnahme() is not None else 0),
             "einstellungen": dict(self.einstellungen),
             "presets": [{"nummer": i, "name": p["name"], "art": p["art"], "nr": p["nr"], "kennung": pr.kennung(p["art"], p["nr"]),
                          **({"farbe": next(iter(p["werte"].values())).get("farbe")} if p["art"] == "farbe" else {})}

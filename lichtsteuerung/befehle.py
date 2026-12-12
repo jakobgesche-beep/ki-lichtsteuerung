@@ -56,6 +56,8 @@ Beispiele (Groß- und Kleinschreibung egal, deutsch oder englisch):
     Filter 3 / Filter Off                            Store und Update nehmen nur die Features des Filters
     Phaser 4 / MAtricks 2                            aus dem Pool abrufen (Phaser auf die Auswahl)
     Speichern World 2 Name   Store World 2 Name      Auswahl als World (Filter, Phaser, MAtricks genauso)
+    Schritt speichern        Store Step              Werte im Programmer = nächster Schritt eines eigenen Phasers
+    Schritt löschen          Delete Step             letzten Schritt wieder weg; fertig: Store Phaser 7
     Macro 3 / Macro Off                              Macro abspielen (wartet es auf Go: weiter) / anhalten
     Aufnehmen Macro 3 Name   Record Macro 3 Name     jeder Befehl danach kommt ins Macro – Record Off speichert
     Timecode 1 / Go Timecode 1                       Timecode abspielen (folgt seinem Song, wenn der läuft)
@@ -105,6 +107,7 @@ WOERTER = {
     "aufnehmen": "aufnehmen", "timecode": "timecode", "zeitcode": "timecode",
     "clearall": "leeren_alles", "clearselection": "auswahl_weg", "knockout": "knockout", "rausnehmen": "knockout",
     "solo": "solo", "release": "aus", "freigeben": "aus", "speed": "speed", "view": "view",
+    "step": "schritt", "schritt": "schritt",
 }
 # Pool-Wörter für Delete, Label, Copy, Move (Wort -> Pool)
 POOL_VON_WORT = {"world": "world", "filter": "filter", "phaser": "phaser", "matricks": "matricks", "makro": "macro",
@@ -837,6 +840,11 @@ class Befehlszeile:
             return self._pool_speichern("macro" if ziel == "makro" else ziel, teile, i + 1)
         if ziel == "view":
             raise BefehlsFehler("Store View geht am Bildschirm: Store View 3 in der Befehlszeile unten im Pult.")
+        if ziel == "schritt":                                   # Store Step: eigener Phaser Schritt für Schritt
+            try:
+                return i + 1, pult.schritt_speichern()
+            except ValueError as fehler:
+                raise BefehlsFehler(str(fehler)) from None
         if ziel == "preset":
             art, nr, i = self._kennung(teile, i + 1)
             name = " ".join(teile[i:]).strip().strip('"„“')    # der Rest ist der Name (wie bei Label)
@@ -1060,6 +1068,11 @@ class Befehlszeile:
                 raise BefehlsFehler(f"{POOL_ARTEN[art]} {nr} gibt es nicht.")
             pult.pool_loeschen(art, nr)
             return i + 2, f"{POOL_ARTEN[art]} {nr} gelöscht"
+        if ziel == "schritt":
+            try:
+                return i + 1, pult.schritt_loeschen()
+            except ValueError as fehler:
+                raise BefehlsFehler(str(fehler)) from None
         if ziel == "fader":
             nummer, i = self._fader_nummer(teile, i + 1)
             pult.zuweisen(nummer, None)
