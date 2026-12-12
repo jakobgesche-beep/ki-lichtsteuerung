@@ -60,6 +60,7 @@ export function feldBauen(huelle, ctx, { beiAenderung }) {
     try {
       f.inhalt = art.baue(koerper, ctx, f.daten.einst ?? {}, {
         einstellen: (neu) => { f.daten.einst = { ...(f.daten.einst ?? {}), ...neu }; inhaltBauen(f); beiAenderung(); },
+        merken: (neu) => { f.daten.einst = { ...(f.daten.einst ?? {}), ...neu }; beiAenderung(); },   // ohne Neubau
         titel: (text) => { f.element.querySelector(".fx-name").textContent = text; },
       }) ?? {};
     } catch (fehler) {

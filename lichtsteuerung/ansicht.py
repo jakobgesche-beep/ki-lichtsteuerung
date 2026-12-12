@@ -9,17 +9,39 @@ Oberfläche (web/js/fenster/arten.js); unbekannte Arten lässt sie beim Laden we
 """
 from __future__ import annotations
 
+import json
+import math
 import re
 
 SPALTEN = 24
 ZEILEN = 12
 MAX_FENSTER = 60
 TEXT_MAX = 40
+EINST_MAX_ZEICHEN = 2000          # alle Einstellungen eines Fensters zusammen (als JSON)
 _NAME = re.compile(r"^[a-z0-9_\-]{1,40}$")
 
 
 def _ganz(wert) -> bool:
     return isinstance(wert, int) and not isinstance(wert, bool)
+
+
+def _einfach(wert, tiefe: int = 0) -> bool:
+    """Ein Einstellungs-Wert: kurzer Text, Zahl, Ja/Nein – oder eine kleine Liste oder ein kleines Objekt daraus
+    (zum Beispiel die Kamera-Plätze der 3D-Vorschau)."""
+    if isinstance(wert, bool) or _ganz(wert):
+        return True
+    if isinstance(wert, float):
+        return math.isfinite(wert)
+    if isinstance(wert, str):
+        return len(wert) <= TEXT_MAX
+    if tiefe >= 3:
+        return False
+    if isinstance(wert, list):
+        return len(wert) <= 12 and all(_einfach(w, tiefe + 1) for w in wert)
+    if isinstance(wert, dict):
+        return len(wert) <= 12 and all(isinstance(k, str) and len(k) <= TEXT_MAX and _einfach(w, tiefe + 1)
+                                       for k, w in wert.items())
+    return False
 
 
 def pruefe(ansicht) -> list:
@@ -45,9 +67,9 @@ def pruefe(ansicht) -> list:
             fehler.append(f"Fenster {nummer} liegt außerhalb des Felds ({SPALTEN} × {ZEILEN}).")
         einst = f.get("einst", {})
         if not isinstance(einst, dict) or len(einst) > 20 or not all(
-                isinstance(k, str) and len(k) <= TEXT_MAX
-                and (isinstance(v, (str, int, float, bool)) and len(str(v)) <= TEXT_MAX) for k, v in einst.items()):
-            fehler.append(f"Fenster {nummer}: Einstellungen sind kurze Texte oder Zahlen.")
+                isinstance(k, str) and len(k) <= TEXT_MAX and _einfach(v) for k, v in einst.items()) \
+                or len(json.dumps(einst)) > EINST_MAX_ZEICHEN:
+            fehler.append(f"Fenster {nummer}: Einstellungen sind kurze Texte, Zahlen oder kleine Listen.")
     if "nr" in ansicht and ansicht["nr"] is not None and not _ganz(ansicht["nr"]):
         fehler.append("nr ist die Nummer im View-Pool.")
     return fehler

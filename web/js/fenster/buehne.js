@@ -1,6 +1,6 @@
 // Bühnen-Fenster: 3D-Vorschau und Layout (2D-Plan von oben mit Auswahl per Klick und Lasso).
 import { meldung } from "../api.js";
-import { Buehne3D } from "../buehne3d.js";
+import { Buehne3D, KAMERAS, STANDARD_EINSTELLUNGEN } from "../buehne3d.js";
 
 const QUELLEN = { auto: "Automatisch (Vorschau, wenn es eine gibt)", live: "Immer live" };
 
@@ -16,25 +16,60 @@ function werteVon(ctx, quelle) {
 // --- 3D ---------------------------------------------------------------------------------------------
 
 export const dreiDFenster = {
-  kategorie: "Bühne", titel: () => "3D", hilfe: "Bühne in 3D: Strahlen, Farben, Bewegungen", standard: { w: 8, h: 5 },
+  kategorie: "Bühne", titel: () => "3D", hilfe: "Bühne in 3D: Halle, Strahlen im Dunst, Treffer, Köpfe drehen sich",
+  standard: { w: 10, h: 7 },
   einstellungen: [{ name: "quelle", titel: "Zeigt", standard: "auto", werte: () => QUELLEN }],
   baue(koerper, ctx, einst, rahmen) {
-    koerper.innerHTML = `<div class="drei-d"></div><span class="buehne-schild" hidden></span>`;
+    const e = { ...STANDARD_EINSTELLUNGEN, ...einst };
+    koerper.innerHTML = `<div class="drei-d"></div><span class="buehne-schild" hidden></span>
+      <div class="d3-leiste">
+        <span class="d3-gruppe">${Object.entries(KAMERAS).map(([k, v]) => `<button class="klein" data-d3-kamera="${k}">${v}</button>`).join("")}
+          <span class="d3-eigene"></span><button class="klein" data-d3-merken title="Diese Kamera als eigenen Platz merken">＋</button></span>
+        <label class="d3-dunst" title="Dunst: wie viel Nebel in der Luft ist (Strahlen sichtbar)">Dunst
+          <input type="range" min="0" max="100" step="5" value="${Math.round(e.dunst * 100)}" data-d3-dunst></label>
+        <span class="d3-gruppe">
+          <button class="klein ${e.sperrzone ? "an" : ""}" data-d3-schalter="sperrzone" title="Sperrzone über dem Publikum zeigen">Sperrzone</button>
+          <button class="klein ${e.figuren ? "an" : ""}" data-d3-schalter="figuren" title="Publikum als Figuren">Publikum</button>
+          <button class="klein ${e.namen ? "an" : ""}" data-d3-schalter="namen" title="Namen über den Geräten">Namen</button>
+          <button class="klein ${e.glanz ? "an" : ""}" data-d3-schalter="glanz" title="Glanz um helle Linsen (braucht mehr Rechenkraft)">Glanz</button>
+          <button class="klein" data-d3-vollbild title="Vollbild (Esc beendet)">⤢</button></span>
+        <span class="d3-fps leise" title="Bilder pro Sekunde"></span>
+      </div>`;
     const schild = koerper.querySelector(".buehne-schild");
     let buehne = null;
     let schildText = "";
+    let auswahlSig = "";
+    function eigeneZeigen() {
+      koerper.querySelector(".d3-eigene").innerHTML = (e.kameras ?? []).map((k, i) =>
+        `<button class="klein" data-d3-eigene="${i}" title="Eigener Kamera-Platz (Rechtsklick: löschen)">${i + 1}</button>`).join("");
+    }
     function starten() {
       if (buehne || !ctx.aufbau) return;
-      try { buehne = new Buehne3D(koerper.querySelector(".drei-d"), ctx.aufbau, { nah: true }); } catch (fehler) {
+      try {
+        buehne = new Buehne3D(koerper.querySelector(".drei-d"), ctx.aufbau, { nah: true, einst: e });
+      } catch (fehler) {
         console.error(fehler);
         koerper.innerHTML = `<p class="leise">3D geht auf diesem Rechner nicht (WebGL fehlt).</p>`;
+        return;
       }
+      koerper.querySelector(".drei-d").buehne = buehne;        // für Rundgänge im Browser (Playwright)
+      if (e.kamera) buehne.kameraSetzen(e.kamera, true);
+      buehne.beiWahl = (id, dazu) => {
+        if (!id) { if (!dazu) ctx.waehlen({ geraete: [], art: "setzen" }).catch(() => {}); return; }
+        ctx.waehlen({ geraete: [id], art: dazu ? "umschalten" : "setzen" }).catch(() => {});
+      };
+      buehne.beiBildrate = (fps, stufe) => {
+        koerper.querySelector(".d3-fps").textContent = `${fps} B/s${stufe < 3 ? " · einfacher" : ""}`;
+      };
+      auswahlSig = "";
     }
     function zeigen() {
       starten();
-      const w = werteVon(ctx, einst.quelle ?? "auto");
+      const w = werteVon(ctx, e.quelle ?? "auto");
       if (!buehne || !w) return;
       buehne.setzeWerte(w.geraete);
+      const sig = (ctx.pult?.auswahl ?? []).join(",");
+      if (sig !== auswahlSig) { auswahlSig = sig; buehne.setzeAuswahl(ctx.pult?.auswahl ?? []); }
       const text = w.vorschau || "";
       if (text !== schildText) {
         schildText = text;
@@ -43,13 +78,57 @@ export const dreiDFenster = {
         rahmen.titel(text ? `3D · ${text}` : "3D");
       }
     }
+    // Kamera merken, wenn man sie bewegt hat (gespeichert mit der View)
+    let kameraUhr = null;
+    const kameraMerken = () => {
+      clearTimeout(kameraUhr);
+      kameraUhr = setTimeout(() => { if (buehne) { e.kamera = buehne.kameraStand(); rahmen.merken?.({ kamera: e.kamera }); } }, 800);
+    };
+    koerper.addEventListener("pointerup", (ev) => { if (ev.target.tagName === "CANVAS") kameraMerken(); });
+    koerper.addEventListener("wheel", (ev) => { if (ev.target.tagName === "CANVAS") kameraMerken(); }, { passive: true });
+    koerper.addEventListener("click", (ev) => {
+      const k = ev.target.closest("button");
+      if (!k || !buehne) return;
+      const d = k.dataset;
+      if (d.d3Kamera) { buehne.kameraSetzen(d.d3Kamera); kameraMerken(); }
+      if (d.d3Eigene !== undefined) { buehne.kameraSetzen(e.kameras[Number(d.d3Eigene)]); kameraMerken(); }
+      if (d.d3Merken !== undefined) {
+        e.kameras = [...(e.kameras ?? []), buehne.kameraStand()].slice(-6);
+        rahmen.merken?.({ kameras: e.kameras });
+        eigeneZeigen();
+        meldung(`Kamera-Platz ${e.kameras.length} gemerkt.`, "ok");
+      }
+      if (d.d3Schalter) {
+        const name = d.d3Schalter;
+        e[name] = !e[name];
+        k.classList.toggle("an", e[name]);
+        buehne.einstellen({ [name]: e[name] });
+        rahmen.merken?.({ [name]: e[name] });
+      }
+      if (d.d3Vollbild !== undefined) buehne.vollbild();
+    });
+    koerper.addEventListener("contextmenu", (ev) => {
+      const k = ev.target.closest("[data-d3-eigene]");
+      if (!k) return;
+      ev.preventDefault();
+      e.kameras = e.kameras.filter((_, i) => i !== Number(k.dataset.d3Eigene));
+      rahmen.merken?.({ kameras: e.kameras });
+      eigeneZeigen();
+    });
+    koerper.querySelector("[data-d3-dunst]").addEventListener("input", (ev) => {
+      e.dunst = Number(ev.target.value) / 100;
+      buehne?.einstellen({ dunst: e.dunst });
+      clearTimeout(kameraUhr);
+      rahmen.merken?.({ dunst: e.dunst });
+    });
+    eigeneZeigen();
     zeigen();
     return {
       aktualisieren: (art) => {
         if (art === "info" && buehne) { buehne.beenden(); buehne = null; koerper.querySelector(".drei-d").replaceChildren(); }
-        if (art === "live" || art === "info") zeigen();
+        if (art === "live" || art === "info" || art === "pult") zeigen();
       },
-      abbauen: () => buehne?.beenden(),
+      abbauen: () => { clearTimeout(kameraUhr); buehne?.beenden(); },
     };
   },
 };

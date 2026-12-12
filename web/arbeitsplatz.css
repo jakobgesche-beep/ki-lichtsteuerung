@@ -374,6 +374,18 @@ span.sheet-mib.an { padding: 1px 5px; border-radius: 3px; background: #2b2240; c
 /* --- Bühne ------------------------------------------------------------------------------------------------------- */
 .fx-drei_d, .fx-layout { padding: 0; overflow: hidden; }
 .fx-drei_d .drei-d { position: absolute; inset: 0; height: auto; min-height: 0; }
+.d3-leiste { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  pointer-events: none; }
+.d3-leiste > * { pointer-events: auto; }
+.d3-gruppe { display: inline-flex; gap: 2px; background: rgba(12, 13, 15, 0.72); border-radius: 4px; padding: 2px; }
+.d3-gruppe button { padding: 2px 7px; font-size: 10px; }
+.d3-gruppe button.an { border-color: var(--d-auswahl, #ffd23f); color: var(--d-auswahl, #ffd23f); }
+.d3-eigene { display: inline-flex; gap: 2px; }
+.d3-dunst { display: inline-flex !important; align-items: center; gap: 4px; margin: 0; font-size: 10px; color: #aab;
+  background: rgba(12, 13, 15, 0.72); border-radius: 4px; padding: 2px 6px; }
+.d3-dunst input { width: 80px; }
+.d3-fps { margin-left: auto; font-size: 10px; background: rgba(12, 13, 15, 0.6); padding: 1px 5px; border-radius: 3px; }
+.drei-d:fullscreen { width: 100vw; height: 100vh; }
 .buehne-schild { position: absolute; top: 6px; left: 6px; padding: 1px 6px; border-radius: 3px; background: #e8d08a; color: #111; font-size: 10px; font-weight: 700; }
 .layout-leinwand { display: block; touch-action: none; }
 

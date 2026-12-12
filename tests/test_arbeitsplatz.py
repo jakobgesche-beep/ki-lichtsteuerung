@@ -64,9 +64,21 @@ def test_views_ab_werk_sind_gueltig_und_ueberlappen_nicht():
     {"fenster": [{"typ": "Böse<script>", "x": 0, "y": 0, "w": 2, "h": 2}]},
     {"fenster": [{"typ": "gruppen", "x": 0, "y": 0, "w": 2, "h": 2, "einst": {"a": "x" * 99}}]},
     {"fenster": [{"typ": "gruppen", "x": 0.5, "y": 0, "w": 2, "h": 2}]},
+    {"fenster": [{"typ": "drei_d", "x": 0, "y": 0, "w": 2, "h": 2, "einst": {"k": [[[[1]]]]}}]},       # zu tief
+    {"fenster": [{"typ": "drei_d", "x": 0, "y": 0, "w": 2, "h": 2, "einst": {"k": [1] * 13}}]},        # zu lang
+    {"fenster": [{"typ": "drei_d", "x": 0, "y": 0, "w": 2, "h": 2, "einst": {"k": float("nan")}}]},
+    {"fenster": [{"typ": "drei_d", "x": 0, "y": 0, "w": 2, "h": 2,
+                  "einst": {f"k{i}": ["x" * 40] * 12 for i in range(5)}}]},                          # zu viel
 ])
 def test_kaputte_ansicht_wird_abgelehnt(kaputt):
     assert ansicht.pruefe(kaputt)
+
+
+def test_3d_fenster_merkt_kamera_und_schalter():
+    kamera = {"pos": [0.2, 3.6, -6.8], "ziel": [0, 3.4, -2]}
+    gut = {"fenster": [{"typ": "drei_d", "x": 0, "y": 0, "w": 12, "h": 6, "einst": {
+        "quelle": "auto", "dunst": 0.35, "sperrzone": True, "glanz": False, "kamera": kamera, "kameras": [kamera] * 6}}]}
+    assert ansicht.pruefe(gut) == []
 
 
 def test_erster_start_legt_views_an_und_loeschen_bleibt(client, show, pfade):
