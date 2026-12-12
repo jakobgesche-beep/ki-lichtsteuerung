@@ -323,8 +323,8 @@ span.sheet-mib.an { padding: 1px 5px; border-radius: 3px; background: #2b2240; c
 /* --- Phaser Editor ------------------------------------------------------------------------------------------- */
 .fx-phaser_editor { overflow: hidden; }
 .pe { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 4px; height: 100%; }
-.pe-kopf { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pe-reiter { display: flex; gap: 3px; flex: 1; min-width: 0; overflow-x: auto; }
+.pe-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.pe-reiter { display: flex; gap: 3px; flex: 1 1 180px; min-width: 0; overflow-x: auto; }
 .pe-reiter > .leise { font-size: 11px; }
 .pe-tab { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; font-size: 11px; white-space: nowrap; }
 .pe-tab.an { border-color: var(--d-phaser); color: var(--d-phaser); background: #142b29; }
@@ -465,3 +465,18 @@ span.sheet-mib.an { padding: 1px 5px; border-radius: 3px; background: #2b2240; c
 .oops-liste li { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-bottom: 1px solid var(--d-linie); }
 .oops-liste li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oops-liste li:first-child span { color: var(--d-text); font-weight: 600; }
+
+/* iPad-Feld (?finger=1): größere Flächen zum Tippen. 16 px in Eingabefeldern, sonst zoomt Safari beim Tippen. */
+body.finger { font-size: 15px; touch-action: manipulation; }
+body.finger button { min-height: 40px; }
+body.finger .fx-titel { height: 34px; font-size: 13px; }
+body.finger .fx-knopf { height: 32px; min-width: 38px; font-size: 16px; }
+body.finger .fx-ecke { width: 30px; height: 30px; opacity: 1; }
+body.finger .fx .kachel { min-height: 64px; font-size: 14px; }
+body.finger .pool-klein .kachel { min-height: 52px; font-size: 13px; }
+body.finger .ap { grid-template-columns: minmax(0, 1fr) 156px; }
+body.finger input, body.finger select { min-height: 36px; font-size: 16px; }
+body.finger .befehlsleiste .go { min-width: 72px; }
+/* iPad-Feld: nur das Pult – Kopfleiste, Not-Tasten, Master und Nachrichten hat das iPad selbst */
+body.nur-pult .kopf, body.nur-pult #unterreiter, body.nur-pult .quellen, body.nur-pult #hinweise,
+body.nur-pult #nachricht-band, body.nur-pult #rechner-banner { display: none !important; }

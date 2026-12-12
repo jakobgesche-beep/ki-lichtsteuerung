@@ -1,5 +1,6 @@
 // Das iPad-Pult: Rahmen mit Kopfleiste (Verbindung, Ansichten, Musik), Master-Spalte rechts,
-// Ansichten Wing / Programmieren / Show / Bühne / Setup, KI-Chat zum Hereinschieben.
+// Ansichten Wing / Programmieren / Phaser / Layout / Feld / Show / Setup, KI-Chat zum Hereinschieben.
+// Phaser und Feld sind das frei belegbare Fenster-Feld vom MacBook (Station, mit größeren Flächen zum Tippen).
 // Ohne Kopplung zuerst der Koppel-Bildschirm (PIN vom MacBook).
 import { verbinden, koppeln, token, stand, abonnieren, befehl, IST_IOS, IM_SYMBOL } from "./verbindung.js";
 import { el, t, tippen, erinnern, merken, meldung } from "./hilfe.js";
@@ -13,7 +14,29 @@ import { buehne2d } from "./buehne2d.js";
 import { nachrichtBand } from "./nachrichten.js";
 
 const ANSICHTEN = [["wing", "Wing", wingAnsicht], ["programmieren", "Programmieren", programmierenAnsicht],
-  ["show", "Show", showAnsicht], ["buehne", "Bühne", buehneAnsicht], ["setup", "Setup", setupAnsicht]];
+  ["phaser", "Phaser", feldAnsicht("ipad_phaser", "Phaser")], ["buehne", "Layout", buehneAnsicht],
+  ["feld", "Feld", feldAnsicht("ipad", "")], ["show", "Show", showAnsicht], ["setup", "Setup", setupAnsicht]];
+
+// Das Fenster-Feld vom MacBook (dieselbe Oberfläche wie am zweiten Laptop) – mit eigenem gespeicherten Feld fürs
+// iPad. Das iPad meldet sich mit seinem Kopplungs-Schlüssel an und bekommt dafür ein Cookie (nur für /station).
+function feldAnsicht(bildschirm, startView) {
+  return (wurzel) => {
+    const rahmen = el("iframe.feld-rahmen", { title: "Fenster-Feld vom MacBook" });
+    const hinweis = el("div.feld-hinweis", {}, "Lade das Feld vom MacBook …");
+    wurzel.replaceChildren(el("section.feld-huelle", {}, hinweis, rahmen));
+    let weg = false;
+    rahmen.addEventListener("load", () => { if (rahmen.src) hinweis.hidden = true; });
+    fetch("/station/anmelden", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: token() }) })
+      .then(async (antwort) => { if (!antwort.ok) throw new Error((await antwort.json().catch(() => ({}))).fehler || "keine Verbindung"); })
+      .then(() => {
+        if (weg) return;
+        const frage = new URLSearchParams({ bildschirm, finger: "1", nur: "pult", ...(startView ? { start: startView } : {}) });
+        rahmen.src = "/station/?" + frage;
+      })
+      .catch((fehler) => { hinweis.textContent = `Das Feld geht gerade nicht: ${fehler.message}`; });
+    return () => { weg = true; rahmen.removeAttribute("src"); };
+  };
+}
 
 function buehneAnsicht(wurzel) {
   const b = buehne2d({ beiTipp: (x, y) => befehl("followspot", { x, y }).catch(() => {}) });
@@ -39,7 +62,8 @@ function koppelBildschirm({ neu = false } = {}) {
       const antwort = await koppeln(pinFeld.value.trim(), name.value.trim());
       // Neu laden: sauberer Start mit dem neuen Schlüssel (der alte wurde erst jetzt überschrieben).
       // Am MacBook für einen anderen Platz gekoppelt (Ton, Funk …)? Dann auf die Platz-Seite.
-      location.replace(antwort.platz && antwort.platz !== "licht" ? "/platz/" : "/pult/");
+      // Zweiter Laptop: volle Oberfläche unter /station/.
+      location.replace(antwort.ziel || (antwort.platz && antwort.platz !== "licht" ? "/platz/" : "/pult/"));
     } catch (e) { text.textContent = e.message; }
   });
   const formular = el("div.koppel-formular", {}, el("label", {}, "PIN vom MacBook", pinFeld),
