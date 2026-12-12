@@ -1,4 +1,5 @@
-/* Show-Platz (Handy hochkant, geht auch am Laptop): ruhig, große Schrift, scrollen erlaubt. Baut auf stil.css auf. */
+/* Show-Platz (Handy hochkant, geht auch am Laptop): ruhig, flach, große Schrift, scrollen erlaubt.
+   Baut auf stil.css und den gemeinsamen Design-Werten (/gemeinsam/design.css) auf. */
 body.platz { overflow: auto; height: auto; min-height: 100%; touch-action: manipulation; overscroll-behavior: auto; }
 body.platz .koppeln { margin: 20px auto; height: auto; }
 .platz-seite { max-width: 640px; margin: 0 auto; display: grid; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)); }
@@ -10,15 +11,15 @@ body.platz .koppeln { margin: 20px auto; height: auto; }
 
 /* Nachricht an diesen Platz: oben im Fluss statt über der Master-Spalte des iPads */
 body.platz .nachricht-band { position: sticky; top: 58px; left: auto; right: auto; font-size: 1.05em; flex-wrap: wrap; }
-.platz-banner { display: none; background: var(--programmer); color: #fff; font-weight: 800; text-align: center; padding: 8px; border-radius: 8px; }
+.platz-banner { display: none; background: var(--programmer); color: #fff; font-weight: 800; text-align: center; padding: 8px; border-radius: 4px; }
 body.getrennt .platz-banner { display: block; }
 body.getrennt .platz-seite button { opacity: 0.4; pointer-events: none; }
 
-.platz-hinweis { padding: 8px 12px; border-radius: 8px; background: var(--kachel); font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; text-align: center; }
+.platz-hinweis { padding: 8px 12px; border-radius: 4px; background: var(--kachel); font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; text-align: center; }
 .platz-hinweis.gelb { background: #4a3b05; color: #ffe08a; }
 .platz-hinweis.rot { background: #5a1410; color: #ffb3ab; }
 
-.platz-karte { background: var(--fenster); border: 1px solid var(--linie); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.platz-karte { background: var(--fenster); border: 1px solid var(--linie); border-radius: 4px; padding: 10px 12px; display: grid; gap: 6px; }
 .platz-karte h3 { margin: 0; font-size: 0.8em; color: var(--leise); text-transform: uppercase; letter-spacing: 0.4px; }
 .platz-karte.jetzt { border-color: var(--gruen); }
 .platz-titel { font-size: 1.5em; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
