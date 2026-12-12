@@ -475,3 +475,100 @@ def test_chat_in_den_programmer_ueber_server_und_ipad(show):
     show.chat.senden("Spots blau")
     aktionen.ausfuehren(show, "chat_programmer", {}, aktionen.Sitzung(show))
     assert show.pult.programmer.werte
+
+
+# --- Wie am Profi-Pult: Presets, Phaser-Pool, Speed-Master, Phase, MAtricks ------------------------------------
+
+def _farb_preset(show, name="Tiefblau", farbe="#1030ff"):
+    spots = [g["id"] for g in show.patch.in_gruppe("Spots")]
+    show.pult.waehlen(spots)
+    show.pult.programmer.setzen(spots, {"farbe": farbe})
+    preset = show.pult.preset_speichern(name, "farbe")
+    show.pult.programmer.leeren()
+    return f"4.{preset['nr']}"
+
+
+def test_chat_kennt_presets_phaser_speed_und_matricks(show):
+    from lichtsteuerung.licht_chat import welt_text
+    kennung = _farb_preset(show)
+    show.pult.pools.speichern("matricks", 7, {"wings": 2}, "Gespiegelt")
+    show.pult.pools.speichern("phaser", 3, {"art": "kreis", "groesse": 0.6}, "Kreis groß")
+    text = welt_text(show)
+    assert f"{kennung} Tiefblau" in text and "4 Farbe" in text
+    assert "PHASER-POOL (im Effekt phaser = Nummer statt art): 3 Kreis groß" in text and "SPEED-MASTER" in text and "1 Speed 1 (Musik" in text
+    assert "7 Gespiegelt (wings 2)" in text
+
+
+def test_vorschlag_mit_preset_verweis_phaser_und_speed(show, monkeypatch):
+    kennung = _farb_preset(show)
+    phaser_nr = show.pult.pools.speichern("phaser", 3, {"art": "kreis", "groesse": 0.6}, "Kreis groß")["nr"]
+    eingabe = {"name": "Blau Welle", "erklaerung": "Spots im Preset-Blau, Phaser auf Speed 2.", "cues": [
+        {"name": "Blau", "zeit_s": 1.0, "werte": [{"gruppe": "Spots", "helligkeit": 1.0, "presets": [kennung]}],
+         "effekte": [{"phaser": phaser_nr, "gruppe": "Spots", "beats": 8, "speed": 2, "phase": [0, 360],
+                      "matricks": {"wings": 2, "blocks": 0}, "richtung": "pendel", "breite": 0.5}]}]}
+    sequenz = aus_vorschlag(eingabe)
+    wert, effekt = sequenz["cues"][0]["werte"][0], sequenz["cues"][0]["effekte"][0]
+    assert wert["presets"] == {"farbe": int(kennung.split(".")[1])} and "farbe" not in wert
+    assert effekt["phaser"] == str(phaser_nr) and "art" not in effekt and effekt["speed"] == 2
+    assert effekt["matricks"] == {"wings": 2} and effekt["phase"] == [0, 360] and effekt["richtung"] == "pendel"
+    assert pruefen(show, sequenz) == []
+    mit_claude(show, monkeypatch, [antwort(aufruf("vorschlag_machen", eingabe)),
+                                   antwort(text("Fertig."), stop="end_turn")])
+    status = show.chat.senden("Spots im Tiefblau-Preset, Phaser 1 auf Speed 2, gespiegelt")
+    cue = status["entwurf"]["sequenz"]["cues"][0] if "sequenz" in status["entwurf"] else show.chat.entwurf["sequenz"]["cues"][0]
+    assert cue["werte"][0]["farbe"] == "#1030ff"                       # Wert steht mit im Cue, Verweis bleibt
+    show.chat.in_programmer()
+    spots = [g["id"] for g in show.patch.in_gruppe("Spots")]
+    assert all(show.pult.programmer.werte[g]["presets"] == {"farbe": int(kennung.split(".")[1])} for g in spots)
+    assert show.pult.programmer.effekte[0]["speed"] == 2
+
+
+@pytest.mark.parametrize("wert, effekt, meldung", [
+    ({"presets": ["4.99"]}, None, "Preset 4.99 gibt es nicht"),
+    ({"presets": ["rot"]}, None, "kein Preset-Verweis"),
+    ({"presets": ["4.1", "4.2"]}, None, "schon ein"),
+    (None, {"gruppe": "Spots", "beats": 4}, "braucht art"),
+    (None, {"gruppe": "Spots", "beats": 4, "phaser": 998}, "Phaser 998 gibt es im Pool nicht"),
+    (None, {"gruppe": "Spots", "beats": 4, "art": "kreis", "phaser": 1}, "nicht beides"),
+    (None, {"gruppe": "Spots", "beats": 4, "art": "kreis", "speed": 9}, "Speed"),
+])
+def test_pruefung_meldet_falsche_verweise(show, wert, effekt, meldung):
+    _farb_preset(show)
+    eingabe = {"name": "Test", "cues": [{"name": "A", "zeit_s": 1, "werte": [
+        {"gruppe": "Spots", "helligkeit": 1.0, **(wert or {})}], "effekte": [effekt] if effekt else []}]}
+    fehler = " ".join(pruefen(show, aus_vorschlag(eingabe)))
+    assert meldung in fehler, fehler
+
+
+def test_offline_versteht_preset_phaser_speed_und_gespiegelt(show):
+    from lichtsteuerung.licht_chat import einfach_verstehen, pruefen
+    kennung = _farb_preset(show)
+    show.pult.pools.speichern("phaser", 3, {"art": "kreis", "groesse": 0.6}, "Kreis groß")
+    vorschlag = einfach_verstehen(show, f"Spots Preset {kennung} und Phaser 3 auf Speed 2 gespiegelt")
+    assert vorschlag is not None
+    cue = vorschlag["sequenz"]["cues"][0]
+    spots = next(w for w in cue["werte"] if w["gruppe"] == "Spots")
+    assert spots["presets"] == {"farbe": int(kennung.split(".")[1])}
+    assert spots["farbe"] == "#1030ff"                      # Wert aus dem Preset steht mit im Cue
+    assert cue["effekte"] == [{"phaser": "3", "ziel": {"gruppe": "Spots"}, "tempo": "musik", "beats": 8,
+                               "speed": 2, "matricks": {"wings": 2}}]
+    assert f"Preset {kennung}" in vorschlag["erklaerung"] and "Phaser 3 Kreis groß" in vorschlag["erklaerung"]
+    assert "gespiegelt" in vorschlag["erklaerung"] and "Speed 2" in vorschlag["erklaerung"]
+    assert pruefen(show, vorschlag["sequenz"], vorschlag["fader"]) == []
+
+
+def test_offline_meldet_unbekanntes_preset_und_phaser(show):
+    from lichtsteuerung.licht_chat import einfach_verstehen
+    vorschlag = einfach_verstehen(show, "Spots rot, Preset 4.9 und Phaser 7, Speed 9")
+    assert vorschlag is not None                           # „rot“ versteht er trotzdem
+    assert "Preset 4.9 gibt es nicht." in vorschlag["erklaerung"]
+    assert "Phaser 7 gibt es im Pool nicht." in vorschlag["erklaerung"]
+    assert "Speed-Master gibt es 1 bis" in vorschlag["erklaerung"]
+    assert all("phaser" not in e for e in vorschlag["sequenz"]["cues"][0]["effekte"])
+
+
+def test_offline_kreis_gespiegelt_bekommt_wings(show):
+    from lichtsteuerung.licht_chat import einfach_verstehen
+    vorschlag = einfach_verstehen(show, "Spots Kreis gespiegelt")
+    effekt = vorschlag["sequenz"]["cues"][0]["effekte"][0]
+    assert effekt["art"] == "kreis" and effekt["matricks"] == {"wings": 2}

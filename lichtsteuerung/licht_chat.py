@@ -25,10 +25,15 @@ import re
 import threading
 from typing import Optional
 
+from . import presets as pr
 from .farben import FARBNAMEN
 from .ki import MODELL, Schluessel  # noqa: F401  (Schluessel: für ältere Importe)
 from .profile import BEWEGUNGEN, pruefe_profil
 from .pult import ANZAHL_EXECUTOREN, BEWEGUNGS_ARTEN, EBENEN, EFFEKT_ARTEN, ebene_von, pruefe_sequenz
+from .speed import ANZAHL as SPEED_ANZAHL
+
+RICHTUNGEN = ("vor", "zurueck", "pendel")
+MATRICKS_FELDER = ("wings", "blocks", "groups", "interleave")
 
 MAX_ANFRAGEN = 5               # höchstens so viele Anfragen an Claude pro Nachricht (Korrekturen eingeschlossen)
 MAX_NACHRICHTEN = 40           # danach beginnt ein neues Gespräch (der Verlauf wird nie gekürzt oder geändert)
@@ -56,8 +61,23 @@ def welt(show) -> dict:
             "gobos": sorted({x for g in mitglieder for x in g["gobos"]}),
             "strobo": sorted({g["strobo"] for g in mitglieder if g["strobo"]}),
         }
+    pult = show.pult
+    presets = [{"kennung": pr.kennung(p["art"], p["nr"]), "art": p["art"], "name": p.get("name") or ""}
+               for p in pult.presets]
+    speed = [{"nr": i["nr"], "name": i["name"], "quelle": i["quelle"], "tempo": i["tempo"], "stopp": i["stopp"]}
+             for i in pult.speed.info(pult.musik_bpm, 0.0)]
     return {"gruppen": gruppen, "geraete": geraete, "positionen": list(show.positionen),
-            "farben": list(FARBNAMEN), "effekte": EFFEKT_ARTEN, "strobo_max_hz": strobo_grenze(show)}
+            "farben": list(FARBNAMEN), "effekte": EFFEKT_ARTEN, "strobo_max_hz": strobo_grenze(show),
+            "presets": presets, "speed": speed,
+            "phaser": [{"nr": e["nr"], "name": e.get("name") or f"Phaser {e['nr']}"} for e in pult.pools.liste("phaser")],
+            "matricks": [{"nr": e["nr"], "name": e.get("name") or f"MAtricks {e['nr']}",
+                          **{f: e[f] for f in MATRICKS_FELDER if e.get(f)}} for e in pult.pools.liste("matricks")]}
+
+
+def _speed_text(sm: dict) -> str:
+    quelle = "Musik" if sm["quelle"] == "musik" else "fest"
+    tempo = "steht" if sm["stopp"] else f"{sm['tempo']:g} BPM"
+    return f"{sm['nr']} {sm['name']} ({quelle}, {tempo})"
 
 
 def welt_text(show) -> str:
@@ -80,6 +100,19 @@ def welt_text(show) -> str:
     zeilen.append("FARBEN (Namen) : " + ", ".join(w["farben"]) + " – oder jede Farbe als #rrggbb.")
     zeilen.append("EFFEKTE: " + ", ".join(f"{art} ({text})" for art, text in w["effekte"].items()))
     zeilen.append(f"STROBO: höchstens {w['strobo_max_hz']:g} Blitze pro Sekunde (feste Sicherheitsgrenze).")
+    nach_art = {}
+    for p in w["presets"]:
+        nach_art.setdefault(p["art"], []).append(f"{p['kennung']} {p['name']}".strip())
+    zeilen.append("PRESETS (Verweis im Wert: presets = [\"4.2\"]): " + ("; ".join(
+        f"{pr.FEATURE_NR[art]} {pr.PRESET_NAMEN[art]}: {', '.join(liste)}"
+        for art, liste in sorted(nach_art.items(), key=lambda a: pr.FEATURE_NR[a[0]])) or "keine"))
+    zeilen.append("PHASER-POOL (im Effekt phaser = Nummer statt art): "
+                  + (", ".join(f"{e['nr']} {e['name']}" for e in w["phaser"]) or "leer"))
+    zeilen.append("SPEED-MASTER (im Effekt speed = Nummer): " + ", ".join(_speed_text(sm) for sm in w["speed"]))
+    zeilen.append("MATRICKS-POOL: " + (", ".join(
+        f"{e['nr']} {e['name']}" + (f" ({', '.join(f'{f} {e[f]}' for f in MATRICKS_FELDER if f in e)})"
+                                    if any(f in e for f in MATRICKS_FELDER) else "")
+        for e in w["matricks"]) or "leer") + " – im Effekt geht auch matricks = {wings, blocks, groups, interleave}.")
     return "\n".join(zeilen)
 
 
@@ -162,6 +195,12 @@ und ersetzt = true. Eine Song-Show (Sequenz mit „Song“) änderst du mit song
 - Refrain, Solo, Höhepunkt: Strahlen über dem Publikum (publikum mit beats 4 bis 8, kreuzen, ballyhoo mit beats 2 bis 4). \
 Ruhige Songs: langsam über dem Publikum (publikum, beats 16 bis 32, groesse 0,4 bis 0,6) oder ruhig auf der Bühne. Farb-PARs in einer Gegenfarbe zu den Spots, oder als Puls im Takt.
 - Ruhig, „Ballade“, „schön“: beats 16 bis 32, groesse 0,2 bis 0,4, ein bis zwei Farben, keine Gobo-Drehung.
+- Wie am Profi-Pult (der Mensch kennt die Begriffe von der grandMA3):
+  Presets: Steht eine Farbe, Position, ein Gobo oder ein Strahl schon als Preset in der Liste PRESETS, nimm den Verweis (presets = ["4.2"]) statt den Wert selbst. Dann ändert ein Update am Preset alle Cues, die es benutzen. Pro Feature höchstens ein Verweis; 1 = Dimmer, 2 = Position, 3 = Gobo, 4 = Color, 5 = Beam.
+  Phaser: Statt einer eingebauten Form (art) geht ein Phaser aus dem PHASER-POOL (phaser = Nummer, dann ohne art). groesse, beats, phase, breite und richtung im Effekt gehen vor dem, was im Pool steht.
+  Speed-Master: speed = 1 bis 5 lässt einen Effekt an diesem Speed-Master laufen (dann macht ein Fader alle Effekte darauf zusammen schneller oder langsamer). Speed 1 folgt der Musik. Ohne speed: Musik.
+  Phase und MAtricks: phase = [von, bis] in Grad verteilt den Effekt über die Geräte in ihrer Reihenfolge: [0, 360] ist eine Welle durch alle, [0, 0] alle gleich, [0, 180] zwei Hälften gegeneinander. phase geht vor verteilung. matricks: wings 2 spiegelt die Reihe (von außen nach innen und zurück), blocks fasst so viele Geräte zusammen, groups fängt nach so vielen Geräten von vorn an, interleave nimmt jedes n-te Gerät.
+  breite (Width, 0,05 bis 1): so viel einer Runde ist an. Ein Dimmer-Chase „eine Lampe nach der anderen“ hat breite = 1 / Anzahl Geräte. richtung: vor, zurueck oder pendel (hin und her).
 - Meldet die Prüfung Fehler, korrigiere den Vorschlag und rufe das Werkzeug noch einmal auf.
 - Fehlt dir eine wichtige Angabe, frag kurz nach. Antworte immer kurz, in einfachem Deutsch und in der du-Form. \
 Der Mensch tippt schnell und macht Tippfehler: Rate wohlwollend, was gemeint ist.
@@ -183,9 +222,26 @@ def werkzeuge() -> list:
         "gobo": _feld("string", "Gobo-Name, den die Gruppe hat, zum Beispiel Offen"),
         "gobo_drehung": _feld("number", "-1 bis 1, Vorzeichen ist die Richtung"),
         "strobo_hz": _feld("number", "Blitze pro Sekunde, nie über der Grenze"),
+        "presets": {"type": "array", "items": {"type": "string"},
+                    "description": "Preset-Verweise aus der Liste PRESETS, zum Beispiel [\"4.2\"] (Color 2); "
+                                   "höchstens einer pro Feature"},
     }}
-    effekt = {"type": "object", "additionalProperties": False, "required": ["art", "gruppe", "beats"], "properties": {
-        "art": {"type": "string", "enum": list(EFFEKT_ARTEN)},
+    effekt = {"type": "object", "additionalProperties": False, "required": ["gruppe", "beats"], "properties": {
+        "art": {"type": "string", "enum": list(EFFEKT_ARTEN),
+                "description": "eingebaute Form; weglassen, wenn phaser gesetzt ist"},
+        "phaser": _feld("integer", "Nummer aus dem PHASER-POOL statt einer Form (art)"),
+        "speed": _feld("integer", f"Speed-Master 1 bis {SPEED_ANZAHL}; 1 folgt der Musik"),
+        "phase": {"type": "array", "items": {"type": "number"},
+                  "description": "[von, bis] in Grad über die Geräte, zum Beispiel [0, 360] (geht vor verteilung)"},
+        "breite": _feld("number", "Width 0.05 bis 1: so viel einer Runde ist an"),
+        "richtung": {"type": "string", "enum": list(RICHTUNGEN)},
+        "matricks": {"type": "object", "additionalProperties": False,
+                     "description": "wie die Phase über die Geräte verteilt wird",
+                     "properties": {f: _feld("integer", text) for f, text in (
+                         ("wings", "2 = Reihe gespiegelt (außen nach innen)"),
+                         ("blocks", "so viele Geräte nebeneinander wie eins"),
+                         ("groups", "nach so vielen Geräten von vorn"),
+                         ("interleave", "jedes n-te Gerät gehört zusammen"))}},
         "gruppe": _feld("string", "Gruppe, auf der der Effekt läuft"),
         "groesse": _feld("number", "0 bis 1, Größe der Bewegung (0.3 klein, 0.5 mittel, 0.8 groß)"),
         "beats": _feld("number", "Beats pro Runde: 1 = jeder Schlag (Puls), 4 = ein Takt (schnell), 8 = mittel, "
@@ -300,7 +356,12 @@ def aus_vorschlag(eingabe: dict) -> dict:
         for w in c.get("werte") or []:
             if not isinstance(w, dict):
                 continue
-            wert = {k: v for k, v in w.items() if v is not None and v != ""}
+            wert = {k: v for k, v in w.items() if v is not None and v != "" and k != "presets"}
+            verweise, falsch = _verweise(w.get("presets"))
+            if verweise:
+                wert["presets"] = verweise
+            if falsch:
+                wert["presets_falsch"] = falsch           # meldet pruefen(); so wird nie etwas gespeichert
             if wert.get("geraet"):
                 wert.pop("gruppe", None)          # ein einzelnes Gerät: die Gruppe war nur zur Orientierung
             ziel = ("geraet", wert["geraet"]) if wert.get("geraet") else ("gruppe", wert.get("gruppe"))
@@ -314,15 +375,59 @@ def aus_vorschlag(eingabe: dict) -> dict:
             if not isinstance(e, dict):
                 continue
             tempo = _zahl(e.get("tempo"))
-            effekt = {"art": e.get("art"), "ziel": {"gruppe": e.get("gruppe")},
-                      "tempo": "musik" if tempo is None else tempo}
-            for feld in ("groesse", "beats", "verteilung", "tiefe", "farben", "mitte", "ebene", "faecher"):
+            effekt = {"ziel": {"gruppe": e.get("gruppe")}, "tempo": "musik" if tempo is None else tempo}
+            if e.get("art"):
+                effekt["art"] = e["art"]
+            if e.get("phaser") is not None and e.get("phaser") != "":
+                effekt["phaser"] = str(e["phaser"])
+            for feld in ("groesse", "beats", "verteilung", "tiefe", "farben", "mitte", "ebene", "faecher",
+                         "speed", "phase", "breite", "richtung"):
                 if e.get(feld) is not None and e.get(feld) != "":
                     effekt[feld] = e[feld]
+            matricks = {f: v for f, v in (e.get("matricks") or {}).items() if f in MATRICKS_FELDER and v}
+            if matricks:
+                effekt["matricks"] = matricks
             effekte.append(effekt)
         cues.append({"name": str(c.get("name") or "Cue").strip()[:60], "zeit_s": _zahl(c.get("zeit_s"), 2.0),
                      "folgen_s": _zahl(c.get("folgen_s")), "werte": werte, "effekte": effekte})
     return {"name": str(eingabe.get("name") or "").strip()[:40], "cues": cues}
+
+
+def _verweise(liste) -> tuple:
+    """["4.2", "2.1"] → ({"farbe": 2, "position": 1}, [falsche Angaben])."""
+    verweise, falsch = {}, []
+    for text in liste if isinstance(liste, list) else []:
+        try:
+            art, nr = pr.lies_kennung(str(text))
+        except ValueError:
+            falsch.append(str(text))
+            continue
+        if art in verweise:
+            falsch.append(f"{text} (schon ein {pr.PRESET_NAMEN[art]}-Preset)")
+            continue
+        verweise[art] = nr
+    return verweise, falsch
+
+
+def presets_einsetzen(show, sequenz: dict) -> None:
+    """Werte mit Preset-Verweis bekommen auch die Werte, die jetzt im Preset stehen (wie am Pult: Der Verweis gilt,
+    die Werte stehen trotzdem mit im Cue – so bleibt der Cue, falls das Preset gelöscht wird)."""
+    for cue in sequenz.get("cues", []):
+        for wert in cue.get("werte", []):
+            verweise = wert.get("presets")
+            if not isinstance(verweise, dict):
+                continue
+            if wert.get("geraet"):
+                ids = [wert["geraet"]]
+            else:
+                ids = [g["id"] for g in show.patch.in_gruppe(wert.get("gruppe"))] if wert.get("gruppe") else []
+            for art, nr in verweise.items():
+                preset = show.pult.preset_finden(art, nr)
+                if preset is None or not ids:
+                    continue
+                for schluessel, w in pr.werte_fuer(preset, ids[0]).items():
+                    if pr.FEATURE_VON.get(schluessel) == art and schluessel not in wert:
+                        wert[schluessel] = copy.deepcopy(w)
 
 
 def profil_aus_vorschlag(eingabe: dict, grenzen) -> dict:
@@ -359,6 +464,7 @@ def pruefen(show, sequenz: dict, fader: Optional[int] = None) -> list:
     fehler += pruefe_sequenz(sequenz, show.patch, show.positionen)
     w = welt(show)
     grenze = w["strobo_max_hz"]
+    vorhandene_presets = {p["kennung"] for p in w["presets"]}
     for nummer, cue in enumerate(sequenz.get("cues", []), start=1):
         for feld, oben in (("zeit_s", 60.0), ("folgen_s", 600.0)):
             wert = cue.get(feld)
@@ -366,6 +472,14 @@ def pruefen(show, sequenz: dict, fader: Optional[int] = None) -> list:
                 fehler.append(f"Cue {nummer}: {feld} höchstens {oben:g} Sekunden.")
         for wert in cue.get("werte", []):
             gruppe = w["gruppen"].get(wert.get("gruppe"))
+            for text in wert.get("presets_falsch", []):
+                fehler.append(f"Cue {nummer}: „{text}“ ist kein Preset-Verweis. So geht es: \"4.2\" (4 = Color, 2 = zweites).")
+            for art, nr in (wert.get("presets") or {}).items() if isinstance(wert.get("presets"), dict) else ():
+                if pr.kennung(art, nr) not in vorhandene_presets:
+                    fehler.append(f"Cue {nummer}: Preset {pr.kennung(art, nr)} gibt es nicht. Vorhanden: "
+                                  f"{', '.join(sorted(vorhandene_presets)) or 'keine'}.")
+                elif art == "position" and gruppe is not None and not gruppe["beweglich"]:
+                    fehler.append(f"Cue {nummer}: Die Gruppe {wert['gruppe']} bewegt sich nicht, Position geht nicht.")
             if wert.get("strobo_hz", 0) > grenze:
                 fehler.append(f"Cue {nummer}: strobo_hz höchstens {grenze:g} (Sicherheitsgrenze).")
             if gruppe is None:
@@ -377,6 +491,13 @@ def pruefen(show, sequenz: dict, fader: Optional[int] = None) -> list:
                 fehler.append(f"Cue {nummer}: Die Gruppe {wert['gruppe']} bewegt sich nicht, Position geht nicht.")
         for effekt in cue.get("effekte", []):
             gruppe = w["gruppen"].get(effekt.get("ziel", {}).get("gruppe"))
+            if not effekt.get("art") and "phaser" not in effekt:
+                fehler.append(f"Cue {nummer}: Ein Effekt braucht art (eingebaute Form) oder phaser (Nummer im Pool).")
+            if effekt.get("art") and "phaser" in effekt:
+                fehler.append(f"Cue {nummer}: Ein Effekt hat entweder art oder phaser, nicht beides.")
+            if "phaser" in effekt and str(effekt["phaser"]) not in {str(e["nr"]) for e in w["phaser"]}:
+                fehler.append(f"Cue {nummer}: Phaser {effekt['phaser']} gibt es im Pool nicht. Vorhanden: "
+                              f"{', '.join(str(e['nr']) for e in w['phaser']) or 'keiner'}.")
             if gruppe is not None and effekt.get("art") in BEWEGUNGS_ARTEN and not gruppe["beweglich"]:
                 fehler.append(f"Cue {nummer}: {effekt['art']} geht nur mit beweglichen Geräten.")
             if effekt.get("art") == "farbwechsel" and not effekt.get("farben"):
@@ -500,12 +621,19 @@ def _korrigieren(wort: str, gruppen_namen: list) -> str:
     return treffer[0] if treffer else wort
 
 
+def _effekt_name(effekt: dict, phaser_pool: dict) -> str:
+    if "phaser" in effekt:
+        return f"Phaser {effekt['phaser']} {phaser_pool.get(str(effekt['phaser']), '')}".strip()
+    return EFFEKT_ARTEN[effekt["art"]]
+
+
 def einfach_verstehen(show, text: str) -> Optional[dict]:
     """Versteht kurze Sätze ohne Internet. Gibt einen Vorschlag zurück oder None.
 
     Kennt: Gruppen (Spots, PARs, Strobo, alle Lichter), Farben, Helligkeit (60 %, halb, voll), Positionen,
     Effekte (Kreis, Acht, Schwenk, Welle, Puls, Farbwechsel), Stile (Pop, Rock, Party, Ballade, Weihnachten,
     Jazz), "durcheinander/wirbeln", langsam/schnell, "in 3 Sekunden", "auf Fader 4". Tippfehler verzeiht er.
+    Wie am Profi-Pult: "Preset 4.2" (Verweis), "Phaser 3" (aus dem Pool), "auf Speed 2", "gespiegelt" (Wings 2).
     """
     w = welt(show)
     vorhanden = list(w["gruppen"])
@@ -526,14 +654,27 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
         satz = satz.replace(treffer.group(0), " ")
     werte, effekte, verstanden, notizen, stil_namen = {}, [], [], [], []
     gruppen_vorher: list = []
+    # Profi-Pult-Wörter: vor dem Zerlegen herausholen („4.2“ hat einen Punkt, an dem sonst getrennt wird)
+    satz = re.sub(r"\bpreset\s*(\d)\s*[.,]\s*(\d{1,3})\b", lambda t: f" preset§{t.group(1)}§{t.group(2)} ", satz)
+    speed = None
+    treffer = re.search(r"\bspeed\s*(?:master\s*)?(\d)\b", satz)
+    if treffer:
+        speed = int(treffer.group(1))
+        satz = satz.replace(treffer.group(0), " ")
+        if not 1 <= speed <= SPEED_ANZAHL:
+            notizen.append(f"Speed-Master gibt es 1 bis {SPEED_ANZAHL}.")
+            speed = None
+    gespiegelt = bool(re.search(r"\b(gespiegelt|spiegeln|spiegelt|symmetrisch|wings)\b|von aussen", satz))
+    phaser_pool = {str(e["nr"]): e.get("name") or f"Phaser {e['nr']}" for e in w["phaser"]}
 
     def effekt_setzen(art: str, gruppe: str, beats: float, **mehr) -> None:
         nonlocal effekte
         effekt = {"art": art, "ziel": {"gruppe": gruppe}, "tempo": "musik", "beats": beats, "verteilung": 0.5, **mehr}
         bewegung = art in BEWEGUNGS_ARTEN
-        effekte = [e for e in effekte if not (e["ziel"] == effekt["ziel"] and (e["art"] in BEWEGUNGS_ARTEN) == bewegung
+        effekte = [e for e in effekte if not (e["ziel"] == effekt["ziel"] and "art" in e
+                                              and (e["art"] in BEWEGUNGS_ARTEN) == bewegung
                                               and e["art"] != "farbwechsel" and art != "farbwechsel")]
-        effekte = [e for e in effekte if not (e["ziel"] == effekt["ziel"] and e["art"] == art)]
+        effekte = [e for e in effekte if not (e["ziel"] == effekt["ziel"] and e.get("art") == art)]
         effekte.append(effekt)
 
     for teil in re.split(r"[,;.]|\bund\b|\bdazu\b|\bmit\b|\bwo\b", satz):
@@ -578,6 +719,26 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
             hell = 0.0
         if hell is None and stil:
             hell = stil.get("hell")
+        verweise = {}
+        for feature, nr in re.findall(r"preset§(\d)§(\d+)", teil):
+            kennung = f"{feature}.{nr}"
+            try:
+                art_preset, nr_preset = pr.lies_kennung(kennung)
+            except ValueError:
+                notizen.append(f"„Preset {kennung}“ gibt es nicht (1 Dimmer, 2 Position, 3 Gobo, 4 Color, 5 Beam).")
+                continue
+            if show.pult.preset_finden(art_preset, nr_preset) is None:
+                notizen.append(f"Preset {kennung} gibt es nicht.")
+                continue
+            verweise[art_preset] = nr_preset
+            verstanden.append(f"Preset {kennung}")
+        phaser_refs = []
+        for nr in re.findall(r"\bphaser\s*(\d{1,3})\b", teil):
+            if nr in phaser_pool:
+                phaser_refs.append(nr)
+                verstanden.append(f"Phaser {nr}")
+            else:
+                notizen.append(f"Phaser {nr} gibt es im Pool nicht.")
         langsam = any(x.startswith(TEMPO_LANGSAM) for x in woerter)
         schnell = any(x.startswith(TEMPO_SCHNELL) for x in woerter)
         positionen = [p for p in w["positionen"] if _grundform(p) in teil]
@@ -610,9 +771,20 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
                 wert["helligkeit"] = hell
             if positionen and info["beweglich"]:
                 wert["position"] = positionen[0]
+            eigene = {a: n for a, n in verweise.items() if a != "position" or info["beweglich"]}
+            if eigene:
+                wert.setdefault("presets", {}).update(eigene)
+                for feld in ("farbe",) if "farbe" in eigene else ():
+                    wert.pop(feld, None)                # das Preset bestimmt die Farbe
+                if "position" in eigene:
+                    wert.pop("position", None)
+            for nr in phaser_refs:
+                effekte = [e for e in effekte if not (e["ziel"] == {"gruppe": gruppe} and e.get("phaser") == nr)]
+                effekte.append({"phaser": nr, "ziel": {"gruppe": gruppe}, "tempo": "musik", "beats": 16 if langsam
+                                else 4 if schnell else 8})
             beats_bewegung = 16 if langsam else 4 if schnell else 8
             arten = list(effekt_arten)
-            if info["beweglich"] and not any(a in BEWEGUNGS_ARTEN for a in arten):
+            if info["beweglich"] and not phaser_refs and not any(a in BEWEGUNGS_ARTEN for a in arten):
                 if wirbel:
                     arten.append("ballyhoo" if ebene else "kreis")
                 elif stil and stil["bewegung"]:
@@ -648,12 +820,20 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
                     effekt_setzen(art, gruppe, 1 if art == "dimmer_puls" else 4)
         verstanden += farben + effekt_arten + positionen + ([EBENEN[ebene]] if ebene else []) + (["Helligkeit"] if hell is not None else []) \
             + (["Strobo"] if strobo else []) + (["Wirbel"] if wirbel else []) + ([stil["name"]] if stil else [])
+    for effekt in effekte:
+        if speed:
+            effekt["speed"] = speed
+        if gespiegelt and (effekt.get("art") in BEWEGUNGS_ARTEN or "phaser" in effekt):
+            effekt["matricks"] = {"wings": 2}
+    if effekte and speed:
+        verstanden.append(f"Speed {speed}")
     if not verstanden:
         return None
+    presets_einsetzen(show, {"cues": [{"werte": list(werte.values())}]})   # Werte aus dem Preset mit in den Cue
     for wert in werte.values():
         if "helligkeit" not in wert:
             wert["helligkeit"] = 1.0 if wert["gruppe"] != "Strobo" else 0.0
-    wirbelt = any(e["art"] in BEWEGUNGS_ARTEN and e.get("verteilung") == 1.0 for e in effekte)
+    wirbelt = any(e.get("art") in BEWEGUNGS_ARTEN and e.get("verteilung") == 1.0 for e in effekte)
     if stil_namen:
         name = " ".join(dict.fromkeys(stil_namen))
     elif wirbelt:
@@ -661,7 +841,7 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
     else:
         teile = [farbe.capitalize() for farbe in dict.fromkeys(v.get("farbe") for v in werte.values())
                  if farbe and not farbe.startswith("#")]
-        teile += [EFFEKT_ARTEN[e["art"]] for e in effekte]
+        teile += [_effekt_name(e, phaser_pool) for e in effekte]
         name = " ".join(dict.fromkeys(teile))
     zusatz = " mit Strobo" if any("strobo_hz" in v for v in werte.values()) else ""
     name = (name[:30 - len(zusatz)].strip() or "Look") + zusatz
@@ -673,15 +853,21 @@ def einfach_verstehen(show, text: str) -> Optional[dict]:
         if "strobo_hz" in v:
             beschreibung.append(f"{v['gruppe']} blitzt ({v['strobo_hz']:g} pro Sekunde)")
         else:
-            beschreibung.append(f"{v['gruppe']}: {v.get('farbe', 'bunt')} {round(v['helligkeit'] * 100)} %"
-                                + (f", auf {v['position']}" if v.get("position") else ""))
+            farbe = (f"Preset {pr.kennung('farbe', v['presets']['farbe'])}" if "farbe" in (v.get("presets") or {})
+                     else v.get("farbe") or "bunt")
+            beschreibung.append(f"{v['gruppe']}: {farbe} {round(v['helligkeit'] * 100)} %"
+                                + (f", auf {v['position']}" if v.get("position") else "")
+                                + (f", auf Preset {pr.kennung('position', v['presets']['position'])}"
+                                   if "position" in (v.get("presets") or {}) else ""))
     erklaerung = ", ".join(beschreibung)
     if effekte:
         erklaerung += ". Effekte: " + ", ".join(
-            f"{'Wirbel (jeder Kopf anders)' if e.get('verteilung') == 1.0 and e['art'] in BEWEGUNGS_ARTEN else EFFEKT_ARTEN[e['art']]}"
+            f"{'Wirbel (jeder Kopf anders)' if e.get('verteilung') == 1.0 and e.get('art') in BEWEGUNGS_ARTEN else _effekt_name(e, phaser_pool)}"
             f" ({e['ziel']['gruppe']}"
-            + (f", {EBENEN[ebene_von(e)].lower()}" if e["art"] in BEWEGUNGS_ARTEN and ebene_von(e) != "buehne"
-               and e["art"] != "publikum" else "") + ")" for e in effekte)
+            + (f", {EBENEN[ebene_von(e)].lower()}" if e.get("art") in BEWEGUNGS_ARTEN and ebene_von(e) != "buehne"
+               and e["art"] != "publikum" else "")
+            + (", gespiegelt" if e.get("matricks") else "") + (f", Speed {e['speed']}" if e.get("speed") else "")
+            + ")" for e in effekte)
     erklaerung += "." + ("".join(" " + n for n in dict.fromkeys(notizen)) if notizen else "")
     return {"sequenz": {"name": name, "cues": [cue]}, "erklaerung": erklaerung, "fader": fader, "ersetzt": False}
 
@@ -1072,6 +1258,7 @@ class LichtChat:
         fehler = pruefen(self.show, sequenz, fader)
         if fehler:
             return "Die Prüfung meldet: " + " ".join(fehler), True, False
+        presets_einsetzen(self.show, sequenz)
         self._entwurf_setzen("sequenz", sequenz, str(eingabe.get("erklaerung", "")).strip(), "claude",
                              fader=fader, ersetzt=bool(eingabe.get("ersetzt")))
         self.anzeige.append({"rolle": "ki", "text": (self.entwurf["erklaerung"] or "Vorschlag fertig.")

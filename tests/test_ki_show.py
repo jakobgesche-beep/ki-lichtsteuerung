@@ -184,3 +184,28 @@ def test_ki_design_ohne_schluessel_oder_ohne_internet(song, show, monkeypatch):
     with pytest.raises(ValueError, match="Kein Internet"):
         show.ki_design.entwerfen("Testsong")
     assert show.chat.entwurf is None
+
+
+def test_refrain_gespiegelt_und_mit_eigenem_phaser(song, show):
+    ton, wahr, analyse = song
+    tabelle = takt_tabelle(analyse, ton)
+    show.pult.pools.speichern("phaser", 4, {"art": "faecher", "groesse": 0.7}, "Fächer weit")
+    plan = plan_aus_wahrheit(wahr, analyse)
+    for teil in plan["teile"]:
+        if teil["name"] == "Refrain":
+            teil.update(spiegeln=True, phaser=4)
+    plan["teile"][1].update(bewegung="schwenk", spiegeln=True, phaser=9)     # Phaser 9 gibt es nicht
+    pool = [e["nr"] for e in show.pult.pools.liste("phaser")]
+    sequenz = show_aus_plan(analyse, plan, tabelle, show.patch, ["blau", "rot"], show.gobos_der_gruppe,
+                            show.positionen, phaser_pool=pool)
+    assert pruefen(show, sequenz) == []
+    karte = sequenz["song"]["teile"]
+    look = lambda teil: next(c for c in sequenz["cues"] if c["name"].startswith(f"{teil['name']} {teil['gruppe']} ("))
+    refrain = look(next(t for t in karte if t["name"] == "Refrain"))
+    spots = [e for e in refrain["effekte"] if e["ziel"] == {"gruppe": "Spots"} and "tiefe" not in e]
+    assert spots == [{"phaser": "4", "ziel": {"gruppe": "Spots"}, "tempo": "musik", "beats": spots[0]["beats"],
+                      "matricks": {"wings": 2}}]
+    zweiter = look(karte[1])
+    schwenk = [e for e in zweiter["effekte"] if e.get("art") == "schwenk"]
+    assert schwenk and schwenk[0]["matricks"] == {"wings": 2}                # unbekannter Phaser: Bewegung bleibt
+    assert all("phaser" not in e for e in zweiter["effekte"])

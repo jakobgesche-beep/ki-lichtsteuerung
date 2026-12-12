@@ -64,7 +64,10 @@ geht bis zum nächsten Teil; der erste Teil beginnt bei Takt 1. Teile kürzer al
 klasse: ruhig, mittel, stark, hoehepunkt. bewegung der Spots: keine oder ein Muster. Auf dem Bühnenboden: \
 schwenk, kreis, acht, nicken. Über das Publikum (Strahlen fliegen knapp über die Köpfe durch den Saal, wie bei \
 großen Konzerten; das Programm hält sie über Kopfhöhe): publikum (schwenken), kreuzen (Schere), faecher (auf und zu), \
-ballyhoo (wild, nur Höhepunkt/Drop/Solo). Refrain, Solo und Höhepunkt am besten über das Publikum. farben: A (alles in Farbe A), \
+ballyhoo (wild, nur Höhepunkt/Drop/Solo). Refrain, Solo und Höhepunkt am besten über das Publikum. \
+spiegeln: true = die Spots-Bewegung läuft von außen gespiegelt (MAtricks Wings 2, die linke Hälfte spiegelt die \
+rechte), schön bei schwenk, faecher, kreuzen und publikum. phaser: Nummer eines eigenen Phasers aus dem \
+PHASER-POOL, der statt der Bewegung läuft (nur wenn einer genau passt, sonst weglassen). farben: A (alles in Farbe A), \
 B (alles in B), BA (Spots in B über PARs in A). puls: atmen (langsame Welle), puls (im Takt), kraeftig (jeder Schlag). \
 idee: ein kurzer Satz, warum dieser Look. erklaerung: zwei Sätze für den Menschen über die ganze Show. \
 Schreib Namen und Sätze auf Deutsch, in einfacher Sprache.
@@ -89,6 +92,8 @@ SCHEMA = {
                 "puls": {"type": "string", "enum": PULSE},
                 "strobo": {"type": "boolean"},
                 "akzent_takte": {"type": "array", "items": {"type": "integer"}},
+                "spiegeln": {"type": "boolean", "description": "Spots-Bewegung gespiegelt (Wings 2)"},
+                "phaser": {"type": "integer", "description": "eigener Phaser aus dem PHASER-POOL statt der Bewegung"},
                 "idee": {"type": "string"},
             }}},
         "erklaerung": {"type": "string"},
@@ -183,8 +188,9 @@ def takt_tabelle(analyse: dict, ton: np.ndarray) -> dict:
 
 # --- Den Plan prüfen und in eine Sequenz umbauen ----------------------------------------------
 
-def plan_ordnen(plan: dict, anzahl: int) -> list:
-    """Sortiert die Teile, entfernt doppelte Anfänge und Takte außerhalb des Songs. Der erste Teil beginnt bei Takt 1."""
+def plan_ordnen(plan: dict, anzahl: int, phaser_pool=()) -> list:
+    """Sortiert die Teile, entfernt doppelte Anfänge und Takte außerhalb des Songs. Der erste Teil beginnt bei Takt 1.
+    phaser_pool: Nummern der eigenen Phaser; ein Phaser, den es nicht gibt, fällt weg (dann gilt die Bewegung)."""
     teile, gesehen = [], set()
     for teil in sorted(plan.get("teile") or [], key=lambda t: int(t.get("von_takt") or 0)):
         von = max(1, min(int(teil.get("von_takt") or 1), anzahl))
@@ -207,6 +213,9 @@ def plan_ordnen(plan: dict, anzahl: int) -> list:
             teil["farben"] = "BA"
         if teil.get("puls") not in PULSE:
             teil["puls"] = "puls"
+        teil["spiegeln"] = teil.get("spiegeln") is True
+        phaser = str(teil.get("phaser") or "").strip()
+        teil["phaser"] = phaser if phaser in {str(nr) for nr in phaser_pool} else ""
         teil["akzent_takte"] = sorted({int(t) for t in teil.get("akzent_takte") or []
                                        if isinstance(t, (int, float)) and teil["von_takt"] <= int(t) < teil["bis_takt"]})
     return teile
@@ -238,15 +247,22 @@ def _look(teil: dict, gruppen: list, farbe_a: str, farbe_b: str, gobo: Optional[
     spots = "Spots" in gruppen
     if spots and not drop:
         werte_spots = next((w for w in cue["werte"] if w["gruppe"] == "Spots"), None)
-        if teil["bewegung"] == "keine":
+        if teil["bewegung"] == "keine" and not teil.get("phaser"):
             if werte_spots is not None and band:
                 werte_spots["position"] = band
         else:
             if werte_spots is not None:
                 werte_spots.pop("position", None)
-            effekte.append({"art": teil["bewegung"], "ziel": {"gruppe": "Spots"}, "tempo": "musik",
+            if teil.get("phaser"):              # eigener Phaser aus dem Pool statt einer eingebauten Form
+                bewegung = {"phaser": teil["phaser"], "ziel": {"gruppe": "Spots"}, "tempo": "musik",
+                            "beats": beats if beats <= 32 else 32}
+            else:
+                bewegung = {"art": teil["bewegung"], "ziel": {"gruppe": "Spots"}, "tempo": "musik",
                             "groesse": max(groesse, 0.3), "beats": beats if beats <= 32 else 32, "verteilung": 0.5,
-                            **({"mitte": band} if band else {})})
+                            **({"mitte": band} if band else {})}
+            if teil.get("spiegeln"):
+                bewegung["matricks"] = {"wings": 2}
+            effekte.append(bewegung)
     elif drop:
         effekte += [e for e in cue["effekte"] if e["art"] in BEWEGUNGS_ARTEN]
     for ziel in ("Spots", "Farb-PARs"):
@@ -271,13 +287,14 @@ def _look(teil: dict, gruppen: list, farbe_a: str, farbe_b: str, gobo: Optional[
 
 
 def show_aus_plan(analyse: dict, plan: dict, tabelle: dict, patch, palette: list, gobos_von,
-                  positionen: Optional[dict] = None, strobo_erlaubt: bool = False, vergeben: tuple = ()) -> dict:
+                  positionen: Optional[dict] = None, strobo_erlaubt: bool = False, vergeben: tuple = (),
+                  phaser_pool=()) -> dict:
     """Baut aus Claudes Plan die Sequenz für den Song-Start: Cues, Zeiten (aus den Takten) und die Song-Karte."""
     gruppen = patch.gruppen()
     tempo = float(analyse.get("tempo_bpm") or 120.0)
     starts, anzahl = tabelle["starts"], tabelle["anzahl"]
     dauer = float(analyse.get("dauer_s") or tabelle["ende"])
-    teile = plan_ordnen(plan, anzahl)
+    teile = plan_ordnen(plan, anzahl, phaser_pool)
     farbe_a, farbe_b = _farben_waehlen(plan, palette, tempo, vergeben)
     gobos = gobos_von("Spots") if "Spots" in gruppen else []
     band = next((p for p in ("Band", "Mitte") if positionen and p in positionen), None)
@@ -286,7 +303,8 @@ def show_aus_plan(analyse: dict, plan: dict, tabelle: dict, patch, palette: list
     for index, teil in enumerate(teile):
         start, ende = zeit_von(teil["von_takt"]), zeit_von(teil["bis_takt"]) if teil["bis_takt"] <= anzahl else dauer
         takte = teil["bis_takt"] - teil["von_takt"]
-        gruppe = buchstaben.setdefault((teil["name"], teil["klasse"], teil["bewegung"], teil["farben"]),
+        gruppe = buchstaben.setdefault((teil["name"], teil["klasse"], teil["bewegung"], teil["farben"],
+                                        teil["phaser"], teil["spiegeln"]),
                                        chr(ord("A") + len(buchstaben) % 26))
         stueck = {"start": round(start, 2), "ende": round(ende, 2), "gruppe": gruppe, "name": teil["name"]}
         titel = f"{teil['name']} {gruppe} ({takte} Takte)"
@@ -428,7 +446,8 @@ class KiDesign:
                 vergeben.append(tuple(alte["farben"]))
         strobo_erlaubt = show.profil.get("strobo", "aus") != "aus"
         sequenz = show_aus_plan(analyse, plan, tabelle, show.patch, show.profil.get("palette") or [],
-                                show.gobos_der_gruppe, show.positionen, strobo_erlaubt, tuple(vergeben))
+                                show.gobos_der_gruppe, show.positionen, strobo_erlaubt, tuple(vergeben),
+                                [e["nr"] for e in show.pult.pools.liste("phaser")])
         fehler = pruefen(show, sequenz)
         if fehler:
             raise ValueError("Der Entwurf besteht die Prüfung nicht: " + " ".join(fehler[:5]))
